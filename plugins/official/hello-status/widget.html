@@ -1,0 +1,30 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Hello Status: official StackPanel sample plugin widget.
+     Static fragment only: no external resources, no scripts. The panel
+     fills the data fields from GET /api/v1/plugin-api/status when the
+     widget is rendered (frontend wiring lands with the plugin UI). -->
+<section class="stack-plugin stack-plugin-hello-status" aria-label="Hello Status">
+  <style>
+    .stack-plugin-hello-status {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      border: 1px solid #d8dce6; border-radius: 12px;
+      padding: 16px 20px; max-width: 420px; background: #ffffff; color: #1c2333;
+    }
+    .stack-plugin-hello-status h3 { margin: 0 0 4px; font-size: 16px; }
+    .stack-plugin-hello-status p { margin: 0 0 12px; color: #5a6478; font-size: 13px; }
+    .stack-plugin-hello-status dl {
+      display: grid; grid-template-columns: auto auto; gap: 4px 16px;
+      margin: 0; font-size: 14px;
+    }
+    .stack-plugin-hello-status dt { color: #5a6478; }
+    .stack-plugin-hello-status dd { margin: 0; font-weight: 600; text-align: right; }
+  </style>
+  <h3>Hello Status</h3>
+  <p>Panel summary from the official sample plugin (read:status).</p>
+  <dl>
+    <dt>Panel</dt><dd data-stack-field="app_name">StackPanel</dd>
+    <dt>Version</dt><dd data-stack-field="version">—</dd>
+    <dt>Servers online</dt><dd data-stack-field="servers_online">—</dd>
+    <dt>Websites</dt><dd data-stack-field="websites_total">—</dd>
+  </dl>
+</section>

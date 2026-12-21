@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 600" width="1920" height="600" role="img" aria-label="StackPanel — Web Control">
+  <title>StackPanel — Web Control</title>
+  <!-- Isometric Stack Core Icon -->
+  <g transform="translate(185, 72) scale(1.78125)">
+    <polygon points="128,21 232,77 128,133 24,77" fill="#D97742" />
+    <polygon points="24,97 121,149.2 121,183.2 24,131" fill="#0E7C86" />
+    <polygon points="135,149.2 232,97 232,131 135,183.2" fill="#0E7C86" />
+    <polygon points="24,149 121,201.2 121,235.2 24,183" fill="#094F56" />
+    <polygon points="135,201.2 232,149 232,183 135,235.2" fill="#094F56" />
+  </g>
+  <!-- Wordmark + Subtitle -->
+  <text x="690" y="330" fill="#0E7C86" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="210" font-weight="800" letter-spacing="-4">StackPanel</text>
+  <text x="698" y="424" fill="#D97742" font-family="'Segoe UI', 'Inter', 'Helvetica Neue', Arial, sans-serif" font-size="56" font-weight="600" letter-spacing="22">WEB CONTROL</text>
+</svg>
