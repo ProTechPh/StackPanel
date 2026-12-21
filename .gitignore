@@ -1,0 +1,10 @@
+node_modules/
+dist/
+bin/
+/apps/api/api
+/agents/stackpanel-agent/stackpanel-agent
+/apps/cli/cli
+/apps/cli/cli.exe
+*.log
+.env
+.DS_Store
