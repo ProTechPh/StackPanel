@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StackPanel — Free &amp; Open-Source Web Hosting Control Panel</title>
+  <meta name="description" content="Run your servers. Own your panel. StackPanel is a free, open-source (AGPL-3.0), self-hosted web hosting control panel for VPS and dedicated servers." />
+  <link rel="icon" type="image/svg+xml" href="assets/website-logo/stackpanel-icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/website-logo/favicon-32x32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/website-logo/favicon-180x180.png" />
+  <style>
+    :root {
+      --teal: #0E7C86;
+      --teal-dark: #094F56;
+      --teal-deeper: #073B40;
+      --teal-soft: #E6F4F5;
+      --terra: #D97742;
+      --terra-dark: #B95E2C;
+      --terra-soft: #FDF1EA;
+      --bg: #FAF9F6;
+      --surface: #FFFFFF;
+      --ink: #0F172A;
+      --ink-muted: #475569;
+      --ink-subtle: #64748B;
+      --border: #E2E8F0;
+      --radius: 14px;
+      --shadow: 0 10px 30px rgba(9, 79, 86, 0.08);
+      --shadow-lg: 0 22px 50px rgba(9, 79, 86, 0.14);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--teal); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    img { max-width: 100%; display: block; }
+
+    .container {
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Header */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(250, 249, 246, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 72px;
+      gap: 20px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none !important;
+    }
+    .brand img {
+      height: 40px;
+      width: auto;
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav-links a {
+      color: var(--ink-muted);
+      font-size: 14.5px;
+      font-weight: 500;
+      padding: 8px 13px;
+      border-radius: 9px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-links a:hover {
+      background: var(--teal-soft);
+      color: var(--teal-dark);
+      text-decoration: none;
+    }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-weight: 600;
+      font-size: 14.5px;
+      padding: 10px 18px;
+      border-radius: 10px;
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-decoration: none !important;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--terra);
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(217, 119, 66, 0.28);
+    }
+    .btn-primary:hover { background: var(--terra-dark); transform: translateY(-1px); }
+    .btn-teal {
+      background: var(--teal);
+      color: #fff;
+    }
+    .btn-teal:hover { background: var(--teal-dark); }
+    .btn-outline {
+      background: var(--surface);
+      color: var(--teal-dark);
+      border-color: var(--teal);
+    }
+    .btn-outline:hover { background: var(--teal-soft); }
+
+    /* Hero */
+    .hero {
+      padding: 68px 0 76px;
+      background:
+        radial-gradient(600px 360px at 8% 12%, rgba(14, 124, 134, 0.09), transparent 70%),
+        radial-gradient(560px 340px at 92% 10%, rgba(217, 119, 66, 0.1), transparent 70%);
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1.15fr;
+      gap: 48px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--teal-dark);
+      margin-bottom: 20px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .pill-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--terra);
+    }
+    h1 {
+      font-size: clamp(2.4rem, 4.4vw, 3.6rem);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 20px;
+    }
+    h1 span { color: var(--teal); }
+    .hero-sub {
+      font-size: 17.5px;
+      color: var(--ink-muted);
+      margin-bottom: 28px;
+      max-width: 540px;
+    }
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .hero-checks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 20px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+    }
+    .hero-checks span::before {
+      content: "✓ ";
+      color: var(--teal);
+      font-weight: 800;
+    }
+
+    /* Browser mockup frame */
+    .frame {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: var(--shadow-lg);
+      overflow: hidden;
+    }
+    .frame-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 14px;
+      background: #F4F2EC;
+      border-bottom: 1px solid var(--border);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; }
+    .dot.r { background: #EF4444; }
+    .dot.y { background: #F59E0B; }
+    .dot.g { background: #10B981; }
+    .frame-url {
+      margin-left: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 12px;
+      font-size: 12px;
+      color: var(--ink-subtle);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    /* Quick install strip */
+    .quick-cmd {
+      margin-top: 22px;
+      background: #0F172A;
+      color: #E2E8F0;
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px;
+      overflow-x: auto;
+    }
+    .quick-cmd code { white-space: nowrap; }
+    .copy-btn {
+      background: var(--teal);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .copy-btn:hover { background: var(--terra); }
+
+    /* Dark Teal Pillars Band */
+    .pillars {
+      background: var(--teal-dark);
+      color: #fff;
+      padding: 44px 0;
+    }
+    .pillars-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 28px;
+    }
+    .pillar h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: #fff;
+    }
+    .pillar p {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.8);
+    }
+
+    /* Sections */
+    section { padding: 76px 0; }
+    .sec-head {
+      text-align: center;
+      max-width: 720px;
+      margin: 0 auto 48px;
+    }
+    .eyebrow {
+      font-size: 12.5px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--terra);
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(1.8rem, 3.2vw, 2.5rem);
+      line-height: 1.15;
+      letter-spacing: -0.025em;
+      font-weight: 800;
+      color: var(--ink);
+      margin-bottom: 12px;
+    }
+    .sec-head p { color: var(--ink-muted); font-size: 16.5px; }
+
+    /* Cards Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 24px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow);
+    }
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: var(--teal-soft);
+      color: var(--teal-dark);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+    .card h3 {
+      font-size: 17px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .card p {
+      font-size: 14.5px;
+      color: var(--ink-muted);
+    }
+
+    /* Install Builder */
+    .builder-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px;
+      box-shadow: var(--shadow);
+    }
+    .builder-top {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-end;
+      justify-content: space-between;
+      margin-bottom: 24px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 240px; }
+    .field label { font-size: 13px; font-weight: 700; color: var(--ink-muted); }
+    .field input {
+      padding: 10px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      font-size: 14.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    .field input:focus { border-color: var(--teal); }
+    .flags-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .flag-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .flag-item.active {
+      border-color: var(--teal);
+      background: var(--teal-soft);
+    }
+    .flag-item input { margin-top: 3px; accent-color: var(--teal); }
+    .flag-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+    .flag-desc { font-size: 12px; color: var(--ink-subtle); }
+    .cmd-output {
+      background: #0F172A;
+      color: #F8FAFC;
+      border-radius: 12px;
+      padding: 18px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.55;
+      word-break: break-all;
+      margin-bottom: 14px;
+    }
+    .builder-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    /* Screenshots Tabs */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+    .tab-btn {
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      color: var(--ink-muted);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .tab-btn.active, .tab-btn:hover {
+      background: var(--teal);
+      border-color: var(--teal);
+      color: #fff;
+    }
+    .shot-stage {
+      max-width: 1020px;
+      margin: 0 auto;
+    }
+    .shot-stage img {
+      width: 100%;
+      border-radius: 0 0 14px 14px;
+      max-height: 640px;
+      object-fit: cover;
+      object-position: top;
+    }
+    .shot-caption {
+      text-align: center;
+      margin-top: 12px;
+      font-size: 14px;
+      color: var(--ink-subtle);
+    }
+
+    /* Tables */
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.03);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+    th, td { padding: 14px 18px; text-align: left; border-bottom: 1px solid var(--border); }
+    th {
+      background: #F8FAFC;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-subtle);
+    }
+    tr:last-child td { border-bottom: none; }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--teal-soft);
+      color: var(--teal-dark);
+    }
+
+    /* Footer */
+    footer {
+      background: var(--teal-deeper);
+      color: rgba(255, 255, 255, 0.82);
+      padding: 56px 0 40px;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding-bottom: 28px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    }
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .footer-brand img { width: 44px; height: 44px; }
+    .footer-brand strong { color: #fff; font-size: 18px; display: block; }
+    .footer-brand span { font-size: 13.5px; color: rgba(255, 255, 255, 0.7); }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+    .footer-links a { color: rgba(255, 255, 255, 0.85); font-size: 14px; font-weight: 500; }
+    .footer-bottom {
+      margin-top: 22px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    @media (max-width: 980px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .pillars-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-3 { grid-template-columns: repeat(2, 1fr); }
+      .grid-4, .flags-grid { grid-template-columns: repeat(2, 1fr); }
+      .nav-links { display: none; }
+    }
+    @media (max-width: 600px) {
+      .pillars-grid, .grid-3, .grid-4, .flags-grid { grid-template-columns: 1fr; }
+      .builder-box { padding: 20px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="assets/website-logo/stackpanel-logo-full-transparent.png" alt="StackPanel — Web Control" />
+      </a>
+      <nav class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#install">Install Builder</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="#security">Security</a>
+        <a href="#os-support">OS Support</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn btn-outline" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-primary" href="#install">Install Free</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="pill"><span class="pill-dot"></span> Free &amp; Open Source · AGPL-3.0 · v1.2.8</div>
+        <h1>Run your servers.<br /><span>Own your panel.</span></h1>
+        <p class="hero-sub">
+          StackPanel is a free, open-source, self-hosted hosting control panel for websites, email, databases, Docker apps, DNS, and security — everything in one clean, fast dashboard.
+        </p>
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#install">Build Install Command</a>
+          <a class="btn btn-outline" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <div class="hero-checks">
+          <span>No licence fees</span>
+          <span>100% Self-hosted</span>
+          <span>Admin, reseller &amp; user roles</span>
+        </div>
+
+        <div class="quick-cmd">
+          <code id="hero-cmd">curl -fsSL https://stackpanel.astrixstudio.tech/release/install.sh | sudo bash</code>
+          <button class="copy-btn" onclick="copyText('hero-cmd', this)">Copy</button>
+        </div>
+      </div>
+
+      <div class="frame">
+        <div class="frame-bar">
+          <span class="dot r"></span>
+          <span class="dot y"></span>
+          <span class="dot g"></span>
+          <span class="frame-url">https://panel.yourdomain.com:2087</span>
+        </div>
+        <img src="screenshots/dashboard.jpg" alt="StackPanel Dashboard Preview" />
+      </div>
+    </div>
+  </section>
+
+  <!-- Pillars Band -->
+  <div class="pillars">
+    <div class="container pillars-grid">
+      <div class="pillar">
+        <h3>100% Free Forever</h3>
+        <p>Full panel with no paid edition, no licence key, and no per-account fees — ever.</p>
+      </div>
+      <div class="pillar">
+        <h3>Open Source (AGPL-3.0)</h3>
+        <p>Read every line of code, audit it, fork it, and own your infrastructure without lock-in.</p>
+      </div>
+      <div class="pillar">
+        <h3>Multi-Tenant Ready</h3>
+        <p>Admin (:2087), reseller, and customer (:2083) dashboards with API-enforced isolation.</p>
+      </div>
+      <div class="pillar">
+        <h3>Self-Hosted &amp; Private</h3>
+        <p>Runs completely on your own VPS or dedicated server. Zero phone-home, zero external CDNs.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Why StackPanel -->
+  <section id="why">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Why StackPanel</div>
+        <h2>A familiar panel, without the licence bill</h2>
+        <p>Icon tiles, clean categories, and every server tool where you expect it — rebuilt as modern, secure, open software.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>StackPanel</th>
+              <th>Typical Licence Panel</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Price</strong></td>
+              <td><span class="badge">Free forever · AGPL-3.0</span></td>
+              <td>Monthly per-server / per-account fees</td>
+            </tr>
+            <tr>
+              <td><strong>Security Tools</strong></td>
+              <td>Fail2ban, ClamAV, 2FA &amp; Argon2id included</td>
+              <td>Often paid add-ons</td>
+            </tr>
+            <tr>
+              <td><strong>Docker &amp; Compose</strong></td>
+              <td>Built-in with HTTPS on your panel hostname</td>
+              <td>Separate tooling or plugins</td>
+            </tr>
+            <tr>
+              <td><strong>Data &amp; Privacy</strong></td>
+              <td>100% self-hosted, no phone-home</td>
+              <td>Remote licence server check-ins</td>
+            </tr>
+            <tr>
+              <td><strong>Languages</strong></td>
+              <td>50+ interface languages incl. Arabic RTL</td>
+              <td>Core languages only</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Features -->
+  <section id="features" style="background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Complete Hosting Stack</div>
+        <h2>Everything you need in one dashboard</h2>
+        <p>One command installs the exact stack you choose — Nginx, MariaDB, PHP-FPM, Email, DNS, SSL, Docker, Fail2ban, and ClamAV.</p>
+      </div>
+
+      <div class="grid-3">
+        <div class="card">
+          <div class="card-icon">🌐</div>
+          <h3>Websites &amp; CMS</h3>
+          <p>Create websites with PHP version, IP, and free Let's Encrypt SSL. One-click WordPress &amp; app installs with live progress.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🐳</div>
+          <h3>Docker &amp; Compose</h3>
+          <p>Deploy Docker apps and Compose stacks with your own credentials over HTTPS directly on your panel hostname.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">📧</div>
+          <h3>Email &amp; WebMail</h3>
+          <p>Full Postfix/Dovecot mailboxes with quotas, built-in WebMail, and automatic DKIM, SPF &amp; DMARC DNS records.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🗄️</div>
+          <h3>Databases &amp; phpMyAdmin</h3>
+          <p>MariaDB/MySQL databases &amp; users, built-in phpMyAdmin, and validated <code>.sql</code> / <code>.sql.gz</code> import &amp; export.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🐘</div>
+          <h3>PHP 8.1 – 8.5 Manager</h3>
+          <p>46 searchable PHP extensions, per-website PHP version switching, and full upload, post, and memory limit controls.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">📁</div>
+          <h3>File Manager &amp; DNS</h3>
+          <p>Fast web file manager (upload, edit, zip/unzip, trash) plus BIND9 DNS zone editor and dedicated/shared IP management.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Install Command Builder -->
+  <section id="install">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Quick Install</div>
+        <h2>Interactive Install Command Builder</h2>
+        <p>Pick the services your server needs, enter your optional panel hostname for HTTPS, and copy your one-line root install command.</p>
+      </div>
+
+      <div class="builder-box">
+        <div class="builder-top">
+          <div class="field">
+            <label for="hostname">Panel Hostname (optional — enables automatic HTTPS)</label>
+            <input id="hostname" type="text" placeholder="panel.yourdomain.com" oninput="updateCmd()" />
+          </div>
+          <label class="flag-item" id="dryrun-wrap" style="min-width: 220px;">
+            <input type="checkbox" id="flag-dryrun" onchange="updateCmd()" />
+            <div>
+              <div class="flag-title">Preview only (<code>--dry-run</code>)</div>
+              <div class="flag-desc">Shows actions without modifying server</div>
+            </div>
+          </label>
+        </div>
+
+        <div class="flags-grid" id="flags-grid"></div>
+
+        <div class="cmd-output" id="builder-cmd"></div>
+
+        <div class="builder-actions">
+          <div style="font-size: 13px; color: var(--ink-subtle);">
+            Admin port: <strong>:2087</strong> · User &amp; Reseller port: <strong>:2083</strong> · Recommended: 2 CPU, 4 GB RAM, 40 GB disk.
+          </div>
+          <button class="btn btn-primary" onclick="copyText('builder-cmd', this)">Copy Install Command</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screenshots -->
+  <section id="screenshots" style="background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Interface Tour</div>
+        <h2>Clean, fast, light by default</h2>
+        <p>Explore StackPanel's real control panel screens — light theme by default, dark mode when you choose it.</p>
+      </div>
+
+      <div class="tabs" id="shot-tabs"></div>
+
+      <div class="shot-stage">
+        <div class="frame">
+          <div class="frame-bar">
+            <span class="dot r"></span>
+            <span class="dot y"></span>
+            <span class="dot g"></span>
+            <span class="frame-url" id="shot-url">https://panel.yourdomain.com:2087/dashboard</span>
+          </div>
+          <img id="shot-img" src="screenshots/dashboard.jpg" alt="StackPanel Screenshot" />
+        </div>
+        <div class="shot-caption" id="shot-caption">Main Dashboard — cPanel-style icon tiles with live server health rail.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Security -->
+  <section id="security">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Security Built In</div>
+        <h2>Hardened from day one, not bolted on</h2>
+        <p>A hosting panel holds every customer's keys. StackPanel ships with enterprise-grade protections enabled out of the box.</p>
+      </div>
+
+      <div class="grid-4">
+        <div class="card">
+          <div class="card-icon">🛡️</div>
+          <h3>Fail2ban &amp; Firewall</h3>
+          <p>Automatic brute-force bans for SSH &amp; panel logins plus separated Admin (:2087) and User (:2083) ports.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🦠</div>
+          <h3>ClamAV Antivirus</h3>
+          <p>Built-in malware scanning for websites and server files with in-panel virus definition updates.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">🔐</div>
+          <h3>2FA &amp; Argon2id</h3>
+          <p>Two-factor authentication for every role, Argon2id password hashing, and strict API-level RBAC isolation.</p>
+        </div>
+        <div class="card">
+          <div class="card-icon">📋</div>
+          <h3>Audit &amp; Encryption</h3>
+          <p>Full audit logs, login history, automatic Let's Encrypt SSL certificates, and built-in backup/restore.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- OS Support -->
+  <section id="os-support" style="background: var(--surface); border-top: 1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <div class="eyebrow">Multi-OS Support</div>
+        <h2>Runs on your favorite Linux server</h2>
+        <p>Tested across modern Debian/Ubuntu and RHEL/AlmaLinux/CentOS families.</p>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Operating System</th>
+              <th>Package Manager</th>
+              <th>Status</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Ubuntu 24.04 LTS</strong></td><td><code>apt</code></td><td><span class="badge">Recommended</span></td><td>Ideal balance of speed, security, and long-term support.</td></tr>
+            <tr><td><strong>Ubuntu 22.04 / 26.04 LTS</strong></td><td><code>apt</code></td><td><span class="badge">Supported</span></td><td>Trusted LTS and next-generation Ubuntu releases.</td></tr>
+            <tr><td><strong>Debian 12 / 13 / 11</strong></td><td><code>apt</code></td><td><span class="badge">Supported</span></td><td>Rock-solid stability and fresh security packages.</td></tr>
+            <tr><td><strong>AlmaLinux 9 / 8</strong></td><td><code>dnf</code></td><td><span class="badge">Supported</span></td><td>Enterprise RHEL compatibility for hosting providers.</td></tr>
+            <tr><td><strong>CentOS Stream 9 / 8</strong></td><td><code>dnf</code></td><td><span class="badge">Supported</span></td><td>Modern RHEL-family support (CentOS 8 via vault repos).</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container">
+      <div class="footer-inner">
+        <div class="footer-brand">
+          <img src="assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel Icon" />
+          <div>
+            <strong>StackPanel — Web Control</strong>
+            <span>Run your servers. Own your panel.</span>
+          </div>
+        </div>
+        <div class="footer-links">
+          <a href="#features">Features</a>
+          <a href="#install">Install</a>
+          <a href="#security">Security</a>
+          <a href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/ProTechPh/StackPanel/blob/main/LICENSE" target="_blank" rel="noopener">AGPL-3.0 License</a>
+          <a href="mailto:contact@stackpanel.astrixstudio.tech">Contact</a>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <span>StackPanel v1.2.8 · Free &amp; Open-Source Software (GNU AGPL-3.0)</span>
+        <span>Built for hosting providers, agencies, developers &amp; self-hosters.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const FLAGS = [
+      { id: 'email',    label: 'Email Server',  desc: 'Postfix, Dovecot & OpenDKIM', on: true },
+      { id: 'dns',      label: 'DNS (BIND9)',   desc: 'Authoritative DNS zones',     on: true },
+      { id: 'ftp',      label: 'FTP Server',    desc: 'vsftpd FTP accounts',         on: true },
+      { id: 'webmail',  label: 'WebMail',       desc: 'Browser inbox at /webmail',   on: true },
+      { id: 'docker',   label: 'Docker Apps',   desc: 'Docker + Compose stacks',     on: true },
+      { id: 'fail2ban', label: 'Fail2ban',      desc: 'Brute-force protection',      on: true },
+      { id: 'clamav',   label: 'ClamAV',        desc: 'Malware scanner (~1 GB RAM)', on: true },
+      { id: 'php84',    label: 'PHP 8.4',       desc: 'Extra PHP-FPM runtime',       on: true },
+      { id: 'node',     label: 'Node.js',       desc: 'Node.js + npm runtime',       on: false },
+      { id: 'python',   label: 'Python',        desc: 'Python 3 + pip runtime',      on: true },
+      { id: 'redis',    label: 'Redis',         desc: 'Local cache & queue server',  on: false },
+      { id: 'postgres', label: 'PostgreSQL',    desc: 'Postgres state store',        on: false }
+    ];
+
+    const grid = document.getElementById('flags-grid');
+    FLAGS.forEach(f => {
+      const el = document.createElement('label');
+      el.className = 'flag-item' + (f.on ? ' active' : '');
+      el.innerHTML = `<input type="checkbox" data-flag="${f.id}" ${f.on ? 'checked' : ''} /><div><div class="flag-title">${f.label}</div><div class="flag-desc">${f.desc}</div></div>`;
+      el.querySelector('input').addEventListener('change', (e) => {
+        f.on = e.target.checked;
+        el.classList.toggle('active', f.on);
+        updateCmd();
+      });
+      grid.appendChild(el);
+    });
+
+    function updateCmd() {
+      const host = document.getElementById('hostname').value.trim();
+      const dry = document.getElementById('flag-dryrun').checked;
+      document.getElementById('dryrun-wrap').classList.toggle('active', dry);
+
+      const args = [];
+      if (host) args.push(`--hostname ${host}`);
+      FLAGS.forEach(f => args.push(f.on ? `--with-${f.id}` : `--without-${f.id}`));
+      if (dry) args.push('--dry-run');
+
+      const cmd = `curl -fsSL https://stackpanel.astrixstudio.tech/release/install.sh | sudo bash -s -- ${args.join(' ')}`;
+      document.getElementById('builder-cmd').textContent = cmd;
+    }
+    updateCmd();
+
+    const SHOTS = [
+      { name: 'Dashboard',     file: 'screenshots/dashboard.jpg',               url: 'https://panel.yourdomain.com:2087/dashboard',       cap: 'Main Dashboard — cPanel-style icon tiles with live server health rail.' },
+      { name: 'Login',         file: 'screenshots/login.jpg',                   url: 'https://panel.yourdomain.com:2083/login',           cap: 'Clean Login — role-aware portal for Admins, Resellers, Users & WebMail.' },
+      { name: 'Docker Stacks', file: 'screenshots/docker.jpg',                  url: 'https://panel.yourdomain.com:2087/docker/stacks',   cap: 'Docker & Compose — one-click apps over HTTPS on your panel hostname.' },
+      { name: 'File Manager',  file: 'screenshots/file-manager.jpg',            url: 'https://panel.yourdomain.com:2083/files',           cap: 'File Manager — upload, edit, compress, permissions & trash support.' },
+      { name: 'Email',         file: 'screenshots/email.jpg',                   url: 'https://panel.yourdomain.com:2083/email',           cap: 'Email Accounts — mailbox quotas, strong passwords & DKIM/SPF/DMARC.' },
+      { name: 'Databases',     file: 'screenshots/database.jpg',                url: 'https://panel.yourdomain.com:2083/databases',       cap: 'Databases — MariaDB/MySQL management with built-in phpMyAdmin.' },
+      { name: 'Monitor',       file: 'screenshots/monitor.jpg',                 url: 'https://panel.yourdomain.com:2087/monitor',         cap: 'Service Monitor — real-time CPU, RAM, Disk I/O, Network & runtime health.' },
+      { name: 'Install Builder', file: 'screenshots/install-command-builder.png', url: 'https://panel.yourdomain.com:2087/platform/install', cap: 'In-Panel Install Command Builder — customize modules and preview flags.' }
+    ];
+
+    const tabs = document.getElementById('shot-tabs');
+    SHOTS.forEach((s, i) => {
+      const b = document.createElement('button');
+      b.className = 'tab-btn' + (i === 0 ? ' active' : '');
+      b.textContent = s.name;
+      b.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        document.getElementById('shot-img').src = s.file;
+        document.getElementById('shot-url').textContent = s.url;
+        document.getElementById('shot-caption').textContent = s.cap;
+      };
+      tabs.appendChild(b);
+    });
+
+    function copyText(id, btn) {
+      const text = document.getElementById(id).textContent;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      });
+    }
+  </script>
+</body>
+</html>
