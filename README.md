@@ -23,7 +23,7 @@ No licence fees. No lock-in. No phone-home. Your server, your data, your control
 [![Languages](https://img.shields.io/badge/Languages-50%2B-7C3AED?style=flat-square)](#features)
 [![Self-Hosted](https://img.shields.io/badge/Self--Hosted-100%25-15803D?style=flat-square)](#why-stackpanel)
 
-**[🌐 Website](https://stackpanel.astrixstudio.tech)** · **[🚀 Install Free](https://stackpanel.astrixstudio.tech/install)** · **[✨ Features](https://stackpanel.astrixstudio.tech/features)** · **[🛡️ Security](https://stackpanel.astrixstudio.tech/security)** · **[📖 Docs](https://stackpanel.astrixstudio.tech/docs)** · **[⬇️ Download](https://stackpanel.astrixstudio.tech/download)** · **[✉️ Contact](https://stackpanel.astrixstudio.tech/contact)** · **[🐙 GitHub](https://github.com/stackpanel/stackpanel-repo)**
+**[🌐 Website](https://stackpanel.astrixstudio.tech)** · **[🚀 Install Free](https://stackpanel.astrixstudio.tech/install)** · **[✨ Features](https://stackpanel.astrixstudio.tech/features)** · **[🛡️ Security](https://stackpanel.astrixstudio.tech/security)** · **[📖 Docs](https://stackpanel.astrixstudio.tech/docs)** · **[⬇️ Download](https://stackpanel.astrixstudio.tech/download)** · **[✉️ Contact](https://stackpanel.astrixstudio.tech/contact)** · **[🐙 GitHub](https://github.com/ProTechPh/StackPanel)**
 
 </div>
 
