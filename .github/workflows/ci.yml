@@ -26,13 +26,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: "22" }
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
       - name: Web build
         working-directory: apps/web
-        run: npm install && npm run build
+        run: npm ci && npm run build
   installer:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Installer syntax + dry-run refusal paths
+      - name: Installer syntax check
         run: bash -n apps/installer/install.sh
+      - name: ShellCheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq shellcheck
+          shellcheck --severity=error apps/installer/install.sh scripts/*.sh
+      - name: Installer flags (dry-run)
+        run: bash scripts/installer-flags-test.sh
+      - name: Installer hostname handling (dry-run)
+        run: bash scripts/installer-hostname-test.sh
+      - name: Fresh install simulation (dry-run)
+        run: bash scripts/installer-fresh-test.sh
+      - name: OS matrix (mocked os-release)
+        run: bash scripts/os-matrix-test.sh

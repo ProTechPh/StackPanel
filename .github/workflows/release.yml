@@ -13,6 +13,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   release:
@@ -55,15 +57,67 @@ jobs:
 
       - name: Build Web UI
         working-directory: apps/web
-        run: npm install && npm run build
+        run: npm ci && npm run build
 
-      - name: Package release archive
+      - name: Package amd64 release archive
         run: |
           mkdir -p dist-release
           python3 scripts/package-release.py "${{ steps.meta.outputs.version }}" dist-release
-          cp "dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.tar.gz" dist-release/stackpanel-latest-node.tar.gz
-          (cd dist-release && sha256sum stackpanel-*.tar.gz stackpanel-*.zip > SHA256SUMS.txt)
+
+      - name: Build Linux arm64 binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin-arm64"
+          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel-api" .)
+          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel-agent" .)
+          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel" .)
+          ls -lh "$RUNNER_TEMP/bin-arm64/"
+
+      - name: Package arm64 release archive
+        run: |
+          mv bin "$RUNNER_TEMP/bin-amd64"
+          mv "$RUNNER_TEMP/bin-arm64" bin
+          trap 'mv bin "$RUNNER_TEMP/bin-arm64"; mv "$RUNNER_TEMP/bin-amd64" bin' EXIT
+          mkdir -p "$RUNNER_TEMP/dist-arm64"
+          python3 scripts/package-release.py "${{ steps.meta.outputs.version }}" "$RUNNER_TEMP/dist-arm64"
+          for f in "$RUNNER_TEMP"/dist-arm64/stackpanel-*; do
+            base="$(basename "$f")"
+            mv "$f" "dist-release/${base/-node./-node-arm64.}"
+          done
           ls -lh dist-release/
+
+      - name: Add latest aliases
+        run: |
+          cp "dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.tar.gz" dist-release/stackpanel-latest-node.tar.gz
+          cp "dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node-arm64.tar.gz" dist-release/stackpanel-latest-node-arm64.tar.gz
+
+      - name: Install syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@v0
+
+      - name: Generate SBOMs (SPDX JSON)
+        env:
+          SYFT: ${{ steps.syft.outputs.syft-path }}
+        run: |
+          for f in dist-release/stackpanel-v*.tar.gz; do
+            "$SYFT" scan "file:$f" -o "spdx-json=$f.sbom.spdx.json"
+          done
+          ls -lh dist-release/*.sbom.spdx.json
+
+      - name: Write checksums
+        run: |
+          (cd dist-release && sha256sum stackpanel-*.tar.gz stackpanel-*.zip *.sbom.spdx.json > SHA256SUMS.txt)
+          cat dist-release/SHA256SUMS.txt
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign checksums (keyless)
+        run: cosign sign-blob --yes --bundle dist-release/SHA256SUMS.txt.bundle dist-release/SHA256SUMS.txt
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-checksums: dist-release/SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -73,7 +127,8 @@ jobs:
           generate_release_notes: true
           make_latest: true
           files: |
-            dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.tar.gz
-            dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.zip
-            dist-release/stackpanel-latest-node.tar.gz
+            dist-release/stackpanel-*.tar.gz
+            dist-release/stackpanel-*.zip
+            dist-release/*.sbom.spdx.json
             dist-release/SHA256SUMS.txt
+            dist-release/SHA256SUMS.txt.bundle
