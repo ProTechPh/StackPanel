@@ -1,0 +1,79 @@
+name: Build & Publish StackPanel Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (defaults to v<VERSION>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Resolve version & tag
+        id: meta
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          if [ -n "${{ github.event.inputs.tag }}" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          else
+            TAG="v${VER}"
+          fi
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Linux amd64 binaries
+        run: |
+          mkdir -p bin
+          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel-api .)
+          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel-agent .)
+          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel .)
+          ls -lh bin/
+
+      - name: Build Web UI
+        working-directory: apps/web
+        run: npm install && npm run build
+
+      - name: Package release archive
+        run: |
+          mkdir -p dist-release
+          python3 scripts/package-release.py "${{ steps.meta.outputs.version }}" dist-release
+          cp "dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.tar.gz" dist-release/stackpanel-latest-node.tar.gz
+          (cd dist-release && sha256sum stackpanel-*.tar.gz stackpanel-*.zip > SHA256SUMS.txt)
+          ls -lh dist-release/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: StackPanel ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.tar.gz
+            dist-release/stackpanel-v${{ steps.meta.outputs.version }}-node.zip
+            dist-release/stackpanel-latest-node.tar.gz
+            dist-release/SHA256SUMS.txt
