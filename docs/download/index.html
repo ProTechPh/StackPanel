@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download — StackPanel Web Control</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/website-logo/stackpanel-icon.svg" />
+  <link rel="stylesheet" href="../assets/site.css" />
+</head>
+<body>
+  <div class="nav-wrap">
+    <div class="nav-pill">
+      <a class="brand" href="../"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><div>StackPanel<small>Web Control</small></div></a>
+      <nav class="nav-links">
+        <a href="../features/">Features</a>
+        <a href="../install/">Install</a>
+        <a href="../security/">Security</a>
+        <a href="../docs/">Docs</a>
+        <a href="../download/" class="active">Download</a>
+        <a href="../contact/">Contact</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-terra" href="../install/">Install Free</a>
+      </div>
+    </div>
+  </div>
+
+  <header class="page-hero">
+    <div class="hero-glow"></div>
+    <div class="container page-hero-inner">
+      <div class="status-chip"><span class="pulse"></span> Latest Stable Release · v1.2.8</div>
+      <h1>Download <span class="grad">StackPanel</span></h1>
+      <p class="hero-lead">100% free and open-source under GNU AGPL-3.0. Install directly via the one-line script or build from source.</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="container">
+      <div class="grid-2" style="margin-bottom:28px;">
+        <div class="card dark">
+          <div class="card-icon">⚡</div>
+          <h3>One-Line Server Installer (Recommended)</h3>
+          <p style="margin-bottom:16px;">Run as root on a fresh Ubuntu, Debian, AlmaLinux, or CentOS VPS:</p>
+          <div class="copy-row">
+            <code id="dl-cmd">curl -fsSL https://stackpanel.astrixstudio.tech/release/install.sh | sudo bash</code>
+            <button class="copy-pill" onclick="copyCmd('dl-cmd', this)">Copy</button>
+          </div>
+          <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap;">
+            <a class="btn btn-terra" href="../install/">Customize Flags</a>
+            <a class="btn btn-ghost" href="../release/install.sh">View install.sh</a>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-icon">📦</div>
+          <h3>Source Code &amp; Releases</h3>
+          <p style="margin-bottom:16px;">Clone the repository or download release archives directly from GitHub.</p>
+          <div class="copy-row" style="margin-bottom:16px;">
+            <code id="git-cmd">git clone https://github.com/ProTechPh/StackPanel.git</code>
+            <button class="copy-pill" onclick="copyCmd('git-cmd', this)">Copy</button>
+          </div>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <a class="btn btn-teal" href="https://github.com/ProTechPh/StackPanel/releases" target="_blank" rel="noopener">GitHub Releases</a>
+            <a class="btn btn-outline" href="../release/">Release Index</a>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Offline &amp; Air-Gapped Packaging</h3>
+        <p style="margin-top:6px;">Need to deploy on an isolated server? See the <a href="https://github.com/ProTechPh/StackPanel/blob/main/docs/OFFLINE-FULL-PACKAGE.md" target="_blank" rel="noopener" style="color:var(--teal);text-decoration:underline;">Offline Full Package Guide</a> and <a href="https://github.com/ProTechPh/StackPanel/blob/main/scripts/package-release.py" target="_blank" rel="noopener" style="color:var(--teal);text-decoration:underline;">scripts/package-release.py</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <div class="foot-row">
+        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><span>StackPanel — Web Control · v1.2.8</span></div>
+        <div class="foot-links">
+          <a href="../">Home</a><a href="../features/">Features</a><a href="../install/">Install</a><a href="../security/">Security</a><a href="../docs/">Docs</a><a href="../contact/">Contact</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+  <script>
+    function copyCmd(id, btn) {
+      navigator.clipboard.writeText(document.getElementById(id).textContent).then(() => {
+        const old = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = old, 1600);
+      });
+    }
+  </script>
+</body>
+</html>

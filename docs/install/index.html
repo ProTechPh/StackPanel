@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Install StackPanel — Interactive Command Builder &amp; VPS Guide</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/website-logo/stackpanel-icon.svg" />
+  <link rel="stylesheet" href="../assets/site.css" />
+  <style>
+    .builder-layout { display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px; align-items: start; }
+    .module-group { margin-bottom: 22px; }
+    .module-group h4 { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-subtle); margin-bottom: 10px; }
+    .pill-toggles { display: flex; flex-wrap: wrap; gap: 9px; }
+    .mod-pill { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--surface); color: var(--ink-muted); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+    .mod-pill .dot-ind { width: 8px; height: 8px; border-radius: 50%; background: #CBD5E1; }
+    .mod-pill.on { border-color: var(--teal); background: var(--teal-soft); color: var(--teal-deep); }
+    .mod-pill.on .dot-ind { background: var(--teal); }
+    .sticky-term { position: sticky; top: 96px; background: var(--bg-dark); color: #fff; border-radius: var(--radius-lg); padding: 26px; border: 1px solid rgba(255,255,255,0.12); }
+    .sticky-term label { display: block; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #8BA8B0; margin-bottom: 8px; }
+    .sticky-term input[type="text"] { width: 100%; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.16); border-radius: 10px; padding: 11px 14px; color: #fff; font-family: var(--mono); font-size: 14px; outline: none; margin-bottom: 16px; }
+    .term-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; color: #9CB4BC; }
+    .term-row label { display: inline-flex; align-items: center; gap: 8px; margin: 0; text-transform: none; letter-spacing: 0; color: #CBE7EA; cursor: pointer; }
+    @media (max-width: 960px) { .builder-layout { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="nav-wrap">
+    <div class="nav-pill">
+      <a class="brand" href="../"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><div>StackPanel<small>Web Control</small></div></a>
+      <nav class="nav-links">
+        <a href="../features/">Features</a>
+        <a href="../install/" class="active">Install</a>
+        <a href="../security/">Security</a>
+        <a href="../docs/">Docs</a>
+        <a href="../download/">Download</a>
+        <a href="../contact/">Contact</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-terra" href="../download/">v1.2.8</a>
+      </div>
+    </div>
+  </div>
+
+  <header class="page-hero">
+    <div class="hero-glow"></div>
+    <div class="container page-hero-inner">
+      <div class="status-chip"><span class="pulse"></span> One-Line Root Installer · v1.2.8</div>
+      <h1>Install <span class="grad">StackPanel</span> in minutes</h1>
+      <p class="hero-lead">Select the exact services your VPS needs, enter your optional panel hostname for automatic Let's Encrypt HTTPS, and run a single command as root.</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="container">
+      <div class="sec-head">
+        <span class="kicker">Command Builder</span>
+        <h2>Customize your stack</h2>
+        <p>Every checkbox updates your install flags live. Toggle <code>--dry-run</code> to preview before touching your server.</p>
+      </div>
+
+      <div class="builder-layout">
+        <div id="module-groups"></div>
+        <div class="sticky-term">
+          <label for="hostname">Panel Hostname (optional — enables HTTPS)</label>
+          <input id="hostname" type="text" placeholder="panel.yourdomain.com" oninput="buildCommand()" />
+          <div class="term-row">
+            <span id="enabled-count">8 modules selected</span>
+            <label><input type="checkbox" id="dryrun" onchange="buildCommand()" /> Preview (<code>--dry-run</code>)</label>
+          </div>
+          <div class="code-box" id="live-cmd" style="margin-bottom:16px; word-break:break-all;"></div>
+          <button class="btn btn-terra" style="width:100%;" onclick="copyCmd('live-cmd', this)">Copy Install Command</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section style="background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);">
+    <div class="container">
+      <div class="sec-head">
+        <span class="kicker">After Installation</span>
+        <h2>Default ports &amp; server requirements</h2>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>Panel Access Ports</h3>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table>
+              <thead><tr><th>Role</th><th>Port</th><th>URL</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Admin</strong></td><td><code>2087</code></td><td><code>https://panel.yourdomain.com:2087</code></td></tr>
+                <tr><td><strong>Users &amp; Resellers</strong></td><td><code>2083</code></td><td><code>https://panel.yourdomain.com:2083</code></td></tr>
+                <tr><td><strong>WebMail</strong></td><td><code>2083</code></td><td><code>https://panel.yourdomain.com:2083/webmail/</code></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Minimum &amp; Recommended Specs</h3>
+          <ul>
+            <li><strong>Fresh VPS or Dedicated Server</strong> with root SSH access</li>
+            <li><strong>CPU / RAM:</strong> 2 CPU · 4 GB RAM recommended (untick ClamAV on 1–2 GB servers)</li>
+            <li><strong>Storage:</strong> 40 GB disk comfortable start</li>
+            <li><strong>Supported OS:</strong> Ubuntu 22/24/26, Debian 11/12/13, AlmaLinux 8/9, CentOS 8/9</li>
+            <li><strong>Firewall:</strong> Ports <code>80</code>, <code>443</code>, <code>2083</code>, and <code>2087</code> open</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <div class="foot-row">
+        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><span>StackPanel — Web Control · v1.2.8</span></div>
+        <div class="foot-links">
+          <a href="../">Home</a><a href="../features/">Features</a><a href="../security/">Security</a><a href="../docs/">Docs</a><a href="../download/">Download</a><a href="../contact/">Contact</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const GROUPS = [
+      { title: 'Core Services', items: [
+        { id: 'email', name: 'Email (Postfix/Dovecot)', on: true },
+        { id: 'dns', name: 'DNS (BIND9)', on: true },
+        { id: 'ftp', name: 'FTP (vsftpd)', on: true },
+        { id: 'webmail', name: 'WebMail', on: true }
+      ]},
+      { title: 'Apps & Runtimes', items: [
+        { id: 'docker', name: 'Docker & Compose', on: true },
+        { id: 'php84', name: 'PHP 8.4', on: true },
+        { id: 'python', name: 'Python 3', on: true },
+        { id: 'node', name: 'Node.js', on: false },
+        { id: 'redis', name: 'Redis', on: false }
+      ]},
+      { title: 'Security & Platform', items: [
+        { id: 'fail2ban', name: 'Fail2ban', on: true },
+        { id: 'clamav', name: 'ClamAV Antivirus', on: true },
+        { id: 'postgres', name: 'PostgreSQL Store', on: false }
+      ]}
+    ];
+    const el = document.getElementById('module-groups');
+    GROUPS.forEach(g => {
+      const wrap = document.createElement('div');
+      wrap.className = 'module-group';
+      wrap.innerHTML = `<h4>${g.title}</h4><div class="pill-toggles"></div>`;
+      const row = wrap.querySelector('.pill-toggles');
+      g.items.forEach(i => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mod-pill' + (i.on ? ' on' : '');
+        b.innerHTML = `<span class="dot-ind"></span><span>${i.name}</span>`;
+        b.onclick = () => { i.on = !i.on; b.classList.toggle('on', i.on); buildCommand(); };
+        row.appendChild(b);
+      });
+      el.appendChild(wrap);
+    });
+    function buildCommand() {
+      const host = document.getElementById('hostname').value.trim();
+      const dry = document.getElementById('dryrun').checked;
+      const flags = [];
+      let n = 0;
+      if (host) flags.push(`--hostname ${host}`);
+      GROUPS.forEach(g => g.items.forEach(i => { if (i.on) n++; flags.push(i.on ? `--with-${i.id}` : `--without-${i.id}`); }));
+      if (dry) flags.push('--dry-run');
+      document.getElementById('enabled-count').textContent = `${n} modules selected`;
+      document.getElementById('live-cmd').textContent = `curl -fsSL https://stackpanel.astrixstudio.tech/release/install.sh | sudo bash -s -- ${flags.join(' ')}`;
+    }
+    buildCommand();
+    function copyCmd(id, btn) {
+      navigator.clipboard.writeText(document.getElementById(id).textContent).then(() => {
+        const old = btn.textContent; btn.textContent = 'Copied!'; setTimeout(() => btn.textContent = old, 1600);
+      });
+    }
+  </script>
+</body>
+</html>

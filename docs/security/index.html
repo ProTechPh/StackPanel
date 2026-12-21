@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Security — StackPanel Web Control</title>
+  <link rel="icon" type="image/svg+xml" href="../assets/website-logo/stackpanel-icon.svg" />
+  <link rel="stylesheet" href="../assets/site.css" />
+</head>
+<body>
+  <div class="nav-wrap">
+    <div class="nav-pill">
+      <a class="brand" href="../"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><div>StackPanel<small>Web Control</small></div></a>
+      <nav class="nav-links">
+        <a href="../features/">Features</a>
+        <a href="../install/">Install</a>
+        <a href="../security/" class="active">Security</a>
+        <a href="../docs/">Docs</a>
+        <a href="../download/">Download</a>
+        <a href="../contact/">Contact</a>
+      </nav>
+      <div class="nav-cta">
+        <a class="btn btn-ghost" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
+        <a class="btn btn-terra" href="../install/">Install Free</a>
+      </div>
+    </div>
+  </div>
+
+  <header class="page-hero">
+    <div class="hero-glow"></div>
+    <div class="container page-hero-inner">
+      <div class="status-chip"><span class="pulse"></span> Defense in Depth · AGPL-3.0 Auditable</div>
+      <h1>Security <span class="grad">built in</span>, not bolted on</h1>
+      <p class="hero-lead">A hosting control panel holds every customer's keys. StackPanel ships hardened by default — zero paid security add-ons required.</p>
+    </div>
+  </header>
+
+  <section>
+    <div class="container">
+      <div class="table-wrap" style="margin-bottom:36px;">
+        <table>
+          <thead><tr><th>Security Layer</th><th>Built-In Protection</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Brute-Force Defence</strong></td><td>Fail2ban bans SSH &amp; panel attackers automatically; firewall controls; separated Admin (:2087) and User (:2083) ports.</td></tr>
+            <tr><td><strong>Antivirus &amp; Malware</strong></td><td>ClamAV malware scanning for websites and server files with in-panel virus definition updates.</td></tr>
+            <tr><td><strong>Account Security</strong></td><td>Two-Factor Authentication (2FA) for every role, Argon2id password hashing, plaintext never stored.</td></tr>
+            <tr><td><strong>Tenant Isolation</strong></td><td>Strict API-level RBAC keeps Admin, Reseller, and Customer resources completely isolated.</td></tr>
+            <tr><td><strong>Audit Everything</strong></td><td>Full audit log and login history for account changes, Login-as-User actions, and security events.</td></tr>
+            <tr><td><strong>Transport &amp; Mail Encryption</strong></td><td>Free Let's Encrypt SSL for panel, websites, and Docker apps; DKIM, SPF, and DMARC for email.</td></tr>
+            <tr><td><strong>Remote Agent Hardening</strong></td><td>Mutual TLS (mTLS) client certificates with revocation checks and allowlisted typed commands only.</td></tr>
+            <tr><td><strong>Open &amp; Auditable</strong></td><td>GNU AGPL-3.0 open-source code — zero phone-home, zero telemetry, zero hidden licence checks.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card dark">
+        <h3>Responsible Vulnerability Disclosure</h3>
+        <p style="margin-top:8px;">Found a security issue in StackPanel? Please report it privately before public disclosure via <a href="mailto:contact@stackpanel.astrixstudio.tech" style="color:#5EEAD4;text-decoration:underline;">contact@stackpanel.astrixstudio.tech</a> or review our <a href="https://github.com/ProTechPh/StackPanel/blob/main/SECURITY.md" target="_blank" rel="noopener" style="color:#F6AD7B;text-decoration:underline;">SECURITY.md</a> policy on GitHub.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="container">
+      <div class="foot-row">
+        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" /><span>StackPanel — Web Control · v1.2.8</span></div>
+        <div class="foot-links">
+          <a href="../">Home</a><a href="../features/">Features</a><a href="../install/">Install</a><a href="../docs/">Docs</a><a href="../download/">Download</a><a href="../contact/">Contact</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
