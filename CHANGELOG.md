@@ -13,6 +13,13 @@
   (--disable-hook-validation) on a hook validation error.
 - Version bumped to 1.2.8 everywhere; package
   `stackpanel-v1.2.8-node.zip`.
+- Security hardening: fixed two data races found by the Go race detector
+  in the API (copy-on-write resource updates, deep-copied state snapshots),
+  made secret filtering in API responses case-insensitive, and updated the
+  Go dependencies (pgx, x/crypto) to clear all open Dependabot alerts.
+- CI/quality: race detector, fuzz targets, CodeQL, ShellCheck, Biome,
+  Trivy image scans, gitleaks, Docker image builds and the installer
+  dry-run suite now run on every change; Actions are pinned by commit SHA.
 
 ## v1.2.7 — Cross-OS SSL/nginx compatibility fix
 - AlmaLinux 9 ships nginx 1.20, which rejects the standalone
