@@ -7,20 +7,20 @@ import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, ty
 import { StockIcon } from "./stock-icons";
 
 export const card =
-  "rounded-2xl bg-white ring-1 ring-slate-900/[.06] shadow-[0_1px_2px_rgba(16,24,40,.05),0_12px_32px_-20px_rgba(16,24,40,.22)] dark:bg-[#121c2e] dark:ring-white/10 dark:shadow-none";
+  "rounded-xl bg-white ring-1 ring-slate-900/[.06] shadow-[0_1px_2px_rgba(16,24,40,.04)] dark:bg-[#121c2e] dark:ring-white/10 dark:shadow-none";
 export const inputCls =
-  "w-full rounded-[10px] bg-white px-3.5 py-2.5 text-[14px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500";
-export const labelCls = "mb-1.5 block text-[13px] font-semibold";
+  "w-full rounded-lg bg-white px-3 py-2 text-[13.5px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-pine-600/60 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500";
+export const labelCls = "mb-1.5 block text-[12.5px] font-semibold text-slate-700 dark:text-slate-200";
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-[#0b1424] px-4 py-2.5 text-[13.5px] font-bold text-white shadow-[0_6px_16px_-8px_rgba(11,20,36,.55)] transition hover:-translate-y-px hover:bg-pine-800 hover:shadow-[0_10px_20px_-10px_rgba(11,20,36,.6)] disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0b1424] px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-pine-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
 export const btnAccent =
-  "inline-flex items-center justify-center gap-1.5 rounded-[10px] bg-pine-700 px-4 py-2.5 text-[13.5px] font-bold text-white shadow-[0_6px_16px_-8px_rgba(17,102,90,.6)] transition hover:-translate-y-px hover:bg-pine-600 disabled:opacity-50 dark:bg-mint-500 dark:text-[#06231f] dark:hover:bg-mint-400";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-pine-700 px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-pine-600 disabled:opacity-50 dark:bg-mint-500 dark:text-[#06231f] dark:hover:bg-mint-400";
 export const btnGhost =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 ring-1 ring-slate-900/10 transition hover:-translate-y-px hover:bg-sand-100 hover:text-ink hover:shadow-sm disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 ring-1 ring-slate-900/10 transition-colors hover:bg-sand-100 hover:text-ink disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
 export const btnDanger =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-red-700 ring-1 ring-red-600/25 transition hover:bg-red-500/10 disabled:opacity-50 dark:bg-transparent dark:text-red-300";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-medium text-red-700 ring-1 ring-red-600/25 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:bg-transparent dark:text-red-300";
 export const btnDangerSolid =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-4 py-2 text-[13px] font-bold text-white transition hover:bg-red-500 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50";
 export const thCls = "px-4 py-2.5 font-semibold";
 export const tdCls = "px-4 py-3";
 export const noteCls = "text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400";
@@ -80,7 +80,7 @@ export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?
     violet: "bg-violet-500/10 text-violet-700 ring-violet-600/25 dark:text-violet-300",
   };
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold tracking-wide ring-1 ${tones[tone] ?? tones.slate}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${tones[tone] ?? tones.slate}`}>
       {children}
     </span>
   );
@@ -100,12 +100,12 @@ export function PageHeader({ icon, title, sub, actions }: {
   return (
     <div className="flex flex-wrap items-center gap-3">
       {icon && (
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
-          <StockIcon slug={icon} size={30} />
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
+          <StockIcon slug={icon} size={26} />
         </span>
       )}
       <div className="min-w-0">
-        <h2 className="text-[19px] font-extrabold leading-tight tracking-tight">{title}</h2>
+        <h2 className="text-[18px] font-semibold leading-tight tracking-tight">{title}</h2>
         {sub && <p className={noteCls}>{sub}</p>}
       </div>
       {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}

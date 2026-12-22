@@ -269,33 +269,29 @@ function AuthShell({
   return (
     <div className="grid min-h-dvh bg-sand-50 text-ink dark:bg-[#0d1626] dark:text-slate-100 lg:grid-cols-[1.05fr_.95fr]">
       {/* ---- hero (light by default, dark only on user choice) ---- */}
-      <section className="relative overflow-hidden bg-[#e9f4f1] px-5 pb-6 pt-5 dark:bg-[#0b1424] sm:px-8 lg:flex lg:flex-col lg:px-12 lg:py-9 xl:px-16">
-        <div aria-hidden className="pointer-events-none absolute -right-44 -top-44 h-[460px] w-[460px] rounded-full bg-mint-400/[.16] dark:bg-mint-400/[.07]" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-56 -left-40 h-[420px] w-[420px] rounded-full bg-amber-400/[.12] dark:bg-amber-400/[.05]" />
-        <div aria-hidden className="pointer-events-none absolute right-10 top-24 hidden h-24 w-24 rounded-full ring-[14px] ring-pine-700/[.07] dark:ring-mint-400/10 lg:block" />
-
+      <section className="relative overflow-hidden border-slate-900/[.06] bg-white px-5 pb-6 pt-5 dark:border-white/10 dark:bg-[#0b1424] sm:px-8 lg:flex lg:flex-col lg:border-r lg:px-12 lg:py-9 xl:px-16">
         <div className="relative">
           <BrandMark name={brandName} />
         </div>
 
         <div className="relative mt-5 max-w-[560px] lg:my-auto lg:py-8">
-          <p className="text-[11.5px] font-extrabold uppercase tracking-[.22em] text-pine-700 dark:text-mint-400">
+          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-pine-700 dark:text-mint-400">
             {eyebrow}
           </p>
-          <h1 className="mt-2.5 text-[27px] font-extrabold leading-[1.1] tracking-tight text-pine-950 dark:text-white sm:mt-3 sm:text-[40px] sm:leading-[1.08] xl:text-[46px]">
+          <h1 className="mt-2.5 text-[26px] font-semibold leading-[1.12] tracking-tight text-pine-950 dark:text-white sm:mt-3 sm:text-[36px] sm:leading-[1.1] xl:text-[40px]">
             {headline}
           </h1>
-          <p className="mt-4 hidden max-w-[500px] text-[15px] leading-relaxed text-slate-600 dark:text-white/65 sm:block">
+          <p className="mt-4 hidden max-w-[500px] text-[14px] leading-relaxed text-slate-600 dark:text-white/65 sm:block">
             {copy}
           </p>
 
           <ul className="mt-7 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid">
             {features.map((f) => (
-              <li key={f.title} className="flex gap-3 rounded-2xl bg-white/80 p-3.5 ring-1 ring-slate-900/[.05] dark:bg-white/[.04] dark:ring-white/10">
-                <StockIcon slug={f.icon} size={34} />
+              <li key={f.title} className="flex gap-3 rounded-xl bg-sand-50 p-3.5 ring-1 ring-slate-900/[.05] dark:bg-white/[.04] dark:ring-white/10">
+                <StockIcon slug={f.icon} size={28} />
                 <span className="min-w-0">
-                  <span className="block text-[13.5px] font-extrabold leading-tight text-ink dark:text-white">{f.title}</span>
-                  <span className="mt-0.5 block text-[12.5px] leading-snug text-slate-500 dark:text-white/55">{f.text}</span>
+                  <span className="block text-[13px] font-semibold leading-tight text-ink dark:text-white">{f.title}</span>
+                  <span className="mt-0.5 block text-[12px] leading-snug text-slate-500 dark:text-white/55">{f.text}</span>
                 </span>
               </li>
             ))}
