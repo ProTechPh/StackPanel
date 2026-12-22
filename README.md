@@ -242,7 +242,7 @@ Please read [CONTRIBUTING.md](CONTRIBUTING.md) and our [Code of Conduct](CODE_OF
 
 ## 💬 Support
 
-- ✉️ Email: **[contact@stackpanel.astrixstudio.tech](mailto:contact@stackpanel.astrixstudio.tech)**
+- ✉️ Email: **[contact@stackpanel.astrixstudio.tech](mailto:contact@astrixstudio.tech)**
 - 🌐 Website: **[stackpanel.astrixstudio.tech/contact](https://stackpanel.astrixstudio.tech/contact)**
 - 🐛 Issues: open an issue in this repository
 
