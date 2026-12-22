@@ -291,12 +291,12 @@ export function DashboardRail({ demo, go, overview, servers, websites, metrics: 
           <>
             <div className="flex items-baseline gap-1.5">
               <span className="text-[24px] font-extrabold leading-none tracking-tight tabular-nums">{fmtGb(m.disk_used_gb)}</span>
-              <span className="text-[12.5px] font-semibold text-slate-400">of {fmtGb(m.disk_total_gb)} used</span>
+              <span className="text-[12.5px] font-semibold text-slate-400">used of {fmtGb(m.disk_total_gb)}</span>
               <span className="ml-auto text-[13px] font-extrabold tabular-nums">{Math.round(clampPct(m.disk_percent))}%</span>
             </div>
             <div className="mt-2">
               <Meter label="Disk" pct={m.disk_percent}
-                value={`${fmtGb(Math.max(0, m.disk_total_gb - m.disk_used_gb))} free`} />
+                value={`${fmtGb(m.disk_free_gb)} free`} />
             </div>
           </>
         ) : diskPct !== null ? (

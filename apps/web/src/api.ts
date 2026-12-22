@@ -110,7 +110,7 @@ export interface SystemMetrics {
   hostname: string; os: string;
   cpu_percent: number; memory_percent: number; disk_percent: number;
   memory_total_mb: number; memory_used_mb: number;
-  disk_total_gb: number; disk_used_gb: number;
+  disk_total_gb: number; disk_used_gb: number; disk_free_gb: number;
   load1: number; load5: number; load15: number;
   uptime_seconds: number; ip: string;
 }
@@ -923,7 +923,7 @@ export const demoBackups: BackupResource[] = [
 export const demoMetrics: SystemMetrics = {
   hostname: "vps.demo.stackpanel.local", os: "Ubuntu 24.04 LTS",
   cpu_percent: 24, memory_percent: 46, disk_percent: 38,
-  memory_total_mb: 8192, memory_used_mb: 3768, disk_total_gb: 160, disk_used_gb: 61,
+  memory_total_mb: 8192, memory_used_mb: 3768, disk_total_gb: 160, disk_used_gb: 61, disk_free_gb: 99,
   load1: 0.42, load5: 0.38, load15: 0.31, uptime_seconds: 864000, ip: "203.0.113.10",
 };
 export const demoServices: ServiceInfo[] = [
