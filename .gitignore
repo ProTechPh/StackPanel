@@ -8,3 +8,5 @@ bin/
 *.log
 .env
 .DS_Store
+test-results/
+playwright-report/

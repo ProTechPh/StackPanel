@@ -61,6 +61,12 @@ jobs:
       - name: Web tests
         working-directory: apps/web
         run: npm test
+      - name: Install Playwright browser
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - name: Web e2e smoke test
+        working-directory: apps/web
+        run: npm run test:e2e
       - name: Web build
         working-directory: apps/web
         run: npm run build
