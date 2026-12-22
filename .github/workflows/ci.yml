@@ -21,6 +21,9 @@ jobs:
       - name: API vet + test
         working-directory: apps/api
         run: go vet ./... && go test -race -coverprofile=coverage.out -covermode=atomic ./...
+      - name: Fuzz document-root path handling (30s)
+        working-directory: apps/api
+        run: go test -fuzz=FuzzCleanRel -fuzztime=30s .
       - name: Agent vet + test
         working-directory: agents/stackpanel-agent
         run: go vet ./... && go test -race -coverprofile=coverage.out -covermode=atomic ./...

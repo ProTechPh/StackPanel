@@ -44,7 +44,8 @@ func publicResource(r Resource) Resource {
 	out := r
 	out.Fields = map[string]any{}
 	for k, v := range r.Fields {
-		if strings.Contains(k, "password") || strings.Contains(k, "secret") || strings.Contains(k, "hash") {
+		low := strings.ToLower(k)
+		if strings.Contains(low, "password") || strings.Contains(low, "secret") || strings.Contains(low, "hash") {
 			continue
 		}
 		out.Fields[k] = v
