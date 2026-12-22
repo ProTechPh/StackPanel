@@ -458,7 +458,7 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
   const text = [title, linkUrl && `URL: ${linkUrl}`, linkAdminUrl && `Admin: ${linkAdminUrl}`,
     ...visible.map((r) => `${r.label}: ${r.value}`), hint && `Note: ${hint}`].filter(Boolean).join("\n");
   const download = () => {
-    const blob = new Blob([text + "\n"], { type: "text/plain" });
+    const blob = new Blob([`${text}\n`], { type: "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-access.txt`;

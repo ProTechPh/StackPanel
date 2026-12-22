@@ -799,10 +799,14 @@ export function ShortcutsHelpModal({ open, onClose }: { open: boolean; onClose: 
   if (!open) return null;
   const rows: [ReactNode, string][] = [
     [<><kbd className="kbd">Ctrl</kbd>+<kbd className="kbd">K</kbd> / <kbd className="kbd">⌘</kbd>+<kbd className="kbd">K</kbd></>, "Search everything + quick actions"],
+    // biome-ignore lint/correctness/useJsxKeyInIterable: rendered inside a keyed <li>, never as an array
     [<kbd className="kbd">?</kbd>, "This shortcuts help"],
     [<><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd></>, "Move through search results"],
+    // biome-ignore lint/correctness/useJsxKeyInIterable: rendered inside a keyed <li>, never as an array
     [<kbd className="kbd">↵</kbd>, "Open the highlighted result"],
+    // biome-ignore lint/correctness/useJsxKeyInIterable: rendered inside a keyed <li>, never as an array
     [<kbd className="kbd">Esc</kbd>, "Close search, notifications or this help"],
+    // biome-ignore lint/correctness/useJsxKeyInIterable: rendered inside a keyed <li>, never as an array
     [<kbd className="kbd">Tab</kbd>, "Move through buttons and fields (focus ring shows where you are)"],
   ];
   return (
@@ -892,7 +896,10 @@ export function OnboardingChecklist({ demo, go }: { demo: boolean; go: Go }) {
 export function ActivityTimeline({ demo, go, limit = 8 }: { demo: boolean; go: Go; limit?: number }) {
   const { t, formatRelative } = useI18n();
   const { data, loading, error, reload } = useLoad<ActivityItem[]>(
-    demo, demoActivity, async () => { const d:any=(await api.activity(limit)).data; return Array.isArray(d)?d:(d?.items??[]); });
+    demo, demoActivity, async () => {
+      const d = (await api.activity(limit)).data as ActivityItem[] | { items?: ActivityItem[] } | null;
+      return Array.isArray(d) ? d : (d?.items ?? []);
+    });
   const items = (Array.isArray(data) ? data : []).slice(0, limit);
   return (
     <section className={`${card} flex h-full flex-col p-4`} aria-label="Recent activity">

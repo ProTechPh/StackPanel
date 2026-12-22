@@ -370,7 +370,7 @@ function AreaChart({ series, height = 210 }: {
   }).join(" ");
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img"
-      aria-label={series.map((s) => s.label).join(", ") + " chart"}>
+      aria-label={`${series.map((s) => s.label).join(", ")} chart`}>
       <defs>
         {series.map((s) => (
           <linearGradient key={s.label} id={`ag-${s.label.replace(/[^a-z0-9]/gi, "")}`} x1="0" y1="0" x2="0" y2="1">

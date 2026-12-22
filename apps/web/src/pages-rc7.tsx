@@ -69,7 +69,7 @@ function iconFor(e: FileEntry): string {
 function modeText(e: FileEntry): string {
   if (e.permissions) return e.permissions;
   if (typeof e.mode === "string") return e.mode;
-  if (typeof e.mode === "number") return "0" + e.mode.toString(8).padStart(3, "0");
+  if (typeof e.mode === "number") return `0${e.mode.toString(8).padStart(3, "0")}`;
   return "—";
 }
 
@@ -792,7 +792,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                   ["Size", fmtBytes(props.size)],
                   ...(props.children !== undefined ? [["Items inside", String(props.children)] as [string, string]] : []),
                   ["Modified", fmtDate(props.modified_at || props.modified)],
-                  ["Permissions", props.permissions || (typeof props.mode === "number" ? "0" + props.mode.toString(8) : String(props.mode ?? "—"))],
+                  ["Permissions", props.permissions || (typeof props.mode === "number" ? `0${props.mode.toString(8)}` : String(props.mode ?? "—"))],
                   ["Owner", props.owner || (props.uid !== undefined ? String(props.uid) : "—")],
                 ] as [string, string][]).map(([k, v]) => (
                   <div key={k} className="flex justify-between gap-3">
@@ -1016,7 +1016,7 @@ function CodeEditor({ path, content, dirty, busy, onChange, onClose, onSave }: {
           <div className="relative flex-1">
             <pre ref={preRef} aria-hidden
               className="fm-code pointer-events-none absolute inset-0 overflow-hidden whitespace-pre p-3 font-mono text-[13px] leading-5"
-              dangerouslySetInnerHTML={{ __html: highlight(content) + "\n" }} />
+              dangerouslySetInnerHTML={{ __html: `${highlight(content)}\n` }} />
             <textarea ref={taRef} value={content} spellCheck={false} aria-label={`Code editor for ${path}`}
               onChange={(e) => onChange(e.target.value)} onScroll={syncScroll}
               onKeyDown={(e) => {
@@ -1026,7 +1026,7 @@ function CodeEditor({ path, content, dirty, busy, onChange, onClose, onSave }: {
                   e.preventDefault();
                   const ta = e.currentTarget;
                   const { selectionStart: s, selectionEnd: en } = ta;
-                  onChange(content.slice(0, s) + "  " + content.slice(en));
+                  onChange(`${content.slice(0, s)}  ${content.slice(en)}`);
                   requestAnimationFrame(() => ta.setSelectionRange(s + 2, s + 2));
                 }
               }}

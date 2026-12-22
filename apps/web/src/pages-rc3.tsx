@@ -380,7 +380,7 @@ function AddWebsiteWizard({ demo, owners, servers, toast, onClose, onDone, role 
         isAdmin ? ownerId || undefined : undefined,
         isAdmin ? servers[0]?.id : undefined);
       const site = res.data;
-      let parsed = extractWebsiteAccess(res, {
+      const parsed = extractWebsiteAccess(res, {
         domain: clean, phpVersion: php,
         sslStatus: ssl ? "issuing…" : "not issued yet",
       });

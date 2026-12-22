@@ -117,8 +117,8 @@ function parseChecks(raw: unknown): PanelCheck[] {
       detail: pick(r, "detail", "message", "description", "hint", "error", "value"),
     });
   };
-  if (Array.isArray(raw)) raw.forEach((v, i) => (typeof v === "string" ? out.push({ name: v, status: "", detail: "" }) : one(`Check ${i + 1}`, v)));
-  else if (raw && typeof raw === "object") Object.entries(raw as Rec).forEach(([k, v]) => one(k.replace(/_/g, " "), v));
+  if (Array.isArray(raw)) raw.forEach((v, i) => { if (typeof v === "string") out.push({ name: v, status: "", detail: "" }); else one(`Check ${i + 1}`, v); });
+  else if (raw && typeof raw === "object") Object.entries(raw as Rec).forEach(([k, v]) => { one(k.replace(/_/g, " "), v); });
   return out;
 }
 function parsePanel(res: unknown, fallbackDomain = ""): PanelInfo {
@@ -1222,7 +1222,7 @@ export function clearFirstLoginDismissals() {
       const k = sessionStorage.key(i);
       if (k?.startsWith(FIRST_LOGIN_KEY)) keys.push(k);
     }
-    keys.forEach((k) => sessionStorage.removeItem(k));
+    keys.forEach((k) => { sessionStorage.removeItem(k); });
   } catch { /* private mode */ }
 }
 

@@ -36,9 +36,15 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - name: Install dependencies
+        working-directory: apps/web
+        run: npm ci
+      - name: Web lint
+        working-directory: apps/web
+        run: npm run lint
       - name: Web build
         working-directory: apps/web
-        run: npm ci && npm run build
+        run: npm run build
   installer:
     runs-on: ubuntu-24.04
     steps:

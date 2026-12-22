@@ -684,7 +684,7 @@ export default function App() {
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(raf);
-      timers.forEach((id) => window.clearTimeout(id));
+      timers.forEach((id) => { window.clearTimeout(id); });
     };
   }, [authed, page, section, navTick]);
   const linkLabel = (label: string, target: string): string => {
@@ -1139,7 +1139,7 @@ export default function App() {
               </div>
             </div>
           )}
-          {parentId === "servers" && <PageShell icon={NAV_ICON["servers"] ?? "gear"} title={navLabel(current)} sub={pageMeta("servers").sub} features={pageMeta("servers").features} tip={pageMeta("servers").tip} actions={shellLinks("servers").map(([label, target]) => (
+          {parentId === "servers" && <PageShell icon={NAV_ICON.servers ?? "gear"} title={navLabel(current)} sub={pageMeta("servers").sub} features={pageMeta("servers").features} tip={pageMeta("servers").tip} actions={shellLinks("servers").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><ServersPage servers={servers} demo={demo} refresh={refreshServers} /></PageShell>}
           {parentId === "websites" && subShell(childId === "wordpress"
             ? <WordPressPage websites={websites} demo={demo} refresh={refreshWebsites} go={safeGo} />
@@ -1150,31 +1150,31 @@ export default function App() {
           {parentId === "domains" && subShell(<DomainsSectionPage section={childId} demo={demo} websites={websites} refresh={refreshWebsites} go={safeGo} />)}
           {parentId === "email" && subShell(<EmailSectionPage section={childId} demo={demo} role={role} websites={websites} go={safeGo} />)}
           {parentId === "dns" && subShell(<DnsSectionPage section={childId} demo={demo} role={role} websites={websites} go={safeGo} />)}
-          {parentId === "ftp" && <PageShell icon={NAV_ICON["ftp"] ?? "gear"} title={navLabel(current)} sub={pageMeta("ftp").sub} features={pageMeta("ftp").features} tip={pageMeta("ftp").tip} actions={shellLinks("ftp").map(([label, target]) => (
+          {parentId === "ftp" && <PageShell icon={NAV_ICON.ftp ?? "gear"} title={navLabel(current)} sub={pageMeta("ftp").sub} features={pageMeta("ftp").features} tip={pageMeta("ftp").tip} actions={shellLinks("ftp").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><FtpPage websites={websites} demo={demo} /></PageShell>}
           {parentId === "applications" && subShell(<ApplicationsSectionPage section={childId} demo={demo} websites={websites} refresh={refreshWebsites} go={safeGo} />)}
           {parentId === "docker" && subShell(<DockerSectionPage section={childId} demo={demo} go={safeGo} />)}
-          {parentId === "developer" && <PageShell icon={NAV_ICON["developer"] ?? "gear"} title={navLabel(current)} sub={pageMeta("developer").sub} features={pageMeta("developer").features} tip={pageMeta("developer").tip} actions={shellLinks("developer").map(([label, target]) => (
+          {parentId === "developer" && <PageShell icon={NAV_ICON.developer ?? "gear"} title={navLabel(current)} sub={pageMeta("developer").sub} features={pageMeta("developer").features} tip={pageMeta("developer").tip} actions={shellLinks("developer").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><DeveloperPage demo={demo} /></PageShell>}
-          {parentId === "backups" && <PageShell icon={NAV_ICON["backups"] ?? "gear"} title={navLabel(current)} sub={pageMeta("backups").sub} features={pageMeta("backups").features} tip={pageMeta("backups").tip} actions={shellLinks("backups").map(([label, target]) => (
+          {parentId === "backups" && <PageShell icon={NAV_ICON.backups ?? "gear"} title={navLabel(current)} sub={pageMeta("backups").sub} features={pageMeta("backups").features} tip={pageMeta("backups").tip} actions={shellLinks("backups").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><BackupsPage websites={websites} demo={demo} /></PageShell>}
           {parentId === "cache-backups" && <PageShell icon={NAV_ICON["cache-backups"] ?? "gear"} title={navLabel(current)} sub={pageMeta("cache-backups").sub} features={pageMeta("cache-backups").features} tip={pageMeta("cache-backups").tip} actions={shellLinks("cache-backups").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><CacheBackupsPage demo={demo} /></PageShell>}
-          {parentId === "cron" && <PageShell icon={NAV_ICON["cron"] ?? "gear"} title={navLabel(current)} sub={pageMeta("cron").sub} features={pageMeta("cron").features} tip={pageMeta("cron").tip} actions={shellLinks("cron").map(([label, target]) => (
+          {parentId === "cron" && <PageShell icon={NAV_ICON.cron ?? "gear"} title={navLabel(current)} sub={pageMeta("cron").sub} features={pageMeta("cron").features} tip={pageMeta("cron").tip} actions={shellLinks("cron").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><CronPage demo={demo} /></PageShell>}
           {parentId === "monitoring" && subShell(childId === "service-monitor"
             ? <ServiceMonitorPage demo={demo} servers={servers} />
             : <MonitoringSectionPage section={childId} demo={demo} websites={websites} />)}
           {parentId === "security" && subShell(<SecuritySectionPage section={childId} demo={demo} role={role} websites={websites} go={safeGo} />)}
-          {parentId === "users" && <PageShell icon={NAV_ICON["users"] ?? "gear"} title={navLabel(current)} sub={pageMeta("users").sub} features={pageMeta("users").features} tip={pageMeta("users").tip} actions={shellLinks("users").map(([label, target]) => (
+          {parentId === "users" && <PageShell icon={NAV_ICON.users ?? "gear"} title={navLabel(current)} sub={pageMeta("users").sub} features={pageMeta("users").features} tip={pageMeta("users").tip} actions={shellLinks("users").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><AccountsPage demo={demo} currentUser={me} /></PageShell>}
-          {parentId === "resellers" && <PageShell icon={NAV_ICON["resellers"] ?? "gear"} title={navLabel(current)} sub={pageMeta("resellers").sub} features={pageMeta("resellers").features} tip={pageMeta("resellers").tip} actions={shellLinks("resellers").map(([label, target]) => (
+          {parentId === "resellers" && <PageShell icon={NAV_ICON.resellers ?? "gear"} title={navLabel(current)} sub={pageMeta("resellers").sub} features={pageMeta("resellers").features} tip={pageMeta("resellers").tip} actions={shellLinks("resellers").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><AccountsPage demo={demo} roleFilter="reseller" currentUser={me} /></PageShell>}
-          {parentId === "support" && <PageShell icon={NAV_ICON["support"] ?? "gear"} title={navLabel(current)} sub={pageMeta("support").sub} features={pageMeta("support").features} tip={pageMeta("support").tip} actions={shellLinks("support").map(([label, target]) => (
+          {parentId === "support" && <PageShell icon={NAV_ICON.support ?? "gear"} title={navLabel(current)} sub={pageMeta("support").sub} features={pageMeta("support").features} tip={pageMeta("support").tip} actions={shellLinks("support").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><SupportPage demo={demo} /></PageShell>}
           {parentId === "plugins-remote" && <PageShell icon={NAV_ICON["plugins-remote"] ?? "gear"} title={navLabel(current)} sub={pageMeta("plugins-remote").sub} features={pageMeta("plugins-remote").features} tip={pageMeta("plugins-remote").tip} actions={shellLinks("plugins-remote").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><PluginsRemotePage demo={demo} /></PageShell>}
-          {parentId === "api" && <PageShell icon={NAV_ICON["api"] ?? "gear"} title={navLabel(current)} sub={pageMeta("api").sub} features={pageMeta("api").features} tip={pageMeta("api").tip} actions={shellLinks("api").map(([label, target]) => (
+          {parentId === "api" && <PageShell icon={NAV_ICON.api ?? "gear"} title={navLabel(current)} sub={pageMeta("api").sub} features={pageMeta("api").features} tip={pageMeta("api").tip} actions={shellLinks("api").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><V7Page demo={demo} initialTab={section} /></PageShell>}
           {parentId === "platform" && subShell(childId === "php-manager"
             ? <PhpManagerPage demo={demo} role={role} websites={websites} refresh={refreshWebsites} />

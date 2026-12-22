@@ -13,7 +13,7 @@ import { SPRITE_COLS, SPRITE_POS, SPRITE_ROWS } from "./icon-sprite";
 export function StockIcon({ slug, size = 48, className = "" }: {
   slug: string; size?: number; className?: string;
 }) {
-  const pos = SPRITE_POS[slug] ?? SPRITE_POS["package"];
+  const pos = SPRITE_POS[slug] ?? SPRITE_POS.package;
   const [col, row] = pos;
   return (
     <span

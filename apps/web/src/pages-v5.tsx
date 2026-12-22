@@ -358,7 +358,7 @@ export function MonitoringPlus({ demo, websites }: { demo: boolean; websites: We
                 <button className={btnPrimary} disabled={busy === "notify"}>Save</button>
                 <button type="button" className={btnGhost} disabled={busy === "test"} onClick={async () => {
                   const res = await run("test", () => api.testNotify(), "Test sent.");
-                  if (res) setMsg({ kind: "ok", text: "Test result: " + Object.entries(res.data).map(([k, v]) => `${k}: ${v}`).join(" · ") });
+                  if (res) setMsg({ kind: "ok", text: `Test result: ${Object.entries(res.data).map(([k, v]) => `${k}: ${v}`).join(" · ")}` });
                 }}>Send test</button>
               </div>
               <p className={noteCls}>Webhook receives JSON <code>{"{event, rule, detail, at}"}</code>. Email needs the mail stack
