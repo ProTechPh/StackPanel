@@ -58,3 +58,22 @@ jobs:
         run: bash scripts/installer-fresh-test.sh
       - name: OS matrix (mocked os-release)
         run: bash scripts/os-matrix-test.sh
+  docker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build API image
+        run: docker build -f infrastructure/docker/Dockerfile.api -t stackpanel-api:ci .
+      - name: Build Web image
+        run: docker build -f infrastructure/docker/Dockerfile.web -t stackpanel-web:ci .
+      - name: Smoke test Web image
+        run: |
+          docker run -d --name stackpanel-web-ci -p 8080:80 stackpanel-web:ci
+          ok=0
+          for i in $(seq 1 10); do
+            if curl -fsS http://127.0.0.1:8080/ > /dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs stackpanel-web-ci || true
+          docker rm -f stackpanel-web-ci
+          [ "$ok" = "1" ]
