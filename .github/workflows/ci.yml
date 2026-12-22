@@ -85,6 +85,20 @@ jobs:
         run: docker build -f infrastructure/docker/Dockerfile.api -t stackpanel-api:ci .
       - name: Build Web image
         run: docker build -f infrastructure/docker/Dockerfile.web -t stackpanel-web:ci .
+      - name: Scan API image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: stackpanel-api:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+      - name: Scan Web image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: stackpanel-web:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
       - name: Smoke test Web image
         run: |
           # nginx resolves the "api" upstream at startup; map it locally
