@@ -31,10 +31,10 @@ func TestPGStoreRoundTrip(t *testing.T) {
 		t.Fatal("expected a non-demo store")
 	}
 
-	s.CreateResource("integration_items", Resource{
-		ID: "it-1", OrganizationID: "org_main", Fields: map[string]any{"name": "first"},
+	created := s.CreateResource("integration_items", Resource{
+		OrganizationID: "org_main", Fields: map[string]any{"name": "first"},
 	})
-	if _, ok := s.UpdateResource("integration_items", "it-1", map[string]any{"name": "second"}); !ok {
+	if _, ok := s.UpdateResource("integration_items", created.ID, map[string]any{"name": "second"}); !ok {
 		t.Fatal("UpdateResource: resource not found")
 	}
 
@@ -43,7 +43,7 @@ func TestPGStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-open: %v", err)
 	}
-	got, ok := s2.Resource("integration_items", "it-1")
+	got, ok := s2.Resource("integration_items", created.ID)
 	if !ok {
 		t.Fatal("resource was not persisted")
 	}
@@ -51,7 +51,7 @@ func TestPGStoreRoundTrip(t *testing.T) {
 		t.Fatalf("resource field = %v, want second", got.Fields["name"])
 	}
 
-	if !s2.DeleteResource("integration_items", "it-1") {
+	if !s2.DeleteResource("integration_items", created.ID) {
 		t.Fatal("DeleteResource failed")
 	}
 }
