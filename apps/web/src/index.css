@@ -4,7 +4,7 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --color-ink: #101828;
   --color-pine-950: #0b1424;
   --color-pine-900: #0e3a34;
@@ -13,9 +13,9 @@
   --color-pine-600: #14806f;
   --color-mint-500: #14b8a6;
   --color-mint-400: #2dd4bf;
-  --color-sand-50: #f4f6fa;
-  --color-sand-100: #eef1f6;
-  --color-sand-200: #e2e8f2;
+  --color-sand-50: #f6f7f9;
+  --color-sand-100: #eef0f4;
+  --color-sand-200: #e2e6ee;
   --color-amber-brand: #d97706;
 }
 
@@ -28,12 +28,13 @@
  * is scoped under `.dark`, which exists only after a user selection.
  */
 html { font-family: var(--font-sans); }
-body { margin: 0; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { margin: 0; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "cv11", "ss01"; }
 ::selection { background: rgba(20, 184, 166, .28); }
 
-/* Real stock icons (one self-hosted sprite, rc17) — no circle/badge. */
-.stock-icon { filter: drop-shadow(0 3px 4px rgba(16, 24, 40, .22)); }
-.dark .stock-icon { filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .45)); }
+/* Real stock icons (one self-hosted sprite, rc17) - no circle/badge,
+   no drop shadow: flat marks read as professional, not toy-like. */
+.stock-icon { filter: none; }
+.dark .stock-icon { filter: none; }
 
 /* Thin, unobtrusive scrollbars */
 .nice-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
@@ -231,11 +232,11 @@ aside button:focus-visible, main button:focus-visible {
 /* rc4 style pass: every menu page more stylish, gradient-free.       */
 /* Light/day default everywhere; dark only after user selects it.     */
 /* ------------------------------------------------------------------ */
-/* Tables: zebra rows, stronger hover, roomier cells, mono numbers */
-main tbody tr:nth-child(even) { background: rgba(244, 246, 250, .65); }
-.dark main tbody tr:nth-child(even) { background: rgba(255, 255, 255, .025); }
-main tbody tr:hover { background: rgba(20, 184, 166, .08); box-shadow: inset 3px 0 0 #14806f; }
-.dark main tbody tr:hover { background: rgba(45, 212, 191, .08); box-shadow: inset 3px 0 0 #2dd4bf; }
+/* Tables: quiet zebra + plain hover (no colored edge bar) */
+main tbody tr:nth-child(even) { background: rgba(244, 246, 250, .55); }
+.dark main tbody tr:nth-child(even) { background: rgba(255, 255, 255, .02); }
+main tbody tr:hover { background: rgba(16, 24, 40, .035); box-shadow: none; }
+.dark main tbody tr:hover { background: rgba(255, 255, 255, .05); box-shadow: none; }
 main td, main th { vertical-align: middle; }
 main td { font-variant-numeric: tabular-nums; }
 /* Section headings inside cards read as real headings */
