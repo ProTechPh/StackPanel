@@ -5,7 +5,8 @@ Every release published by `.github/workflows/release.yml` ships with:
 | Asset | What it is |
 |---|---|
 | `SHA256SUMS.txt` | SHA-256 of every archive and SBOM in the release |
-| `SHA256SUMS.txt.bundle` | Keyless cosign signature of the checksums (Sigstore bundle) |
+| `SHA256SUMS.txt.sigstore` | Keyless cosign signature of the checksums (Sigstore bundle) |
+| `*.intoto.jsonl` | Build provenance attestation for the main archive |
 | `*.sbom.spdx.json` | SPDX SBOM for each release archive |
 | Attestation | Build provenance recorded by GitHub Actions |
 
@@ -25,7 +26,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing
 
 ```bash
 cosign verify-blob \
-  --bundle SHA256SUMS.txt.bundle \
+  --bundle SHA256SUMS.txt.sigstore \
   --certificate-identity-regexp '^https://github.com/<owner>/<repo>/\.github/workflows/release\.yml@refs/tags/v' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   SHA256SUMS.txt
