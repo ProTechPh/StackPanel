@@ -68,7 +68,9 @@ jobs:
         run: docker build -f infrastructure/docker/Dockerfile.web -t stackpanel-web:ci .
       - name: Smoke test Web image
         run: |
-          docker run -d --name stackpanel-web-ci -p 8080:80 stackpanel-web:ci
+          # nginx resolves the "api" upstream at startup; map it locally
+          # since docker-compose's api service is not running here.
+          docker run -d --name stackpanel-web-ci --add-host api:127.0.0.1 -p 8080:80 stackpanel-web:ci
           ok=0
           for i in $(seq 1 10); do
             if curl -fsS http://127.0.0.1:8080/ > /dev/null; then ok=1; break; fi
