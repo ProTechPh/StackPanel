@@ -29,6 +29,9 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
+          # Fine-grained PAT with Administration: read so Scorecard can
+          # inspect branch protection (GITHUB_TOKEN cannot read it).
+          repo_token: ${{ secrets.SCORECARD_TOKEN }}
           # Publish to the public OpenSSF Scorecard API (public repos only).
           publish_results: true
 
