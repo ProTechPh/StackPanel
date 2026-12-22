@@ -3,7 +3,7 @@ FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f
 WORKDIR /src
 COPY apps/api/ ./
 RUN go build -trimpath -ldflags="-s -w" -o /stackpanel-api .
-FROM alpine:3.20@sha256:e9a2035f9d0d7cee1cdd445f5bfa0c5c646455ee26f14565dce23cf2d2de7570
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 RUN adduser -D -H stackpanel
 USER stackpanel
 COPY --from=build /stackpanel-api /usr/local/bin/stackpanel-api
