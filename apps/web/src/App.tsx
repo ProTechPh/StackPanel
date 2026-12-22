@@ -923,7 +923,7 @@ export default function App() {
             if (!items.length) return null;
             return (
               <div key={group} className="mt-3 first:mt-1">
-                <div className={`px-2.5 pb-1.5 text-[10.5px] font-extrabold uppercase tracking-[.12em] text-slate-400 dark:text-slate-500 ${collapsed ? "lg:hidden" : ""}`}>
+                <div className={`px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[.08em] text-slate-400 dark:text-slate-500 ${collapsed ? "lg:hidden" : ""}`}>
                   {GROUP_LABEL_KEY[group] ? t(GROUP_LABEL_KEY[group]) : group}
                 </div>
                 {collapsed && <div className="mx-2 mb-1.5 hidden border-t border-slate-900/[.07] dark:border-white/10 lg:block" aria-hidden />}
@@ -936,11 +936,10 @@ export default function App() {
                     const open = hasKids && (searchQ ? kids.length > 0 : !!expanded[n.id]);
                     return (
                       <div key={n.id}>
-                        <div className={`relative flex w-full items-center rounded-[10px] transition ${
+                        <div className={`relative flex w-full items-center rounded-lg transition-colors ${
                           active
-                            ? "bg-teal-500/[.12] ring-1 ring-mint-500/40 dark:bg-[#173a3a] dark:ring-mint-400/25"
-                            : "hover:bg-sand-100 dark:hover:bg-[#16263f]"}`}>
-                          {active && <span aria-hidden className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-mint-500" />}
+                            ? "bg-slate-900/[.06] dark:bg-white/[.08]"
+                            : "hover:bg-slate-900/[.04] dark:hover:bg-white/[.05]"}`}>
                           <button
                             title={collapsed ? `${navLabel(n)} — ${n.blurb}${hasKids ? ` · ${(n.children ?? []).map((ch) => ch.label).join(", ")}` : ""}` : n.blurb}
                             aria-current={active && !hasKids ? "page" : undefined}
@@ -963,13 +962,13 @@ export default function App() {
                             className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-[7px] text-left text-[13.5px] ${
                               collapsed ? "lg:justify-center lg:px-0" : ""} ${
                               active
-                                ? "font-bold text-pine-800 dark:text-[#5eead4]"
+                                ? "font-semibold text-ink dark:text-white"
                                 : "font-medium text-slate-600 hover:text-ink dark:text-[#b9c9de] dark:hover:text-white"}`}>
-                            <StockIcon slug={NAV_ICON[n.id] ?? "gear"} size={21} />
+                            <StockIcon slug={NAV_ICON[n.id] ?? "gear"} size={20} />
                             <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:hidden" : ""}`}>{navLabel(n)}</span>
                             {badge && (
-                              <span className={`rounded-full px-1.5 py-px text-[10.5px] font-extrabold tabular-nums ${
-                                active ? "bg-mint-500/20 text-pine-800 dark:text-[#5eead4]" : "bg-sand-200/80 text-slate-500 dark:bg-white/10 dark:text-slate-400"
+                              <span className={`rounded-md px-1.5 py-px text-[10.5px] font-semibold tabular-nums ${
+                                active ? "bg-slate-900/10 text-slate-600 dark:bg-white/15 dark:text-slate-200" : "bg-slate-900/[.05] text-slate-500 dark:bg-white/10 dark:text-slate-400"
                               } ${collapsed ? "lg:absolute lg:-right-0.5 lg:-top-0.5 lg:px-1" : ""}`}>{badge}</span>
                             )}
                           </button>
