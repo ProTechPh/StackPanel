@@ -10,9 +10,9 @@
   --color-pine-900: #0e3a34;
   --color-pine-800: #0e4a43;
   --color-pine-700: #11665a;
-  --color-pine-600: #14806f;
+  --color-pine-600: #111827;
   --color-mint-500: #14b8a6;
-  --color-mint-400: #2dd4bf;
+  --color-mint-400: #e5e7eb;
   --color-sand-50: #f6f7f9;
   --color-sand-100: #eef0f4;
   --color-sand-200: #e2e6ee;
@@ -29,7 +29,7 @@
  */
 html { font-family: var(--font-sans); }
 body { margin: 0; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "cv11", "ss01"; }
-::selection { background: rgba(20, 184, 166, .28); }
+::selection { background: rgba(16, 24, 40, .28); }
 
 /* Real stock icons (one self-hosted sprite, rc17) - no circle/badge,
    no drop shadow: flat marks read as professional, not toy-like. */
@@ -48,17 +48,17 @@ body { margin: 0; -webkit-font-smoothing: antialiased; text-rendering: optimizeL
 
 /* Modern tables everywhere (both themes) */
 table tbody tr { transition: background-color .12s ease; }
-table tbody tr:hover { background: rgba(20, 184, 166, .05); }
-.dark table tbody tr:hover { background: rgba(45, 212, 191, .06); }
+table tbody tr:hover { background: rgba(16, 24, 40, .05); }
+.dark table tbody tr:hover { background: rgba(148, 163, 184, .06); }
 
 /* Inputs/selects/textareas: one modern focus treatment in both themes */
 input, select, textarea { transition: box-shadow .15s ease, border-color .15s ease, background-color .15s ease; }
 input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: none; box-shadow: 0 0 0 3px rgba(20, 184, 166, .28);
+  outline: none; box-shadow: 0 0 0 3px rgba(16, 24, 40, .28);
 }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; }
-button:focus-visible, a:focus-visible { outline: 2px solid rgba(20, 184, 166, .65); outline-offset: 2px; }
+button:focus-visible, a:focus-visible { outline: 2px solid rgba(16, 24, 40, .65); outline-offset: 2px; }
 
 /* ------------------------------------------------------------------ */
 /* Service Monitor + Docker Compose stacks ("screenshot pages").       */
@@ -220,7 +220,7 @@ main pre { border-radius: 12px; }
 
 /* Sidebar nav + dashboard tiles: crisp focus rings in both themes */
 aside button:focus-visible, main button:focus-visible {
-  outline: 2px solid rgba(20, 184, 166, .7); outline-offset: 1px;
+  outline: 2px solid rgba(16, 24, 40, .7); outline-offset: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -242,27 +242,27 @@ main td { font-variant-numeric: tabular-nums; }
 /* Section headings inside cards read as real headings */
 main section > h3, main article > h3 { letter-spacing: -.01em; }
 /* Inline code / commands as chips */
-main code { background: rgba(20, 184, 166, .1); border-radius: 6px; padding: 1px 5px; font-weight: 600; }
-.dark main code { background: rgba(45, 212, 191, .12); }
+main code { background: rgba(16, 24, 40, .1); border-radius: 6px; padding: 1px 5px; font-weight: 600; }
+.dark main code { background: rgba(148, 163, 184, .12); }
 main pre code { background: transparent; padding: 0; font-weight: 400; }
 /* Form controls: consistent height, hover ring */
 main input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
-main select:hover, main textarea:hover { box-shadow: 0 0 0 1px rgba(20, 184, 166, .35); }
-main input[type="checkbox"], main input[type="radio"] { accent-color: #14806f; width: 16px; height: 16px; cursor: pointer; }
+main select:hover, main textarea:hover { box-shadow: 0 0 0 1px rgba(16, 24, 40, .35); }
+main input[type="checkbox"], main input[type="radio"] { accent-color: #111827; width: 16px; height: 16px; cursor: pointer; }
 /* Progress / meter bars rounded + animated */
 main progress { appearance: none; height: 8px; border-radius: 99px; overflow: hidden; }
 main progress::-webkit-progress-bar { background: #e2e8f2; border-radius: 99px; }
-main progress::-webkit-progress-value { background: #14806f; border-radius: 99px; transition: width .4s ease; }
+main progress::-webkit-progress-value { background: #111827; border-radius: 99px; transition: width .4s ease; }
 .dark main progress::-webkit-progress-bar { background: rgba(255,255,255,.12); }
-.dark main progress::-webkit-progress-value { background: #2dd4bf; }
+.dark main progress::-webkit-progress-value { background: #e5e7eb; }
 /* Details/summary accordions */
 main details { border-radius: 12px; }
 main summary { cursor: pointer; font-weight: 700; }
 main summary:hover { color: #11665a; }
-.dark main summary:hover { color: #2dd4bf; }
+.dark main summary:hover { color: #e5e7eb; }
 /* Links inside content */
 main a:not([class]) { color: #11665a; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
-.dark main a:not([class]) { color: #2dd4bf; }
+.dark main a:not([class]) { color: #e5e7eb; }
 
 /* rc7 code editor syntax colours + deep modern polish */
 .fm-code { color: #1e293b; }
@@ -310,7 +310,7 @@ main a:not([class]) { color: #11665a; font-weight: 600; text-decoration: underli
 /* ------------------------------------------------------------------ */
 /* Strong, consistent keyboard focus ring on every interactive element */
 :focus-visible {
-  outline: 2px solid rgba(20, 184, 166, .75);
+  outline: 2px solid rgba(16, 24, 40, .75);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -377,6 +377,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible {
 [data-section] { scroll-margin-top: 84px; border-radius: 16px; }
 .section-flash { animation: section-flash 1.6s ease both; }
 @keyframes section-flash {
-  0% { box-shadow: 0 0 0 3px rgba(20, 184, 166, .65); }
-  100% { box-shadow: 0 0 0 3px rgba(20, 184, 166, 0); }
+  0% { box-shadow: 0 0 0 3px rgba(16, 24, 40, .65); }
+  100% { box-shadow: 0 0 0 3px rgba(16, 24, 40, 0); }
 }

@@ -144,12 +144,12 @@ function EyeIcon({ open }: { open: boolean }) {
 }
 
 const fieldCls =
-  "w-full rounded-xl bg-white py-3 pl-11 pr-11 text-[14.5px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:text-slate-100 dark:ring-white/15 dark:placeholder:text-slate-500";
-const labelCls = "mb-1.5 block text-[13px] font-bold text-ink dark:text-slate-200";
+  "w-full rounded-md bg-white py-2.5 pl-11 pr-11 text-[14px] text-ink ring-1 ring-slate-300 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900/50 dark:bg-white/[.05] dark:text-slate-100 dark:ring-white/15 dark:placeholder:text-slate-500";
+const labelCls = "mb-1.5 block text-[12.5px] font-medium text-ink dark:text-slate-200";
 const primaryBtnCls =
-  "flex w-full items-center justify-center gap-2 rounded-xl bg-pine-700 py-3 text-[15px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(17,102,90,.75)] transition hover:-translate-y-px hover:bg-pine-600 disabled:translate-y-0 disabled:opacity-60 dark:bg-mint-500 dark:text-[#06231f] dark:hover:bg-mint-400";
+  "flex w-full items-center justify-center gap-2 rounded-md bg-black py-2.5 text-[14px] font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-slate-200";
 const secondaryBtnCls =
-  "flex w-full items-center justify-center gap-2.5 rounded-xl bg-sand-50 px-4 py-3 text-[14.5px] font-extrabold text-pine-800 ring-1 ring-pine-700/25 transition hover:-translate-y-px hover:bg-mint-400/10 hover:ring-pine-700/45 dark:bg-white/[.04] dark:text-mint-400 dark:ring-mint-400/30 dark:hover:bg-white/[.08]";
+  "flex w-full items-center justify-center gap-2.5 rounded-md bg-white px-4 py-2.5 text-[14px] font-medium text-ink ring-1 ring-slate-300 transition-colors hover:bg-slate-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/[.08]";
 
 function FieldIcon({ slug }: { slug: string }) {
   return (
@@ -232,15 +232,13 @@ function AuthShell({
   return (
     <div className="grid min-h-dvh bg-sand-50 text-ink dark:bg-[#0d1626] dark:text-slate-100 lg:grid-cols-[1.05fr_.95fr]">
       {/* ---- hero (light by default, dark only on user choice) ---- */}
-      <section className="relative overflow-hidden bg-[#0b1424] px-5 pb-6 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:px-12 lg:py-9 xl:px-16">
-        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[.06]"
-          style={{ backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "34px 34px" }} />
+      <section className="relative overflow-hidden bg-black px-5 pb-8 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:px-12 lg:py-10 xl:px-16">
         <div className="relative">
           <BrandMark name={brandName} light />
         </div>
 
         <div className="relative mt-8 max-w-[520px] lg:my-auto lg:py-8">
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-mint-400">
+          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-white/40">
             {eyebrow}
           </p>
           <h1 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-.04em] text-white sm:text-[40px] xl:text-[44px]">
@@ -272,7 +270,7 @@ function AuthShell({
             <LanguageSelector compact />
             <ThemeToggle dark={dark} setDark={setDark} />
           </div>
-          <div className="rounded-3xl bg-white p-6 shadow-[0_1px_2px_rgba(16,24,40,.06),0_28px_56px_-28px_rgba(16,24,40,.35)] ring-1 ring-slate-900/[.07] dark:bg-[#121c2e] dark:shadow-none dark:ring-white/10 sm:p-7">
+          <div className="rounded-xl bg-white p-6 ring-1 ring-slate-200 dark:bg-[#0a0a0a] dark:ring-white/10 sm:p-7">
             {children}
           </div>
           <p className="mt-4 text-center text-[12px] font-medium text-slate-400 dark:text-slate-500">
@@ -415,7 +413,7 @@ export function PanelLogin({ dark, setDark, onLogin }: {
       eyebrow={portKind === "admin" ? "Admin sign in"
         : portKind === "user" ? "Customer / reseller sign in"
         : "Hosting control panel"}
-      headline={<>Your server.<br />One dashboard.<br /><span className="text-mint-400">Under your control.</span></>}
+      headline={<>Your server.<br />One dashboard.<br /><span className="text-white/45">Under your control.</span></>}
       copy={`${brandName} is the open-source hosting control panel — websites, PHP, SSL, databases, email, files, backups and monitoring for your VPS, managed from a single dashboard.`}
       features={[
         { icon: "laptop", title: "Websites, PHP & SSL", text: "Nginx sites, PHP versions and free certificates" },
@@ -716,7 +714,7 @@ export function WebmailLogin({ dark, setDark, onBack }: {
     <AuthShell
       dark={dark} setDark={setDark} variant="webmail" brandName={brandName} version={panelVersion}
       eyebrow="WebMail"
-      headline={<>Your mail.<br />Anywhere you<br /><span className="text-mint-400">sign in.</span></>}
+      headline={<>Your mail.<br />Anywhere you<br /><span className="text-white/45">sign in.</span></>}
       copy={`Read and send email for your domain from any browser with ${brandName} WebMail — no mail app to install, nothing to configure.`}
       features={[
         { icon: "inbox", title: "Read & reply", text: "Your inbox, folders and attachments in the browser" },

@@ -7,14 +7,13 @@ import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, ty
 import { StockIcon } from "./stock-icons";
 
 export const card =
-  "rounded-xl bg-white ring-1 ring-slate-900/[.06] shadow-[0_1px_2px_rgba(16,24,40,.04)] dark:bg-[#121c2e] dark:ring-white/10 dark:shadow-none";
+  "rounded-xl bg-white ring-1 ring-slate-200 dark:bg-[#0a0a0a] dark:ring-white/10";
 export const inputCls =
-  "w-full rounded-lg bg-white px-3 py-2 text-[13.5px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-pine-600/60 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500";
-export const labelCls = "mb-1.5 block text-[12.5px] font-semibold text-slate-700 dark:text-slate-200";
+  "w-full rounded-md bg-white px-3 py-2 text-[13.5px] text-ink ring-1 ring-slate-300 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900/50 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-white/50";
+export const labelCls = "mb-1.5 block text-[12.5px] font-medium text-slate-700 dark:text-slate-200";
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0b1424] px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-pine-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
-export const btnAccent =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-pine-700 px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-pine-600 disabled:opacity-50 dark:bg-mint-500 dark:text-[#06231f] dark:hover:bg-mint-400";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-black px-3.5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-slate-200";
+export const btnAccent = btnPrimary;
 export const btnGhost =
   "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 ring-1 ring-slate-900/10 transition-colors hover:bg-sand-100 hover:text-ink disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
 export const btnDanger =
