@@ -37,8 +37,16 @@ services:
       DATABASE_URL: postgres://stackpanel:${POSTGRES_PASSWORD:-change-me-before-production}@postgres:5432/stackpanel
       REDIS_URL: redis://redis:6379
       NATS_URL: nats://nats:4222
+      STACKPANEL_ADMIN_EMAIL: ${STACKPANEL_ADMIN_EMAIL:-admin@stackpanel.local}
+      STACKPANEL_ADMIN_PASSWORD: ${STACKPANEL_ADMIN_PASSWORD:-stackpanel-dev}
     ports: ["127.0.0.1:8080:8080"]
-    depends_on: [postgres, redis, nats]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      nats:
+        condition: service_started
   web:
     build:
       context: ..

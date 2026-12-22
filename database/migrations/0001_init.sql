@@ -7,6 +7,20 @@
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+-- ===== Tenancy root (referenced by nearly every table below) =====
+CREATE TABLE organizations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    plan TEXT NOT NULL DEFAULT 'community',
+    status TEXT NOT NULL DEFAULT 'active',
+    metadata JSONB NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ
+);
+CREATE INDEX idx_organizations_created ON organizations(created_at);
+
 -- ===== Identity =====
 CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -14,7 +28,7 @@ CREATE TABLE users (
     email TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('super_admin','reseller','customer')),
-    password_hash TEXT NOT NULL -- Argon2id, never plaintext,
+    password_hash TEXT NOT NULL, -- Argon2id, never plaintext
     metadata JSONB NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -32,18 +46,6 @@ CREATE TABLE user_profiles (
 );
 CREATE INDEX idx_user_profiles_org ON user_profiles(organization_id);
 CREATE INDEX idx_user_profiles_created ON user_profiles(created_at);
-CREATE TABLE organizations (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    slug TEXT NOT NULL UNIQUE,
-    plan TEXT NOT NULL DEFAULT 'community',
-    status TEXT NOT NULL DEFAULT 'active',
-    metadata JSONB NOT NULL DEFAULT '{}',
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    deleted_at TIMESTAMPTZ
-);
-CREATE INDEX idx_organizations_created ON organizations(created_at);
 CREATE TABLE organization_members (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     organization_id UUID NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
@@ -859,7 +861,7 @@ CREATE TABLE audit_logs (
     actor_id UUID,
     action TEXT NOT NULL,
     target TEXT,
-    metadata JSONB NOT NULL DEFAULT '{}' -- append-only: revoke UPDATE/DELETE for app role,
+    metadata JSONB NOT NULL DEFAULT '{}', -- append-only: revoke UPDATE/DELETE for app role
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     deleted_at TIMESTAMPTZ
