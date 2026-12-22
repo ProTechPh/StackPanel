@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-const version = "1.2.8"
+const version = "1.2.9"
 
 // appName: StackPanel is the final name (rc2); APP_NAME overrides for white-label.
 func appName() string {

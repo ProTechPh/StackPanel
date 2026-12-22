@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# StackPanel v1.2.8 installer hostname test (dry-run only, mocked OS).
+# StackPanel v1.2.9 installer hostname test (dry-run only, mocked OS).
 #
 # Verifies: --hostname=HOST and --hostname HOST, normalisation,
 # invalid-hostname refusal, IP hostname handling, non-interactive
@@ -74,7 +74,7 @@ check "box webmail url" "$D" "WebMail URL:  https://panel.example.com:2083/webma
 check "box mock password" "$D" "Password:     <mock-password:"
 check "box more-info" "$D" "More info or Troubleshooting visit https://stackpanel.astrixstudio.tech"
 checknt "box no old credit" "$D" "Thank you for choosing StackPanel"
-check "box version" "$D" "StackPanel v1.2.8 installed successfully"
+check "box version" "$D" "StackPanel v1.2.9 installed successfully"
 check "box ssl verified" "$D" "SSL: Let's Encrypt active and verified — no browser warning."
 check "dns preflight ok" "$D" "DNS check OK: panel.example.com -> 203.0.113.10"
 

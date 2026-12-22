@@ -74,4 +74,4 @@ with the upgrade option for your release. Check
 
 ## Status
 
-StackPanel v1.2.8 — Ubuntu, Debian, AlmaLinux and CentOS are all **Supported**.
+StackPanel v1.2.9 — Ubuntu, Debian, AlmaLinux and CentOS are all **Supported**.
