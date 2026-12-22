@@ -2864,11 +2864,17 @@ EOF
     SSL_CERT="/etc/pki/dovecot/certs/dovecot.pem"
     SSL_KEY="/etc/pki/dovecot/private/dovecot.pem"
   fi
+  # Dovecot 2.4 renamed several settings (mail_location -> mail_driver +
+  # mail_path, passdb/userdb block syntax, ssl_cert -> ssl_server_cert_file).
+  DOVECOT_VER="$(dovecot --version 2>/dev/null | awk '{print $1}')"
+  DOVECOT_MODERN=0
+  case "$DOVECOT_VER" in
+    2.4.*|2.[5-9].*|[3-9].*) DOVECOT_MODERN=1 ;;
+  esac
   if [ "$DRY_RUN" = "1" ]; then
     say "[dry-run] Would write /etc/dovecot/conf.d/99-stackpanel.conf:"
-    say "[dry-run]   protocols = imap pop3; mail_location = maildir:~/Maildir"
-    say "[dry-run]   passdb passwd-file scheme=SHA512-CRYPT $STACK_DOVECOT_DIR/users"
-    say "[dry-run]   userdb static uid=vmail gid=vmail home=$STACK_MAIL_ROOT/%d/%n"
+    say "[dry-run]   protocols = imap pop3; $([ "$DOVECOT_MODERN" = "1" ] && echo 'mail_driver/mail_path (Dovecot 2.4+)' || echo 'mail_location = maildir:~/Maildir')"
+    say "[dry-run]   dovecot ${DOVECOT_VER:-not installed}: passdb passwd-file, userdb static uid=vmail gid=vmail home=$STACK_MAIL_ROOT/%d/%n"
     say "[dry-run]   auth unix_listener /var/spool/postfix/private/auth (Postfix SASL)"
     if [ -n "$SSL_CERT" ]; then
       say "[dry-run]   ssl_cert = <$SSL_CERT ; ssl_key = <$SSL_KEY"
@@ -2884,6 +2890,27 @@ EOF
 # $STACK_DOVECOT_DIR/users (passwd-file, SHA512-CRYPT hashes).
 protocols = imap pop3
 listen = *
+EOF
+      if [ "$DOVECOT_MODERN" = "1" ]; then
+        cat <<EOF
+mail_driver = maildir
+mail_path = ~/Maildir
+auth_mechanisms = plain login
+auth_allow_cleartext = yes
+passdb_default_password_scheme = SHA512-CRYPT
+passdb passwd-file {
+  passwd_file_path = $STACK_DOVECOT_DIR/users
+}
+userdb static {
+  fields {
+    uid = vmail
+    gid = vmail
+    home = $STACK_MAIL_ROOT/%d/%n
+  }
+}
+EOF
+      else
+        cat <<EOF
 mail_location = maildir:~/Maildir
 auth_mechanisms = plain login
 disable_plaintext_auth = no
@@ -2895,6 +2922,9 @@ userdb {
   driver = static
   args = uid=vmail gid=vmail home=$STACK_MAIL_ROOT/%d/%n
 }
+EOF
+      fi
+      cat <<EOF
 service auth {
   unix_listener /var/spool/postfix/private/auth {
     mode = 0660
@@ -2904,13 +2934,17 @@ service auth {
 }
 EOF
       if [ -n "$SSL_CERT" ]; then
-        printf 'ssl = yes\nssl_cert = <%s\nssl_key = <%s\n' "$SSL_CERT" "$SSL_KEY"
+        if [ "$DOVECOT_MODERN" = "1" ]; then
+          printf 'ssl_server_cert_file = %s\nssl_server_key_file = %s\n' "$SSL_CERT" "$SSL_KEY"
+        else
+          printf 'ssl = yes\nssl_cert = <%s\nssl_key = <%s\n' "$SSL_CERT" "$SSL_KEY"
+        fi
       else
         printf '# No TLS certificate found for %s at install time.\n' "$MAILNAME"
         printf '# IMAP/POP3 will use the Dovecot package default cert (or plain\n'
         printf '# auth on this test VPS). Issue a Let'\''s Encrypt cert for the mail\n'
-        printf '# hostname, then re-run install.sh to wire ssl_cert/ssl_key here.\n'
-        printf 'ssl = yes\n'
+        printf '# hostname, then re-run install.sh to wire the cert here.\n'
+        [ "$DOVECOT_MODERN" = "1" ] || printf 'ssl = yes\n'
       fi
     } > /etc/dovecot/conf.d/99-stackpanel.conf
     chmod 0644 /etc/dovecot/conf.d/99-stackpanel.conf
