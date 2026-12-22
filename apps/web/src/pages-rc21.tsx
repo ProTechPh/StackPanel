@@ -97,7 +97,7 @@ function BrandMark({ name, light = false }: { name: string; light?: boolean }) {
         <span className={`block truncate text-[18px] font-extrabold tracking-tight ${light ? "text-white" : "text-ink dark:text-white"}`}>
           {name}
         </span>
-        <span className="block text-[11px] font-bold uppercase tracking-[.14em] text-pine-700 dark:text-mint-400">
+        <span className={`block text-[11px] font-bold uppercase tracking-[.14em] ${light ? "text-mint-400" : "text-pine-700 dark:text-mint-400"}`}>
           {brand.subtitle}
         </span>
       </span>
@@ -222,45 +222,8 @@ interface HeroBadge { icon: string; text: string }
 
 /** Decorative mini dashboard / mailbox preview (pure CSS, no fake data —
  *  bars and tiles only, hidden from assistive tech). */
-function HeroPreview({ variant }: { variant: "panel" | "webmail" }) {
-  const tiles = variant === "panel"
-    ? ["laptop", "globe", "email-at", "folder", "database", "docker", "shield"]
-    : ["inbox", "mail-incoming", "mail-forward", "outbox", "postbox", "mailbox", "shield"];
-  return (
-    <div aria-hidden className="mt-9 hidden max-w-[520px] overflow-hidden rounded-2xl bg-white shadow-[0_24px_48px_-24px_rgba(11,20,36,.35)] ring-1 ring-slate-900/[.07] dark:bg-white/[.04] dark:ring-white/10 xl:block">
-      <div className="flex items-center gap-1.5 border-b border-slate-900/[.06] px-4 py-2.5 dark:border-white/10">
-        <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
-        <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-        <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-        <span className="ml-3 h-4 flex-1 rounded-md bg-sand-100 dark:bg-white/[.07]" />
-      </div>
-      <div className="flex gap-4 p-4">
-        <div className="hidden w-[92px] shrink-0 space-y-2 sm:block">
-          {[0, 1, 2, 3, 4].map((i) => (
-            <div key={i} className={`h-6 rounded-lg ${i === 0 ? "bg-mint-400/25 ring-1 ring-mint-500/40" : "bg-sand-100 dark:bg-white/[.06]"}`} />
-          ))}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="grid grid-cols-7 gap-1.5">
-            {tiles.map((slug) => (
-              <span key={slug} className="grid aspect-square place-items-center rounded-lg bg-sand-50 ring-1 ring-slate-900/[.05] dark:bg-white/[.05] dark:ring-white/10">
-                <StockIcon slug={slug} size={22} />
-              </span>
-            ))}
-          </div>
-          <div className="mt-3 flex h-[52px] items-end gap-1.5 rounded-lg bg-sand-50 px-3 pb-2.5 pt-2 ring-1 ring-slate-900/[.05] dark:bg-white/[.05] dark:ring-white/10">
-            {[38, 55, 44, 68, 58, 82, 72, 95, 84, 100].map((h, i) => (
-              <span key={i} className={`flex-1 rounded-sm ${i % 3 === 2 ? "bg-amber-400/80" : "bg-mint-500/70"}`} style={{ height: `${h}%` }} />
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function AuthShell({
-  dark, setDark, variant, brandName, version = brand.version, eyebrow, headline, copy, features, badges, children,
+  dark, setDark, brandName, version = brand.version, eyebrow, headline, copy, badges, children,
 }: {
   dark: boolean; setDark: (d: boolean) => void; variant: "panel" | "webmail";
   brandName: string; version?: string; eyebrow: string; headline: ReactNode; copy: string;
@@ -269,47 +232,35 @@ function AuthShell({
   return (
     <div className="grid min-h-dvh bg-sand-50 text-ink dark:bg-[#0d1626] dark:text-slate-100 lg:grid-cols-[1.05fr_.95fr]">
       {/* ---- hero (light by default, dark only on user choice) ---- */}
-      <section className="relative overflow-hidden border-slate-900/[.06] bg-white px-5 pb-6 pt-5 dark:border-white/10 dark:bg-[#0b1424] sm:px-8 lg:flex lg:flex-col lg:border-r lg:px-12 lg:py-9 xl:px-16">
+      <section className="relative overflow-hidden bg-[#0b1424] px-5 pb-6 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:px-12 lg:py-9 xl:px-16">
+        <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[.06]"
+          style={{ backgroundImage: "linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)", backgroundSize: "34px 34px" }} />
         <div className="relative">
-          <BrandMark name={brandName} />
+          <BrandMark name={brandName} light />
         </div>
 
-        <div className="relative mt-5 max-w-[560px] lg:my-auto lg:py-8">
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-pine-700 dark:text-mint-400">
+        <div className="relative mt-8 max-w-[520px] lg:my-auto lg:py-8">
+          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-mint-400">
             {eyebrow}
           </p>
-          <h1 className="mt-2.5 text-[26px] font-semibold leading-[1.12] tracking-tight text-pine-950 dark:text-white sm:mt-3 sm:text-[36px] sm:leading-[1.1] xl:text-[40px]">
+          <h1 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-.04em] text-white sm:text-[40px] xl:text-[44px]">
             {headline}
           </h1>
-          <p className="mt-4 hidden max-w-[500px] text-[14px] leading-relaxed text-slate-600 dark:text-white/65 sm:block">
+          <p className="mt-4 hidden max-w-[460px] text-[14.5px] leading-relaxed text-white/55 sm:block">
             {copy}
           </p>
 
-          <ul className="mt-7 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid">
-            {features.map((f) => (
-              <li key={f.title} className="flex gap-3 rounded-xl bg-sand-50 p-3.5 ring-1 ring-slate-900/[.05] dark:bg-white/[.04] dark:ring-white/10">
-                <StockIcon slug={f.icon} size={28} />
-                <span className="min-w-0">
-                  <span className="block text-[13px] font-semibold leading-tight text-ink dark:text-white">{f.title}</span>
-                  <span className="mt-0.5 block text-[12px] leading-snug text-slate-500 dark:text-white/55">{f.text}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-
-          <HeroPreview variant={variant} />
-
-          <ul className="mt-5 flex flex-wrap gap-2 lg:mt-7" aria-label="Security and licence">
+          <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-[12.5px] text-white/45" aria-label="Security and licence">
             {badges.map((b) => (
-              <li key={b.text} className="flex items-center gap-1.5 rounded-full bg-white/85 py-1.5 pl-2 pr-3 text-[12px] font-bold text-pine-800 ring-1 ring-pine-700/15 dark:bg-white/[.05] dark:text-mint-400 dark:ring-mint-400/25">
-                <StockIcon slug={b.icon} size={18} />
+              <li key={b.text} className="flex items-center gap-1.5">
+                <StockIcon slug={b.icon} size={15} />
                 {b.text}
               </li>
             ))}
           </ul>
         </div>
 
-        <p className="relative mt-7 hidden text-[12px] font-medium text-slate-500 dark:text-white/40 lg:block">
+        <p className="relative mt-7 hidden text-[12px] font-medium text-white/30 lg:block">
           {brandName} {brand.subtitle} v{version} · {brand.milestone} · {brand.tagline}
         </p>
       </section>
@@ -464,7 +415,7 @@ export function PanelLogin({ dark, setDark, onLogin }: {
       eyebrow={portKind === "admin" ? "Admin sign in"
         : portKind === "user" ? "Customer / reseller sign in"
         : "Hosting control panel"}
-      headline={<>Your server.<br />One dashboard.<br /><span className="text-pine-700 dark:text-mint-400">Under your control.</span></>}
+      headline={<>Your server.<br />One dashboard.<br /><span className="text-mint-400">Under your control.</span></>}
       copy={`${brandName} is the open-source hosting control panel — websites, PHP, SSL, databases, email, files, backups and monitoring for your VPS, managed from a single dashboard.`}
       features={[
         { icon: "laptop", title: "Websites, PHP & SSL", text: "Nginx sites, PHP versions and free certificates" },
@@ -765,7 +716,7 @@ export function WebmailLogin({ dark, setDark, onBack }: {
     <AuthShell
       dark={dark} setDark={setDark} variant="webmail" brandName={brandName} version={panelVersion}
       eyebrow="WebMail"
-      headline={<>Your mail.<br />Anywhere you<br /><span className="text-pine-700 dark:text-mint-400">sign in.</span></>}
+      headline={<>Your mail.<br />Anywhere you<br /><span className="text-mint-400">sign in.</span></>}
       copy={`Read and send email for your domain from any browser with ${brandName} WebMail — no mail app to install, nothing to configure.`}
       features={[
         { icon: "inbox", title: "Read & reply", text: "Your inbox, folders and attachments in the browser" },
