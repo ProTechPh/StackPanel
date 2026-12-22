@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.2.9 — 2026-12-22
+- Installer: Dovecot 2.4 configuration syntax for Ubuntu 26.04 (mail
+  server starts again; the panel detects the Dovecot version and writes
+  the matching config).
+- Metrics: disk usage reports real used space and available space
+  separately (no more ext4 reserved blocks counted as used); the server
+  IP prefers the primary interface over loopback aliases.
+- PHP: the default version is detected from every managed version
+  (8.1-8.5), so Ubuntu 26.04 installs default to PHP 8.5 instead of 8.3.
+- Dev: the Docker compose stack boots (valid `0001_init.sql`,
+  health-gated API start, `.dockerignore`).
+- CI: Biome, Vitest, Playwright, Trivy, gitleaks, Go fuzz targets,
+  PostgreSQL integration tests and the race detector run on every
+  change; Actions are pinned by commit SHA.
+- Version bumped to 1.2.9 everywhere; package
+  `stackpanel-v1.2.9-node.zip`.
+
 ## v1.2.8 — 2026-12-18 — Certbot deploy-hook SSL fix
 - Fixed panel SSL failing on fresh installs with certbot's
   "Unable to find deploy-hook command

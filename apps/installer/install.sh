@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# StackPanel v1.2.8 installer — single-server (all-in-one) install.
+# StackPanel v1.2.9 installer — single-server (all-in-one) install.
 # v1.2.0: --hostname=panel.example.com sets the panel hostname
 # (interactive /dev/tty prompt when missing on a terminal install,
 # server IP/hostname fallback when non-interactive), attempts free
@@ -22,7 +22,7 @@
 # Licensed AGPL-3.0-only — see LICENSE in the release folder.)
 #
 # Run this from inside the extracted release folder, as root:
-#   unzip stackpanel-v1.2.8-node.zip && cd stackpanel-v1.2.8
+#   unzip stackpanel-v1.2.9-node.zip && cd stackpanel-v1.2.9
 #   sudo bash install.sh --dry-run     # preview: prints steps, changes nothing
 #   sudo bash install.sh               # real install
 #
@@ -63,7 +63,7 @@
 # an existing CA is NEVER overwritten on upgrade).
 set -euo pipefail
 
-VERSION="1.2.8"
+VERSION="1.2.9"
 DRY_RUN=0
 FORCE=0
 OS_INFO=0
@@ -162,7 +162,7 @@ MTLS_FLAG_SET=0
 
 usage() {
   cat <<'EOF'
-StackPanel v1.2.8 installer (single-server production)
+StackPanel v1.2.9 installer (single-server production)
 
 Usage:
   sudo bash install.sh [options]

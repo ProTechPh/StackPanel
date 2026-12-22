@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# StackPanel v1.2.8 core installer-flag test (dry-run only, mocked OS).
+# StackPanel v1.2.9 core installer-flag test (dry-run only, mocked OS).
 #
 # Verifies the default-ON core flags: nginx (required — refused when
 # off), mariadb (alias mysql), php, ssl (Certbot), phpmyadmin,
