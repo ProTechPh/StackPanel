@@ -1,10 +1,11 @@
 # Security Policy
 
 ## Reporting a vulnerability
-Please report security issues privately to the maintainers (security
-contact to be published with the public repository) rather than opening a
-public issue. Include reproduction steps and impact. We aim to acknowledge
-within 72 hours and coordinate disclosure.
+Please report security issues privately to the maintainers rather than
+opening a public issue: use GitHub Security Advisories
+(https://github.com/ProTechPh/StackPanel/security/advisories/new) or email
+contact@stackpanel.astrixstudio.tech. Include reproduction steps and impact.
+We aim to acknowledge within 72 hours and coordinate disclosure.
 
 ## Supported versions
 | Version | Supported |
