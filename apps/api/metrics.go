@@ -127,15 +127,37 @@ func primaryIP() string {
 	if v := getenv("STACK_PUBLIC_IP"); v != "" {
 		return v
 	}
-	addrs, _ := net.InterfaceAddrs()
-	for _, a := range addrs {
-		if ipnet, ok := a.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
-			if ip4 := ipnet.IP.To4(); ip4 != nil {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	private := ""
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			ipnet, ok := a.(*net.IPNet)
+			if !ok {
+				continue
+			}
+			ip4 := ipnet.IP.To4()
+			if ip4 == nil || ipnet.IP.IsLoopback() || ipnet.IP.IsLinkLocalUnicast() {
+				continue
+			}
+			if !ip4.IsPrivate() {
 				return ip4.String()
+			}
+			if private == "" {
+				private = ip4.String()
 			}
 		}
 	}
-	return ""
+	return private
 }
 
 func osPrettyName() string {
