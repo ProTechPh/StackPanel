@@ -1341,7 +1341,7 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
           {metrics && (
             <p className="mt-2 border-t border-slate-900/5 pt-2.5 text-[12px] tabular-nums text-slate-500 dark:border-white/10 dark:text-slate-400">
               Memory {(metrics.memory_used_mb / 1024).toFixed(1)} / {(metrics.memory_total_mb / 1024).toFixed(1)} GB ·
-              Disk {metrics.disk_used_gb.toFixed(1)} / {metrics.disk_total_gb.toFixed(1)} GB ·
+              Disk {metrics.disk_used_gb.toFixed(1)} / {metrics.disk_total_gb.toFixed(1)} GB ({metrics.disk_free_gb.toFixed(1)} free) ·
               Load {metrics.load1.toFixed(2)} / {metrics.load5.toFixed(2)} / {metrics.load15.toFixed(2)}
             </p>
           )}

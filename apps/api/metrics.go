@@ -31,6 +31,7 @@ type SystemMetrics struct {
 	MemoryUsedMB  uint64    `json:"memory_used_mb"`
 	DiskTotalGB   uint64    `json:"disk_total_gb"`
 	DiskUsedGB    uint64    `json:"disk_used_gb"`
+	DiskFreeGB    uint64    `json:"disk_free_gb"`
 	Load1         float64   `json:"load1"`
 	Load5         float64   `json:"load5"`
 	Load15        float64   `json:"load15"`
@@ -219,12 +220,14 @@ func collectMetrics() SystemMetrics {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs("/", &st); err == nil && st.Blocks > 0 {
 		total := st.Blocks * uint64(st.Bsize)
+		// Used excludes the ext4 reserved-for-root blocks; free is what
+		// unprivileged users can actually still use.
+		used := (st.Blocks - st.Bfree) * uint64(st.Bsize)
 		free := st.Bavail * uint64(st.Bsize)
 		m.DiskTotalGB = total / (1024 * 1024 * 1024)
-		if total >= free {
-			m.DiskUsedGB = (total - free) / (1024 * 1024 * 1024)
-			m.DiskPercent = float64(total-free) / float64(total) * 100
-		}
+		m.DiskUsedGB = used / (1024 * 1024 * 1024)
+		m.DiskFreeGB = free / (1024 * 1024 * 1024)
+		m.DiskPercent = float64(used) / float64(total) * 100
 	}
 	enrichMetrics(&m)
 	return m
