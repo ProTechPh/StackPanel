@@ -1,0 +1,7 @@
+# Default owner for everything in this repository.
+* @ProTechPh
+
+# CI, release and supply-chain files.
+/.github/ @ProTechPh
+/infrastructure/ @ProTechPh
+/scripts/ @ProTechPh
