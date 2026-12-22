@@ -1,0 +1,8 @@
+# gitleaks configuration - extends the default rules with narrow
+# allowlists for known non-secrets.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Dovecot password scheme constant, not a credential"
+regexes = ['''SHA512-CRYPT''']

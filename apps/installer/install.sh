@@ -2866,7 +2866,10 @@ EOF
   fi
   # Dovecot 2.4 renamed several settings (mail_location -> mail_driver +
   # mail_path, passdb/userdb block syntax, ssl_cert -> ssl_server_cert_file).
-  DOVECOT_VER="$(dovecot --version 2>/dev/null | awk '{print $1}')"
+  DOVECOT_VER=""
+  if command -v dovecot >/dev/null 2>&1; then
+    DOVECOT_VER="$(dovecot --version 2>/dev/null | awk '{print $1}')"
+  fi
   DOVECOT_MODERN=0
   case "$DOVECOT_VER" in
     2.4.*|2.[5-9].*|[3-9].*) DOVECOT_MODERN=1 ;;
