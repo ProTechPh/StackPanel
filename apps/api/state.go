@@ -45,13 +45,40 @@ type stateFile struct {
 func (s *memoryStore) snapshot() stateFile {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	st := stateFile{Version: 5, Plans: s.plans, Settings: s.settings, Orgs: s.orgs,
-		Websites: s.websites, Jobs: s.jobs, Resources: s.resources}
+	// Deep copy: callers marshal the result outside the lock, so no
+	// map or slice may stay aliased to the live store (data races).
+	st := stateFile{Version: 5}
+	st.Plans = append([]Plan{}, s.plans...)
+	st.Orgs = append([]Organization{}, s.orgs...)
+	st.Jobs = append([]Job{}, s.jobs...)
+	st.Settings = make(map[string]string, len(s.settings))
+	for k, v := range s.settings {
+		st.Settings[k] = v
+	}
+	for _, w := range s.websites {
+		w.Aliases = append([]string{}, w.Aliases...)
+		st.Websites = append(st.Websites, w)
+	}
+	st.Resources = make(map[string][]Resource, len(s.resources))
+	for c, list := range s.resources {
+		cp := make([]Resource, len(list))
+		for i, r := range list {
+			cp[i] = r
+			if r.Fields != nil {
+				f := make(map[string]any, len(r.Fields))
+				for k, v := range r.Fields {
+					f[k] = v
+				}
+				cp[i].Fields = f
+			}
+		}
+		st.Resources[c] = cp
+	}
 	for _, srv := range s.servers {
 		st.Servers = append(st.Servers, storedServer{Server: srv, EnrollmentTokenHash: srv.EnrollmentTokenHash})
 	}
 	for _, u := range s.users {
-		st.Users = append(st.Users, storedUser{User: *u, PasswordHash: u.PasswordHash, Salt: u.Salt, TOTPSecret: u.TOTPSecret, TOTPEnabled: u.TOTPEnabled, RecoveryCodeHashes: u.RecoveryCodeHashes})
+		st.Users = append(st.Users, storedUser{User: *u, PasswordHash: u.PasswordHash, Salt: u.Salt, TOTPSecret: u.TOTPSecret, TOTPEnabled: u.TOTPEnabled, RecoveryCodeHashes: append([]string{}, u.RecoveryCodeHashes...)})
 	}
 	if st.Resources == nil {
 		st.Resources = map[string][]Resource{}

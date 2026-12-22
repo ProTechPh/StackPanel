@@ -20,13 +20,26 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - name: API vet + test
         working-directory: apps/api
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -race -coverprofile=coverage.out -covermode=atomic ./...
       - name: Agent vet + test
         working-directory: agents/stackpanel-agent
-        run: go vet ./... && go test ./...
+        run: go vet ./... && go test -race -coverprofile=coverage.out -covermode=atomic ./...
       - name: CLI vet + build
         working-directory: apps/cli
         run: go vet ./... && go build ./...
+      - name: Coverage summary
+        run: |
+          for f in apps/api/coverage.out agents/stackpanel-agent/coverage.out; do
+            echo "== $f ==" >> "$GITHUB_STEP_SUMMARY"
+            go tool cover -func="$f" | tail -1 >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Upload coverage
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: go-coverage
+          path: |
+            apps/api/coverage.out
+            agents/stackpanel-agent/coverage.out
   web:
     runs-on: ubuntu-24.04
     steps:

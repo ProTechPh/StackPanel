@@ -432,14 +432,19 @@ func (s *memoryStore) UpdateResource(c, id string, fields map[string]any) (*Reso
 	defer s.mu.Unlock()
 	for i := range s.resources[c] {
 		if s.resources[c][i].ID == id {
-			if s.resources[c][i].Fields == nil {
-				s.resources[c][i].Fields = map[string]any{}
+			// Copy-on-write: callers may still hold the previous map,
+			// so never mutate it in place (data race).
+			merged := make(map[string]any, len(s.resources[c][i].Fields)+len(fields))
+			for k, v := range s.resources[c][i].Fields {
+				merged[k] = v
 			}
 			for k, v := range fields {
-				s.resources[c][i].Fields[k] = v
+				merged[k] = v
 			}
+			s.resources[c][i].Fields = merged
 			s.resources[c][i].UpdatedAt = time.Now().UTC()
-			return &s.resources[c][i], true
+			out := s.resources[c][i]
+			return &out, true
 		}
 	}
 	return nil, false
