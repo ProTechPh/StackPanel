@@ -94,11 +94,10 @@ confirmation, **NOT YET** = would be answered "no" today.
 
 ## How to submit
 
-1. Open https://www.bestpractices.dev and sign in with GitHub.
-2. Add the project (name, URLs above) and fill the form using this draft.
-3. For every CHECK/NOT YET row, answer honestly - a lower level now beats an
-   inaccurate submission; you can level up later.
-4. Once you have the badge ID, add it to `README.md` (I can do that for you).
+The passing badge was **submitted and achieved on 2026-12-22** for
+https://www.bestpractices.dev/en/projects/18500 (project 18500). The badge is
+shown in `README.md`. To level up, edit the same project on
+https://www.bestpractices.dev and work through the silver criteria.
 
 ## Notes
 

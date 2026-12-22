@@ -25,6 +25,7 @@ No licence fees. No lock-in. No phone-home. Your server, your data, your control
 
 [![CodeQL](https://github.com/ProTechPh/StackPanel/actions/workflows/codeql.yml/badge.svg)](https://github.com/ProTechPh/StackPanel/actions/workflows/codeql.yml)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/ProTechPh/StackPanel/badge)](https://scorecard.dev/viewer/?uri=github.com/ProTechPh/StackPanel)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18500/badge)](https://www.bestpractices.dev/projects/18500)
 
 **[🌐 Website](https://stackpanel.astrixstudio.tech)** · **[🚀 Install Free](https://stackpanel.astrixstudio.tech/install)** · **[✨ Features](https://stackpanel.astrixstudio.tech/features)** · **[🛡️ Security](https://stackpanel.astrixstudio.tech/security)** · **[📖 Docs](https://stackpanel.astrixstudio.tech/docs)** · **[⬇️ Download](https://stackpanel.astrixstudio.tech/download)** · **[✉️ Contact](https://stackpanel.astrixstudio.tech/contact)** · **[🐙 GitHub](https://github.com/ProTechPh/StackPanel)**
 
