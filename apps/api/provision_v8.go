@@ -34,8 +34,11 @@ func (p *Provisioner) phpEtcRoot() string {
 func (p *Provisioner) defaultPHPVersion() string {
 	// Derive from the configured service (php8.3-fpm / php83-php-fpm)
 	// or socket (/run/php/php8.3-fpm.sock / /var/opt/remi/php83/...).
+	// phpManagerVersions covers every version the panel can manage
+	// (8.1-8.5), so a newer distro PHP (e.g. 8.5 on Ubuntu 26.04) is
+	// not silently mapped to the 8.3 fallback.
 	for _, s := range []string{p.cfg.PHPService, p.cfg.PHPSock} {
-		for _, v := range append(supportedPHPVersions, "8.1", "8.0", "7.4") {
+		for _, v := range phpManagerVersions {
 			if strings.Contains(s, v) || strings.Contains(s, "php"+strings.ReplaceAll(v, ".", "")) {
 				return v
 			}
