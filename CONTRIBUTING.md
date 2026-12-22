@@ -25,3 +25,7 @@ Or `make test`, `make build` from the repo root.
 Protected `main`, required review, CI must pass (Go vet+test, web build,
 installer syntax). Keep module boundaries clear; avoid new microservices
 without operational need.
+
+## Issue response
+We aim to respond to bug reports and enhancement requests within 7 days
+(usually much sooner). Security reports follow `SECURITY.md` instead.
