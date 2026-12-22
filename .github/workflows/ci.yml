@@ -58,6 +58,9 @@ jobs:
       - name: Web lint
         working-directory: apps/web
         run: npm run lint
+      - name: Web tests
+        working-directory: apps/web
+        run: npm test
       - name: Web build
         working-directory: apps/web
         run: npm run build
