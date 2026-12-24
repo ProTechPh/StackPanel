@@ -17,6 +17,8 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "geist": "^1.10.0",
+    "lucide-react": "^1.95.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },

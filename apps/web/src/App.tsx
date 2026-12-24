@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight,
+  LogOut, Menu, Moon, Plus, Search, Sun, X,
+} from "lucide-react";
+import {
   api, clearImpersonationStorage, demoBackups, demoCron,
   demoMe, demoMetrics, demoOverview, demoServers,
   demoUserDashboard, demoWebsites, getDemoRole, getStoredImpersonator, getToken,
@@ -299,14 +303,14 @@ const PAGE_LINKS: Record<string, [string, string][]> = {
   settings: [["Security", "security"], ["Websites", "websites"]],
 };
 
-const card = "rounded-2xl bg-white ring-1 ring-slate-900/[.06] shadow-[0_1px_2px_rgba(16,24,40,.05),0_12px_32px_-20px_rgba(16,24,40,.22)] dark:bg-[#121c2e] dark:ring-white/10 dark:shadow-none";
-const inputCls = "w-full rounded-[10px] bg-white px-3.5 py-2.5 text-[14px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500";
-const labelCls = "mb-1.5 block text-[13px] font-semibold";
-const btnPrimary = "rounded-[10px] bg-[#0b1424] px-4 py-2.5 text-[13.5px] font-bold text-white shadow-sm transition hover:bg-pine-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
-const btnGhost = "rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
-const btnDanger = "rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-red-700 ring-1 ring-red-600/25 transition hover:bg-red-500/10 disabled:opacity-50 dark:bg-transparent dark:text-red-300";
-const thCls = "px-5 py-3 font-semibold";
-const tdCls = "px-5 py-3.5";
+const card = "rounded-lg bg-[var(--ds-background-100)] border border-[var(--ds-gray-alpha-400)]";
+const inputCls = "w-full rounded-md bg-[var(--ds-background-100)] px-3 py-2 text-[13.5px] text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
+const labelCls = "mb-1.5 block text-[12.5px] font-medium text-[var(--ds-gray-900)]";
+const btnPrimary = "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-gray-1000)] px-3.5 py-2 text-[13px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-45";
+const btnGhost = "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-background-100)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)] disabled:opacity-45";
+const btnDanger = "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-background-100)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ds-red-900)] border border-red-500/30 transition-colors hover:bg-[var(--ds-red-100)] disabled:opacity-45";
+const thCls = "px-4 py-2.5 font-medium";
+const tdCls = "px-4 py-3";
 
 type Msg = { kind: "ok" | "err"; text: string } | null;
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
@@ -354,14 +358,12 @@ function LogoMark() {
   return <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-9 w-9 shrink-0 object-contain" />;
 }
 function Logo({ light = false }: { light?: boolean }) {
-  // rc26 (Salman): "StackPanel" with "Web Control" underneath, beside the
-  // fox icon — no "Community edition" in the logo/sidebar branding.
   return (
     <div className="flex items-center gap-2.5">
-      <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-10 w-10 shrink-0 object-contain" />
+      <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-8 w-8 shrink-0 object-contain" />
       <span className="min-w-0 leading-tight">
-        <span className={`block truncate text-[17px] font-extrabold tracking-tight ${light ? "text-white" : "text-ink dark:text-white"}`}>{runtimeBrand.logoText || runtimeBrand.name || brand.name}</span>
-        <span className="block text-[10.5px] font-bold uppercase tracking-[.16em] text-[#c46a2b] dark:text-amber-400">{brand.subtitle}</span>
+        <span className={`block truncate text-[15px] font-semibold tracking-[-0.025em] ${light ? "text-white" : "text-[var(--ds-gray-1000)]"}`}>{runtimeBrand.logoText || runtimeBrand.name || brand.name}</span>
+        <span className={`block text-[10px] font-medium uppercase tracking-[.12em] ${light ? "text-white/50" : "text-[var(--ds-gray-900)]"}`}>{brand.subtitle}</span>
       </span>
     </div>
   );
@@ -369,13 +371,13 @@ function Logo({ light = false }: { light?: boolean }) {
 
 function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: string }) {
   const tones: Record<string, string> = {
-    green: "bg-emerald-500/10 text-emerald-700 ring-emerald-600/25 dark:text-emerald-300",
-    amber: "bg-amber-500/10 text-amber-700 ring-amber-600/25 dark:text-amber-300",
-    red: "bg-red-500/10 text-red-700 ring-red-600/25 dark:text-red-300",
-    slate: "bg-slate-500/10 text-slate-600 ring-slate-500/25 dark:text-slate-300",
-    teal: "bg-teal-500/10 text-teal-700 ring-teal-600/25 dark:text-teal-300",
+    green: "bg-[var(--ds-green-100)] text-[var(--ds-green-900)] border-emerald-500/20",
+    amber: "bg-[var(--ds-amber-100)] text-[var(--ds-amber-900)] border-amber-500/20",
+    red: "bg-[var(--ds-red-100)] text-[var(--ds-red-900)] border-red-500/20",
+    slate: "bg-[var(--ds-gray-100)] text-[var(--ds-gray-900)] border-[var(--ds-gray-alpha-400)]",
+    teal: "bg-[var(--ds-gray-100)] text-[var(--ds-gray-1000)] border-[var(--ds-gray-alpha-400)]",
   };
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ${tones[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${tones[tone] ?? tones.slate}`}>{children}</span>;
 }
 
 function statusTone(s: string) {
@@ -388,13 +390,13 @@ function statusTone(s: string) {
 
 function Meter({ value, label }: { value: number; label: string }) {
   const v = Number.isFinite(value) ? value : 0;
-  const color = v >= 85 ? "bg-red-500" : v >= 65 ? "bg-amber-500" : "bg-mint-500";
+  const color = v >= 85 ? "bg-[var(--ds-red-700)]" : v >= 65 ? "bg-[var(--ds-amber-700)]" : "bg-[var(--ds-gray-1000)]";
   return (
     <div className="min-w-0">
-      <div className="mb-1 flex justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
-        <span>{label}</span><span className="tabular-nums">{Math.round(v)}%</span>
+      <div className="mb-1 flex justify-between text-[11px] font-medium text-[var(--ds-gray-900)]">
+        <span>{label}</span><span className="font-mono tabular-nums text-[var(--ds-gray-1000)]">{Math.round(v)}%</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10">
+      <div className="h-1 overflow-hidden rounded-full bg-[var(--ds-gray-200)]">
         <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.min(100, Math.max(0, v))}%` }} />
       </div>
     </div>
@@ -403,11 +405,14 @@ function Meter({ value, label }: { value: number; label: string }) {
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={onClose}>
-      <div className={`${card} w-full max-w-[440px] p-6`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label={title}>
-        <div className="mb-4 flex items-start justify-between">
-          <h2 className="text-[17px] font-bold tracking-tight">{title}</h2>
-          <button onClick={onClose} aria-label="Close" className="text-slate-400 hover:text-slate-700 dark:hover:text-white">✕</button>
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4 backdrop-blur-[2px]" onClick={onClose}>
+      <div className={`${card} modal-in w-full max-w-[440px] p-6 shadow-[var(--ds-shadow-menu)]`} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{title}</h2>
+          <button onClick={onClose} aria-label="Close"
+            className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+            <X size={14} strokeWidth={1.75} />
+          </button>
         </div>
         {children}
       </div>
@@ -421,11 +426,11 @@ function ConfirmModal({ title, body, confirmLabel, busy, onCancel, onConfirm, ch
 }) {
   return (
     <Modal title={title} onClose={onCancel}>
-      <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">{body}</p>
+      <p className="text-[13.5px] leading-relaxed text-[var(--ds-gray-900)]">{body}</p>
       {children}
-      <div className="mt-6 flex justify-end gap-2">
+      <div className="-mx-6 -mb-6 mt-6 flex justify-end gap-2 rounded-b-lg border-t border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-6 py-3.5">
         <button className={btnGhost} onClick={onCancel} disabled={busy}>Cancel</button>
-        <button className="rounded-lg bg-red-600 px-4 py-2 text-[13px] font-bold text-white hover:bg-red-500 disabled:opacity-50"
+        <button className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-red-700)] px-3.5 py-1.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-45"
           onClick={onConfirm} disabled={busy}>{busy ? "Working…" : confirmLabel}</button>
       </div>
     </Modal>
@@ -459,7 +464,7 @@ const emptyRow = (cols: number, text: string) => (
   <tr><td colSpan={cols} className="px-5 py-8 text-center text-[13.5px] text-slate-500 dark:text-slate-400">{text}</td></tr>
 );
 const tableHead = (cols: string[]) => (
-  <thead><tr className="border-b border-slate-900/[.06] bg-slate-50 text-[11px] uppercase tracking-wider text-slate-400 dark:border-white/10 dark:bg-white/[.03]">
+  <thead><tr className="border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-left text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--ds-gray-900)]">
     {cols.map((c) => <th key={c} className={thCls}>{c}</th>)}
   </tr></thead>
 );
@@ -837,12 +842,12 @@ export default function App() {
   // flashes (or can click) admin menus while their role is unknown.
   if (!demo && !me) {
     return (
-      <div className="grid min-h-dvh place-items-center bg-sand-50 px-5 text-ink dark:bg-[#0d1626] dark:text-slate-100">
+      <div className="grid min-h-dvh place-items-center bg-[var(--ds-background-200)] px-5 text-[var(--ds-gray-1000)]">
         <div className="w-full max-w-[400px] text-center">
           <div className="flex justify-center"><Logo /></div>
           {meError ? (
             <>
-              <p className="mt-6 rounded-xl bg-red-500/10 px-4 py-3 text-[13.5px] font-medium text-red-700 ring-1 ring-red-600/25 dark:text-red-300">
+              <p className="mt-6 rounded-lg border border-red-500/25 bg-[var(--ds-red-100)] px-4 py-3 text-[13px] font-medium text-[var(--ds-red-900)]">
                 Could not load your account: {meError}
               </p>
               <div className="mt-4 flex justify-center gap-2">
@@ -851,7 +856,7 @@ export default function App() {
               </div>
             </>
           ) : (
-            <p className="mt-6 text-[14px] font-medium text-slate-500 dark:text-slate-400">Loading your panel…</p>
+            <p className="mt-6 text-[13.5px] font-medium text-[var(--ds-gray-900)]">Loading your panel…</p>
           )}
         </div>
       </div>
@@ -887,46 +892,47 @@ export default function App() {
   const impersonatorLabel = dashboard?.impersonation?.actor_email || impersonator?.email || "admin";
 
   return (
-    <div className="flex min-h-dvh bg-sand-50 text-ink dark:bg-[#0d1626] dark:text-slate-100">
-      {/* Sidebar: FULL viewport height (sticky, h-dvh), its own internal
-          scroll, light/day by default like every page — dark only when the
-          user selects Dark, and then the whole panel including this
-          sidebar goes dark together. */}
+    <div className="flex min-h-dvh bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)]">
+      {/* Sidebar: Vercel Geist monochrome 1px-bordered navigation rail */}
       <aside aria-label="Main navigation"
-        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[252px] shrink-0 flex-col border-r border-slate-900/[.07] bg-white text-ink shadow-[8px_0_32px_-24px_rgba(16,24,40,.35)] transition-[transform,width] duration-200 dark:border-white/10 dark:bg-[#0b1424] dark:text-white dark:shadow-none lg:sticky lg:top-0 lg:translate-x-0! ${sidebarW} ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}>
-        <div className={`flex items-center gap-2 px-4 pb-3 pt-4 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}>
+        className={`fixed inset-y-0 left-0 z-40 flex h-dvh w-[252px] shrink-0 flex-col border-r border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-1000)] transition-[transform,width] duration-200 lg:sticky lg:top-0 lg:translate-x-0! ${sidebarW} ${menuOpen ? "translate-x-0" : "-translate-x-full"}`}>
+        <div className={`flex h-14 items-center gap-2 border-b border-[var(--ds-gray-alpha-400)] px-3.5 ${collapsed ? "lg:justify-center lg:px-2" : ""}`}>
           {collapsed
             ? <span className="hidden lg:block" title={brand.name}><LogoMark /></span>
             : null}
           <span className={collapsed ? "lg:hidden" : ""}><Logo /></span>
-          <button className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-slate-400 ring-1 ring-slate-900/10 hover:bg-sand-100 dark:ring-white/15 dark:hover:bg-white/10 lg:hidden"
-            onClick={() => setMenuOpen(false)} aria-label={t("header.closeMenu")}>✕</button>
-          <button className="ml-auto hidden h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white lg:grid"
+          <button className="ml-auto grid h-7 w-7 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)] lg:hidden"
+            onClick={() => setMenuOpen(false)} aria-label={t("header.closeMenu")}>
+            <X size={14} strokeWidth={1.75} />
+          </button>
+          <button className="ml-auto hidden h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)] lg:grid"
             onClick={toggleCollapsed} aria-label={collapsed ? t("header.expandSidebar") : t("header.collapseSidebar")}
             title={collapsed ? t("header.expandSidebar") : t("header.collapseSidebar")}>
-            {collapsed ? "»" : "«"}
+            {collapsed ? <ChevronsRight size={14} strokeWidth={1.75} /> : <ChevronsLeft size={14} strokeWidth={1.75} />}
           </button>
         </div>
 
-        <div className={`px-3 pb-2 ${collapsed ? "lg:hidden" : ""}`}>
+        <div className={`px-3 pb-2 pt-3 ${collapsed ? "lg:hidden" : ""}`}>
           <div className="relative">
-            <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[14px] text-slate-400">⌕</span>
+            <span aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ds-gray-700)]">
+              <Search size={14} strokeWidth={1.75} />
+            </span>
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("common.searchModules")}
               aria-label={t("common.searchModules")}
-              className="w-full rounded-[10px] bg-sand-100 py-2.5 pl-9 pr-3 text-[13px] ring-1 ring-slate-900/[.06] outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-mint-500 dark:bg-white/[.06] dark:ring-white/10 dark:placeholder:text-slate-500 dark:focus:bg-white/[.08]" />
+              className="w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] py-1.5 pl-8 pr-2.5 text-[13px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] focus:border-[var(--ds-gray-1000)] focus:bg-[var(--ds-background-100)]" />
           </div>
         </div>
 
-        <nav className="nice-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+        <nav className="nice-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
           {navGroups.map((group) => {
             const items = nav.filter((n) => n.group === group);
             if (!items.length) return null;
             return (
-              <div key={group} className="mt-3 first:mt-1">
-                <div className={`px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[.08em] text-slate-400 dark:text-slate-500 ${collapsed ? "lg:hidden" : ""}`}>
+              <div key={group} className="mt-3.5 first:mt-1">
+                <div className={`px-2 pb-1.5 text-[11px] font-medium tracking-[.02em] text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>
                   {GROUP_LABEL_KEY[group] ? t(GROUP_LABEL_KEY[group]) : group}
                 </div>
-                {collapsed && <div className="mx-2 mb-1.5 hidden border-t border-slate-900/[.07] dark:border-white/10 lg:block" aria-hidden />}
+                {collapsed && <div className="mx-2 mb-1.5 hidden border-t border-[var(--ds-gray-alpha-400)] lg:block" aria-hidden />}
                 <div className="space-y-0.5">
                   {items.map((n) => {
                     const active = parentId === n.id;
@@ -936,22 +942,20 @@ export default function App() {
                     const open = hasKids && (searchQ ? kids.length > 0 : !!expanded[n.id]);
                     return (
                       <div key={n.id}>
-                        <div className={`relative flex w-full items-center rounded-lg transition-colors ${
+                        <div className={`relative flex w-full items-center rounded-md transition-colors ${
                           active
-                            ? "bg-slate-900/[.06] dark:bg-white/[.08]"
-                            : "hover:bg-slate-900/[.04] dark:hover:bg-white/[.05]"}`}>
+                            ? "bg-[var(--ds-gray-100)]"
+                            : "hover:bg-[var(--ds-gray-alpha-100)]"}`}>
                           <button
                             title={collapsed ? `${navLabel(n)} — ${n.blurb}${hasKids ? ` · ${(n.children ?? []).map((ch) => ch.label).join(", ")}` : ""}` : n.blurb}
                             aria-current={active && !hasKids ? "page" : undefined}
                             aria-expanded={hasKids ? open : undefined}
                             onClick={() => {
                               if (collapsed && hasKids) {
-                                /* Collapsed rail: unfold so the submenu is reachable. */
                                 toggleCollapsed();
                                 setExpanded((e) => ({ ...e, [n.id]: true }));
                                 safeGo(n.id);
                               } else if (hasKids && active) {
-                                /* Already here: parent click toggles the submenu. */
                                 setExpanded((e) => ({ ...e, [n.id]: !open }));
                               } else {
                                 if (hasKids) setExpanded((e) => ({ ...e, [n.id]: true }));
@@ -959,16 +963,16 @@ export default function App() {
                                 setMenuOpen(false);
                               }
                             }}
-                            className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-[7px] text-left text-[13.5px] ${
+                            className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-[6px] text-left text-[13px] ${
                               collapsed ? "lg:justify-center lg:px-0" : ""} ${
                               active
-                                ? "font-semibold text-ink dark:text-white"
-                                : "font-medium text-slate-600 hover:text-ink dark:text-[#b9c9de] dark:hover:text-white"}`}>
-                            <StockIcon slug={NAV_ICON[n.id] ?? "gear"} size={20} />
+                                ? "font-medium text-[var(--ds-gray-1000)]"
+                                : "font-normal text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"}`}>
+                            <StockIcon slug={NAV_ICON[n.id] ?? "gear"} size={16} className={active ? "!text-[var(--ds-gray-1000)]" : ""} />
                             <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:hidden" : ""}`}>{navLabel(n)}</span>
                             {badge && (
-                              <span className={`rounded-md px-1.5 py-px text-[10.5px] font-semibold tabular-nums ${
-                                active ? "bg-slate-900/10 text-slate-600 dark:bg-white/15 dark:text-slate-200" : "bg-slate-900/[.05] text-slate-500 dark:bg-white/10 dark:text-slate-400"
+                              <span className={`rounded-full px-1.5 py-px font-mono text-[10.5px] font-medium tabular-nums ${
+                                active ? "bg-[var(--ds-gray-200)] text-[var(--ds-gray-1000)]" : "bg-[var(--ds-gray-100)] text-[var(--ds-gray-900)]"
                               } ${collapsed ? "lg:absolute lg:-right-0.5 lg:-top-0.5 lg:px-1" : ""}`}>{badge}</span>
                             )}
                           </button>
@@ -981,14 +985,13 @@ export default function App() {
                                 if (collapsed) { toggleCollapsed(); setExpanded((e) => ({ ...e, [n.id]: true })); }
                                 else setExpanded((e) => ({ ...e, [n.id]: !open }));
                               }}
-                              className={`mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[11px] transition hover:bg-sand-200/70 dark:hover:bg-white/10 ${
-                                active ? "text-pine-800 dark:text-[#5eead4]" : "text-slate-400"} ${collapsed ? "lg:hidden" : ""}`}>
-                              <span aria-hidden className={`submenu-chevron ${open ? "rotate-180" : ""}`}>▾</span>
+                              className={`mr-1 grid h-6 w-6 shrink-0 place-items-center rounded text-[var(--ds-gray-700)] transition hover:bg-[var(--ds-gray-200)] hover:text-[var(--ds-gray-1000)] ${collapsed ? "lg:hidden" : ""}`}>
+                              <ChevronDown size={13} strokeWidth={1.75} className={`submenu-chevron ${open ? "rotate-180" : ""}`} />
                             </button>
                           )}
                         </div>
                         {open && kids.length > 0 && (
-                          <div className={`submenu-in ml-[21px] mt-0.5 space-y-0.5 border-l border-slate-900/[.08] pl-2 dark:border-white/10 ${collapsed ? "lg:hidden" : ""}`}
+                          <div className={`submenu-in ml-[18px] mt-0.5 space-y-0.5 border-l border-[var(--ds-gray-alpha-400)] pl-2.5 ${collapsed ? "lg:hidden" : ""}`}
                             role="group" aria-label={`${n.label} submenu`}>
                             {kids.map((ch) => {
                               const childActive = active && childId === ch.id;
@@ -996,11 +999,11 @@ export default function App() {
                                 <button key={ch.id} type="button" title={ch.blurb}
                                   aria-current={childActive ? "page" : undefined}
                                   onClick={() => { safeGo(`${n.id}:${ch.id}`); setMenuOpen(false); }}
-                                  className={`relative flex w-full items-center gap-2 rounded-lg px-2.5 py-[5px] text-left text-[12.5px] transition ${
+                                  className={`relative flex w-full items-center gap-2 rounded-md px-2 py-[5px] text-left text-[12.5px] transition-colors ${
                                     childActive
-                                      ? "bg-pine-700 font-bold text-white shadow-sm dark:bg-mint-500 dark:text-[#06231f]"
-                                      : "font-medium text-slate-500 hover:bg-sand-100 hover:text-ink dark:text-slate-400 dark:hover:bg-white/[.06] dark:hover:text-white"}`}>
-                                  <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${childActive ? "bg-white dark:bg-[#06231f]" : "bg-slate-300 dark:bg-slate-600"}`} />
+                                      ? "bg-[var(--ds-gray-100)] font-medium text-[var(--ds-gray-1000)]"
+                                      : "font-normal text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-alpha-100)] hover:text-[var(--ds-gray-1000)]"}`}>
+                                  <span aria-hidden className={`h-1 w-1 shrink-0 rounded-full ${childActive ? "bg-[var(--ds-gray-1000)]" : "bg-[var(--ds-gray-500)]"}`} />
                                   <span className="min-w-0 flex-1 truncate">{ch.label}</span>
                                 </button>
                               );
@@ -1015,45 +1018,45 @@ export default function App() {
             );
           })}
           {nav.length === 0 && (
-            <p className="px-2.5 py-4 text-[12.5px] text-slate-400">{t("common.noResults")} “{search.trim()}”.</p>
+            <p className="px-2.5 py-4 text-[12.5px] text-[var(--ds-gray-700)]">{t("common.noResults")} “{search.trim()}”.</p>
           )}
         </nav>
 
         {/* bottom: server status, theme, user */}
-        <div className="shrink-0 border-t border-slate-900/[.07] px-3 py-3 dark:border-white/10">
-          <div className={`mb-2 flex items-center gap-2 rounded-[10px] bg-sand-100 px-2.5 py-2 text-[12px] font-semibold dark:bg-white/[.05] ${collapsed ? "lg:justify-center" : ""}`}
+        <div className="shrink-0 border-t border-[var(--ds-gray-alpha-400)] px-3 py-3">
+          <div className={`mb-2 flex items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-1.5 text-[12px] font-medium ${collapsed ? "lg:justify-center" : ""}`}
             title={role === "super_admin" && servers[0] ? `${servers[0].name} · ${servers[0].hostname}` : dashboard?.plan ? `${dashboard.plan.name} plan` : role.replace("_", " ")}>
-            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${demo ? "bg-amber-500" : live === false ? "bg-red-500" : "bg-emerald-500"}`} />
-            <span className={`min-w-0 flex-1 truncate ${collapsed ? "lg:hidden" : ""}`}>
+            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${demo ? "bg-[var(--ds-amber-700)]" : live === false ? "bg-[var(--ds-red-700)]" : "bg-[var(--ds-green-700)]"}`} />
+            <span className={`min-w-0 flex-1 truncate text-[var(--ds-gray-1000)] ${collapsed ? "lg:hidden" : ""}`}>
               {demo ? t("header.demoData")
                 : live === false ? t("header.apiUnreachable")
                 : role !== "super_admin" ? (dashboard?.plan ? `${dashboard.plan.name} plan` : role)
                 : servers[0]?.name ?? t("header.thisServer")}
             </span>
-            <span className={`shrink-0 text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>v{panelVersion}</span>
+            <span className={`shrink-0 font-mono text-[11px] text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>v{panelVersion}</span>
           </div>
           <div className={`flex items-center gap-2 ${collapsed ? "lg:flex-col" : ""}`}>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-pine-700 text-[12px] font-extrabold text-white dark:bg-mint-500 dark:text-[#06231f]"
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ds-gray-1000)] text-[11px] font-semibold text-[var(--ds-background-100)]"
               title={me ? `${me.name} (${me.email})` : "Admin"}>{initials}</span>
             <span className={`min-w-0 flex-1 ${collapsed ? "lg:hidden" : ""}`}>
-              <span className="block truncate text-[13px] font-bold leading-tight">{me?.name ?? "Admin"}</span>
-              <span className="block truncate text-[11.5px] capitalize text-slate-400">
+              <span className="block truncate text-[12.5px] font-medium leading-tight text-[var(--ds-gray-1000)]">{me?.name ?? "Admin"}</span>
+              <span className="block truncate text-[11px] capitalize text-[var(--ds-gray-900)]">
                 {(me?.role ?? "admin").replace(/_/g, " ")}{demo ? " · demo" : ""}
               </span>
             </span>
             <button onClick={() => setDark(!dark)}
               aria-label={dark ? t("header.switchToLight") : t("header.switchToDark")}
               title={dark ? t("common.light") : t("common.dark")}
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[15px] ring-1 ring-slate-900/10 transition hover:bg-sand-100 dark:ring-white/15 dark:hover:bg-white/10">
-              {dark ? "☀" : "☾"}
+              className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+              {dark ? <Sun size={14} strokeWidth={1.75} /> : <Moon size={14} strokeWidth={1.75} />}
             </button>
             <button onClick={signOut} aria-label={t("common.signOut")} title={t("common.signOut")}
-              className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[14px] ring-1 ring-slate-900/10 transition hover:bg-red-500/10 hover:text-red-600 dark:ring-white/15 ${collapsed ? "lg:hidden" : ""}`}>
-              ⏻
+              className={`grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:border-red-500/30 hover:bg-[var(--ds-red-100)] hover:text-[var(--ds-red-900)] ${collapsed ? "lg:hidden" : ""}`}>
+              <LogOut size={14} strokeWidth={1.75} />
             </button>
           </div>
-          <p className={`mt-2.5 px-1 text-[11px] leading-relaxed text-slate-400 ${collapsed ? "lg:hidden" : ""}`}>
-            {brand.name} {brand.subtitle} · AGPL-3.0 open source
+          <p className={`mt-2.5 px-0.5 text-[11px] leading-relaxed text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>
+            {brand.name} {brand.subtitle} · AGPL-3.0
           </p>
         </div>
       </aside>
@@ -1061,55 +1064,60 @@ export default function App() {
 
       <div className="min-w-0 flex-1">
         {impersonationActive && (
-          <div role="status" className="flex flex-wrap items-center gap-2.5 bg-amber-400 px-4 py-2.5 text-[13.5px] font-semibold text-amber-950 sm:px-6">
-            <span aria-hidden>👁</span>
+          <div role="status" className="flex flex-wrap items-center gap-2.5 border-b border-amber-500/30 bg-[var(--ds-amber-100)] px-4 py-2 text-[13px] font-medium text-[var(--ds-amber-900)] sm:px-6">
             <span className="min-w-0">
               Viewing as {me?.name ?? "user"}{me?.email ? ` (${me.email})` : ""}
               {" "}(impersonated by {impersonatorLabel}) — actions are audit-logged.
             </span>
             <button onClick={() => void returnFromImpersonation(demo)}
-              className="ml-auto rounded-lg bg-amber-950 px-3.5 py-1.5 text-[13px] font-bold text-amber-50 transition hover:bg-amber-900">
+              className="ml-auto rounded-md bg-[var(--ds-gray-1000)] px-3 py-1 text-[12.5px] font-medium text-[var(--ds-background-100)] transition hover:opacity-85">
               {t("header.returnToAdmin")}
             </button>
           </div>
         )}
-        <header className="sticky top-0 z-20 flex flex-nowrap items-center gap-2 border-b border-slate-900/5 bg-sand-50/85 px-4 py-3 backdrop-blur dark:border-white/10 dark:bg-[#0d1626]/85 sm:px-6">
-          <button className="rounded-lg p-2 ring-1 ring-slate-900/10 lg:hidden dark:ring-white/15" onClick={() => setMenuOpen(true)} aria-label={t("header.openMenu")}>☰</button>
-          <span className="hidden h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-white ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10 sm:grid">
-            <StockIcon slug={NAV_ICON[current.id] ?? "gear"} size={24} />
+        <header className="sticky top-0 z-20 flex h-14 flex-nowrap items-center gap-2.5 border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]/85 px-4 backdrop-blur-md sm:px-6">
+          <button className="grid h-8 w-8 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] lg:hidden" onClick={() => setMenuOpen(true)} aria-label={t("header.openMenu")}>
+            <Menu size={16} strokeWidth={1.75} />
+          </button>
+          <span className="hidden h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] sm:grid">
+            <StockIcon slug={NAV_ICON[current.id] ?? "gear"} size={15} />
           </span>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[17px] font-extrabold leading-tight tracking-tight">
-              {navLabel(current)}{currentChild && <span className="font-bold text-slate-400"> › </span>}
-              {currentChild && <span className="text-pine-700 dark:text-mint-400">{currentChild.label}</span>}
+            <h1 className="flex items-center gap-1.5 truncate text-[14.5px] font-semibold leading-tight tracking-[-0.02em] text-[var(--ds-gray-1000)]">
+              <span className={currentChild ? "font-normal text-[var(--ds-gray-900)]" : ""}>{navLabel(current)}</span>
+              {currentChild && <ChevronRight size={14} strokeWidth={1.75} className="shrink-0 text-[var(--ds-gray-600)]" />}
+              {currentChild && <span className="truncate">{currentChild.label}</span>}
             </h1>
-            <p className="hidden truncate text-[12px] text-slate-500 dark:text-slate-400 sm:block">{currentChild?.blurb ?? current.blurb}</p>
+            <p className="hidden truncate text-[11.5px] text-[var(--ds-gray-900)] sm:block">{currentChild?.blurb ?? current.blurb}</p>
           </div>
           <div className="ml-auto flex shrink-0 flex-nowrap items-center gap-2">
             {demo && <span className="hidden xl:inline-flex"><Badge tone="amber">{t("header.demoData")} — {t("header.apiUnreachable")}</Badge></span>}
-            {!demo && live === true && role === "super_admin" && overview.source === "real-local" && <span className="hidden xl:inline-flex"><Badge tone="teal">● {t("header.liveServer")}</Badge></span>}
-            {!demo && live === true && (role !== "super_admin" || overview.source !== "real-local") && <span className="hidden xl:inline-flex"><Badge tone="teal">● {t("header.apiConnected")}</Badge></span>}
+            {!demo && live === true && role === "super_admin" && overview.source === "real-local" && <span className="hidden xl:inline-flex"><Badge tone="green">● {t("header.liveServer")}</Badge></span>}
+            {!demo && live === true && (role !== "super_admin" || overview.source !== "real-local") && <span className="hidden xl:inline-flex"><Badge tone="green">● {t("header.apiConnected")}</Badge></span>}
             {!demo && live === false && <span className="hidden xl:inline-flex"><Badge tone="red">{t("header.apiUnreachable")}</Badge></span>}
             <button onClick={() => setPaletteOpen(true)} aria-label={`${t("header.searchPanel")} (Ctrl+K)`}
               title="Search websites, domains, databases, mailboxes… (Ctrl+K)"
-              className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-[10px] bg-white px-3 py-2 text-[13px] font-semibold text-slate-500 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white">
-              <span aria-hidden>⌕</span>
+              className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 text-[12.5px] font-normal text-[var(--ds-gray-900)] transition hover:border-[var(--ds-gray-500)] hover:text-[var(--ds-gray-1000)]">
+              <Search size={13} strokeWidth={1.75} />
               <span className="hidden md:inline">{t("common.search")}…</span>
-              <kbd className="kbd hidden md:inline-block">Ctrl K</kbd>
+              <kbd className="kbd hidden md:inline-flex">Ctrl K</kbd>
             </button>
             <LanguageSelector />
             <NotificationsBell demo={demo} go={safeGo} />
             <button onClick={() => safeGo("websites:add")}
-              className="hidden shrink-0 whitespace-nowrap rounded-[10px] bg-pine-700 sm:block px-3.5 py-2 text-[13px] font-bold text-white shadow-sm transition hover:bg-pine-600 dark:bg-mint-500 dark:text-[#06231f] dark:hover:bg-mint-400">
-              + {t("common.addWebsite")}
+              className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md bg-[var(--ds-gray-1000)] px-3 text-[12.5px] font-medium text-[var(--ds-background-100)] transition hover:opacity-85 sm:inline-flex">
+              <Plus size={14} strokeWidth={2} />
+              <span>{t("common.addWebsite")}</span>
             </button>
             <button onClick={() => setDark(!dark)} aria-label={dark ? t("header.switchToLight") : t("header.switchToDark")}
-              className="hidden rounded-lg bg-white px-3 py-2 sm:block text-[13px] font-semibold ring-1 ring-slate-900/10 transition hover:bg-sand-100 dark:bg-white/[.04] dark:ring-white/15 dark:hover:bg-white/10">
-              {dark ? "☀" : "☾"}<span className="hidden xl:inline"> {dark ? t("common.light") : t("common.dark")}</span>
+              className="hidden h-8 items-center gap-1.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] transition hover:bg-[var(--ds-gray-100)] sm:inline-flex">
+              {dark ? <Sun size={14} strokeWidth={1.75} /> : <Moon size={14} strokeWidth={1.75} />}
+              <span className="hidden xl:inline">{dark ? t("common.light") : t("common.dark")}</span>
             </button>
             <button onClick={signOut}
-              className="rounded-lg bg-white px-3 py-2 text-[13px] font-semibold ring-1 ring-slate-900/10 transition hover:bg-sand-100 dark:bg-white/[.04] dark:ring-white/15 dark:hover:bg-white/10">
-              <span className="hidden xl:inline">{t("common.signOut")}</span><span className="xl:hidden" aria-hidden>⏻</span>
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] transition hover:bg-[var(--ds-gray-100)]">
+              <span className="hidden xl:inline">{t("common.signOut")}</span>
+              <LogOut size={14} strokeWidth={1.75} className="xl:hidden" />
             </button>
           </div>
         </header>
@@ -1146,7 +1154,7 @@ export default function App() {
                 refresh={refreshWebsites} go={safeGo} goFiles={goFiles} />)}
           {parentId === "files" && <FileManagerPage websites={websites} demo={demo} initialWebsiteId={filesWebsiteId} go={safeGo} />}
           {parentId === "databases" && subShell(<DatabasesSectionPage section={childId} demo={demo} go={safeGo} />)}
-          {parentId === "domains" && subShell(<DomainsSectionPage section={childId} demo={demo} websites={websites} refresh={refreshWebsites} go={safeGo} />)}
+          {parentId === "domains" && subShell(<DomainsSectionPage section={childId} demo={demo} role={role} websites={websites} refresh={refreshWebsites} go={safeGo} />)}
           {parentId === "email" && subShell(<EmailSectionPage section={childId} demo={demo} role={role} websites={websites} go={safeGo} />)}
           {parentId === "dns" && subShell(<DnsSectionPage section={childId} demo={demo} role={role} websites={websites} go={safeGo} />)}
           {parentId === "ftp" && <PageShell icon={NAV_ICON.ftp ?? "gear"} title={navLabel(current)} sub={pageMeta("ftp").sub} features={pageMeta("ftp").features} tip={pageMeta("ftp").tip} actions={shellLinks("ftp").map(([label, target]) => (
@@ -1190,9 +1198,9 @@ export default function App() {
                 refresh={refreshWebsites} serverIp={servers[0]?.ip ?? ""} currentUser={me}
                 onEmailChanged={(email) => setMe((prev) => (prev ? { ...prev, email } : prev))} go={safeGo} />)}
           {!REAL_PAGES.includes(parentId) && <PlaceholderPage item={current} />}
-          <footer className="mt-8 border-t border-slate-900/5 pt-4 text-[12px] leading-relaxed text-slate-400 dark:border-white/10">
+          <footer className="mt-8 border-t border-[var(--ds-gray-alpha-400)] pt-4 text-[12px] leading-relaxed text-[var(--ds-gray-700)]">
             {brand.name} v{panelVersion} — {brand.milestone}.{demo ? " Showing demo data because the API is offline." : ""}<br />
-            Dashboard icons: Microsoft Fluent Emoji (MIT) and Icons8 Flat Color, via Iconify. Product logos belong to their respective owners.
+            Typography: Vercel Geist (OFL-1.1). Icons: Lucide (ISC).
           </footer>
           </ErrorBoundary>
         </main>
@@ -1245,17 +1253,19 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
     <div className="min-w-0 space-y-4">
       <Banner msg={msg} />
-      <div className={`${card} flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3`}>
+      <div className={`${card} flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3.5`}>
         <div className="flex items-center gap-2.5">
-          <StockIcon slug="server-stack" size={34} />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+            <StockIcon slug="server-stack" size={18} />
+          </span>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="truncate text-[14px] font-extrabold tracking-tight">
+              <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
                 {metrics?.hostname ?? servers[0]?.hostname ?? "This server"}
               </span>
-              {liveServer ? <Badge tone="teal">● Live</Badge> : <Badge tone="amber">{demo ? "Demo data" : "API data"}</Badge>}
+              {liveServer ? <Badge tone="green">● Live</Badge> : <Badge tone="amber">{demo ? "Demo data" : "API data"}</Badge>}
             </div>
-            <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">
+            <div className="truncate font-mono text-[11.5px] text-[var(--ds-gray-900)]">
               {metrics ? `${metrics.os} · ${metrics.ip} · up ${fmtUptime(metrics.uptime_seconds)}` : `${o.servers_online} of ${o.servers_total} servers online`}
             </div>
           </div>
@@ -1266,7 +1276,7 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
           <Meter label="Disk" value={disk} />
         </div>
         <div className="flex flex-wrap gap-1.5">
-          <button className={btnPrimary} onClick={() => go("websites:add")}>+ {t("common.addWebsite")}</button>
+          <button className={btnPrimary} onClick={() => go("websites:add")}><Plus size={14} strokeWidth={2} /> {t("common.addWebsite")}</button>
           <button className={btnGhost} onClick={() => go("files")}>{t("nav.files")}</button>
           <button className={btnGhost} onClick={() => go("monitoring:service-monitor")}>Service Monitor</button>
         </div>
@@ -1288,31 +1298,31 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
         <section className={`${card} min-w-0 overflow-hidden p-4`}>
           <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-[14.5px] font-extrabold tracking-tight">{t("dash.recentJobs")}</h2>
-            <Badge tone={liveServer ? "teal" : "slate"}>{liveServer ? "live" : demo ? "demo" : "api"}</Badge>
+            <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("dash.recentJobs")}</h2>
+            <Badge tone={liveServer ? "green" : "slate"}>{liveServer ? "live" : demo ? "demo" : "api"}</Badge>
           </div>
           {o.recent_jobs?.length ? (
-            <ul className="divide-y divide-slate-900/5 dark:divide-white/5">
+            <ul className="divide-y divide-[var(--ds-gray-alpha-400)]">
               {o.recent_jobs.slice(0, 6).map((j: Job) => (
                 <li key={j.id} className="flex items-center justify-between gap-3 py-2">
                   <div className="min-w-0">
-                    <div className="truncate text-[13px] font-semibold">{j.type}</div>
-                    <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">{j.target}{j.message ? ` · ${j.message}` : ""}</div>
+                    <div className="truncate text-[13px] font-medium text-[var(--ds-gray-1000)]">{j.type}</div>
+                    <div className="truncate text-[12px] text-[var(--ds-gray-900)]">{j.target}{j.message ? ` · ${j.message}` : ""}</div>
                   </div>
                   <Badge tone={statusTone(j.status)}>{j.status}</Badge>
                 </li>
               ))}
             </ul>
-          ) : <p className="text-[13px] text-slate-500 dark:text-slate-400">No jobs yet. Creating a website or backup will appear here.</p>}
+          ) : <p className="text-[13px] text-[var(--ds-gray-900)]">No jobs yet. Creating a website or backup will appear here.</p>}
         </section>
 
         <section className={`${card} min-w-0 overflow-hidden p-4`}>
           <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-[14.5px] font-extrabold tracking-tight">{t("dash.serverHealth")}</h2>
-            <button onClick={() => go("servers")} className="text-[12.5px] font-bold text-pine-700 hover:underline dark:text-mint-400">{t("dash.allServers")} →</button>
+            <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("dash.serverHealth")}</h2>
+            <button onClick={() => go("servers")} className="text-[12.5px] font-medium text-[var(--ds-blue-700)] hover:underline dark:text-[var(--ds-blue-900)]">{t("dash.allServers")} →</button>
           </div>
           {servers.length ? (
-            <ul className="divide-y divide-slate-900/5 dark:divide-white/5">
+            <ul className="divide-y divide-[var(--ds-gray-alpha-400)]">
               {servers.map((srv) => {
                 /* v1.2.4 CPU unified: the local server row reads the
                  * SAME refreshed metrics object as the header strip and
@@ -1324,10 +1334,10 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
                 <li key={srv.id} className="grid items-center gap-3 py-2.5 sm:grid-cols-[1.2fr_1fr_1fr_1fr]">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-bold">{srv.name}</span>
+                      <span className="truncate text-[13px] font-medium text-[var(--ds-gray-1000)]">{srv.name}</span>
                       <Badge tone={statusTone(srv.status)}>● {srv.status}</Badge>
                     </div>
-                    <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">{srv.hostname} · {srv.os}</div>
+                    <div className="truncate font-mono text-[11.5px] text-[var(--ds-gray-900)]">{srv.hostname} · {srv.os}</div>
                   </div>
                   <Meter label="CPU avg" value={local ? metrics.cpu_percent : srv.cpu_percent} />
                   <Meter label="Memory" value={local ? metrics.memory_percent : srv.memory_percent} />
@@ -1336,9 +1346,9 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
                 );
               })}
             </ul>
-          ) : <p className="text-[13px] text-slate-500 dark:text-slate-400">No server data returned by the API yet.</p>}
+          ) : <p className="text-[13px] text-[var(--ds-gray-900)]">No server data returned by the API yet.</p>}
           {metrics && (
-            <p className="mt-2 border-t border-slate-900/5 pt-2.5 text-[12px] tabular-nums text-slate-500 dark:border-white/10 dark:text-slate-400">
+            <p className="mt-2 border-t border-[var(--ds-gray-alpha-400)] pt-2.5 font-mono text-[11.5px] tabular-nums text-[var(--ds-gray-900)]">
               Memory {(metrics.memory_used_mb / 1024).toFixed(1)} / {(metrics.memory_total_mb / 1024).toFixed(1)} GB ·
               Disk {metrics.disk_used_gb.toFixed(1)} / {metrics.disk_total_gb.toFixed(1)} GB ({metrics.disk_free_gb.toFixed(1)} free) ·
               Load {metrics.load1.toFixed(2)} / {metrics.load5.toFixed(2)} / {metrics.load15.toFixed(2)}

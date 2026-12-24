@@ -213,12 +213,29 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("PATCH /api/v1/admin/upload-limits", admin(a.handleAdminUploadLimitsRC27))
 	mux.HandleFunc("GET /api/v1/websites/{id}/logs", auth(a.handleWebsiteLogs))
 	mux.HandleFunc("GET /api/v1/websites/{id}/usage", auth(a.handleWebsiteUsage))
+	mux.HandleFunc("GET /api/v1/websites/{id}/php-ini", auth(a.handleGetPHPINI))
+	mux.HandleFunc("PUT /api/v1/websites/{id}/php-ini", auth(a.handleSavePHPINI))
+	mux.HandleFunc("GET /api/v1/websites/{id}/controls", auth(a.handleGetSiteControls))
+	mux.HandleFunc("PUT /api/v1/websites/{id}/controls", auth(a.handleSaveSiteControls))
+	mux.HandleFunc("POST /api/v1/websites/{id}/controls/dir-privacy", auth(a.handleAddDirPrivacy))
+	mux.HandleFunc("DELETE /api/v1/websites/{id}/controls/dir-privacy/{ruleId}", auth(a.handleDeleteDirPrivacy))
+	mux.HandleFunc("POST /api/v1/websites/{id}/maintenance", auth(a.handleToggleMaintenance))
+	mux.HandleFunc("GET /api/v1/websites/{id}/disk-usage", auth(a.handleDiskUsageBreakdown))
+	mux.HandleFunc("GET /api/v1/websites/{id}/analytics", auth(a.handleWebsiteAnalytics))
+	mux.HandleFunc("GET /api/v1/websites/{id}/git", auth(a.handleGetSiteGit))
+	mux.HandleFunc("PUT /api/v1/websites/{id}/git", auth(a.handleSaveSiteGit))
+	mux.HandleFunc("DELETE /api/v1/websites/{id}/git", auth(a.handleDeleteSiteGit))
+	mux.HandleFunc("POST /api/v1/websites/{id}/git/deploy", auth(a.handleDeploySiteGit))
+	mux.HandleFunc("POST /api/v1/webhooks/git/{token}", a.handleGitWebhook)
+	mux.HandleFunc("POST /api/v1/websites/{id}/terminal", auth(a.handleSiteTerminal))
+	mux.HandleFunc("POST /api/v1/websites/{id}/staging", auth(a.handleCreateStagingSite))
 	mux.HandleFunc("GET /api/v1/websites/{id}/files", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleListFilesRC7)))
 	mux.HandleFunc("GET /api/v1/websites/{id}/files/content", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleGetFileContent)))
 	mux.HandleFunc("POST /api/v1/websites/{id}/files/content", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleSaveFileContent)))
 	mux.HandleFunc("PUT /api/v1/websites/{id}/files/content", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleSaveFileContent)))
 	mux.HandleFunc("POST /api/v1/websites/{id}/files/upload", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleUploadFile)))
 	mux.HandleFunc("GET /api/v1/websites/{id}/files/download", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleDownloadFile)))
+	mux.HandleFunc("GET /api/v1/websites/{id}/files/download-zip", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleDownloadFolderZip)))
 	mux.HandleFunc("DELETE /api/v1/websites/{id}/files", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleDeleteFile)))
 	mux.HandleFunc("POST /api/v1/websites/{id}/files/mkdir", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleMkdir)))
 	mux.HandleFunc("POST /api/v1/websites/{id}/files/rename", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleRenameFile)))
@@ -238,7 +255,11 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/websites/{id}/files/paste", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handlePasteFiles)))
 
 	mux.HandleFunc("GET /api/v1/databases", auth(a.handleListDatabasesRC6))
+	mux.HandleFunc("GET /api/v1/databases/remote-hosts", auth(a.handleListRemoteDBHosts))
+	mux.HandleFunc("POST /api/v1/databases/remote-hosts", auth(a.handleAddRemoteDBHost))
+	mux.HandleFunc("DELETE /api/v1/databases/remote-hosts/{id}", auth(a.handleDeleteRemoteDBHost))
 	mux.HandleFunc("GET /api/v1/databases/phpmyadmin", auth(a.handlePHPMyAdminStatus))
+	mux.HandleFunc("POST /api/v1/databases/phpmyadmin-token", auth(a.handlePHPMyAdminAccountToken))
 	mux.HandleFunc("POST /api/v1/databases/phpmyadmin/verify", a.handlePHPMyAdminVerify)
 	mux.HandleFunc("GET /api/v1/databases/{id}", auth(a.handleGetDatabaseRC6))
 	mux.HandleFunc("PATCH /api/v1/databases/{id}", auth(a.handlePatchDatabaseRC6))
@@ -269,8 +290,30 @@ func (a *app) routes() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/domains", auth(a.handleListDomains))
 	mux.HandleFunc("POST /api/v1/domains", auth(a.handleCreateDomainRC6))
+	mux.HandleFunc("GET /api/v1/domains/free-subdomains", auth(a.handleGetFreeSubdomains))
+	mux.HandleFunc("PUT /api/v1/domains/free-subdomains", admin(a.handleUpdateFreeSubdomains))
+	mux.HandleFunc("GET /api/v1/domains/free-subdomains/check", auth(a.handleCheckFreeSubdomain))
+	mux.HandleFunc("GET /api/v1/domains/easy-connect/detect", auth(a.handleEasyConnectDetect))
+	mux.HandleFunc("POST /api/v1/domains/easy-connect/cloudflare", auth(a.handleEasyConnectCloudflare))
+	mux.HandleFunc("GET /api/v1/tunnel/status", auth(a.handleTunnelStatus))
+	mux.HandleFunc("POST /api/v1/tunnel/install", admin(a.handleTunnelInstall))
+	mux.HandleFunc("POST /api/v1/tunnel/connect", admin(a.handleTunnelConnect))
+	mux.HandleFunc("POST /api/v1/tunnel/disconnect", admin(a.handleTunnelDisconnect))
+	mux.HandleFunc("POST /api/v1/tunnel/quick/start", admin(a.handleQuickTunnelStart))
+	mux.HandleFunc("POST /api/v1/tunnel/quick/stop", admin(a.handleQuickTunnelStop))
+	mux.HandleFunc("GET /api/v1/tunnel/saas/config", auth(a.handleGetCFSaaSConfig))
+	mux.HandleFunc("PUT /api/v1/tunnel/saas/config", admin(a.handleUpdateCFSaaSConfig))
+	mux.HandleFunc("GET /api/v1/tunnel/saas/hostnames", auth(a.handleListCFSaaSHostnames))
+	mux.HandleFunc("POST /api/v1/tunnel/saas/hostnames", auth(a.handleCreateCFSaaSHostname))
+	mux.HandleFunc("DELETE /api/v1/tunnel/saas/hostnames/{id}", auth(a.handleDeleteCFSaaSHostname))
+	mux.HandleFunc("GET /api/v1/dns/provider", auth(a.handleGetDNSProvider))
+	mux.HandleFunc("PUT /api/v1/dns/provider", admin(a.handleUpdateDNSProvider))
+	mux.HandleFunc("POST /api/v1/dns/zones/{id}/sync-external", auth(a.handleSyncZoneExternal))
 	// v0.4.0 email
 	mux.HandleFunc("GET /api/v1/mail/status", auth(a.handleMailStatus))
+	mux.HandleFunc("GET /api/v1/mail/relay", auth(a.handleGetSMTPRelay))
+	mux.HandleFunc("PUT /api/v1/mail/relay", admin(a.handleUpdateSMTPRelay))
+	mux.HandleFunc("POST /api/v1/mail/relay/test", admin(a.handleTestSMTPRelay))
 	mux.HandleFunc("GET /api/v1/mail/domains", auth(a.handleListMailDomains))
 	mux.HandleFunc("POST /api/v1/mail/domains", auth(a.handleCreateMailDomain))
 	mux.HandleFunc("DELETE /api/v1/mail/domains/{id}", auth(a.handleDeleteMailDomain))
@@ -286,6 +329,13 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/mail/aliases", auth(a.handleListMailAliases))
 	mux.HandleFunc("POST /api/v1/mail/aliases", auth(a.handleCreateMailAlias))
 	mux.HandleFunc("DELETE /api/v1/mail/aliases/{id}", auth(a.handleDeleteMailAlias))
+	mux.HandleFunc("GET /api/v1/mail/routing", auth(a.handleGetMailRouting))
+	mux.HandleFunc("PUT /api/v1/mail/routing", auth(a.handleSaveMailRouting))
+	mux.HandleFunc("GET /api/v1/mail/catchall", auth(a.handleGetMailCatchAll))
+	mux.HandleFunc("PUT /api/v1/mail/catchall", auth(a.handleSaveMailCatchAll))
+	mux.HandleFunc("GET /api/v1/mail/spam", auth(a.handleGetMailSpam))
+	mux.HandleFunc("PUT /api/v1/mail/spam", auth(a.handleSaveMailSpam))
+	mux.HandleFunc("GET /api/v1/mail/delivery-log", auth(a.handleMailDeliveryLog))
 	// v0.4.0 DNS
 	mux.HandleFunc("GET /api/v1/dns/zones", auth(a.handleListDNSZones))
 	mux.HandleFunc("POST /api/v1/dns/zones", auth(a.handleDNSZoneMutationRC8(a.handleCreateDNSZone)))
@@ -482,6 +532,24 @@ func (a *app) routes() http.Handler {
 	// Serve the built frontend (SPA fallback) when present, so the panel
 	// works behind the nginx panel vhosts (2087 admin / 2083 user,
 	// panel domain) and directly on the API port.
+	// Redirect bare /phpmyadmin and /webmail to trailing-slash paths so Nginx's
+	// `location /phpmyadmin/` and `location /webmail/` match instead of falling
+	// through to the SPA dashboard.
+	mux.HandleFunc("GET /phpmyadmin", func(w http.ResponseWriter, r *http.Request) {
+		target := "/phpmyadmin/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /webmail", func(w http.ResponseWriter, r *http.Request) {
+		target := "/webmail/"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, target, http.StatusMovedPermanently)
+	})
+
 	if dist := getenv("STACK_WEB_DIST"); dist != "" {
 		if _, err := os.Stat(dist + "/index.html"); err == nil {
 			mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {

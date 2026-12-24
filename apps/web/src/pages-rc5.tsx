@@ -231,17 +231,16 @@ export function UserDashboardPage({ demo, role, me, dashboard, loading, error, g
   return (
     <div className="space-y-4">
       {/* welcome header */}
-      <div className={`${card} relative overflow-hidden`}>
-        <span aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-pine-700 dark:bg-mint-500" />
-        <div className="flex flex-wrap items-center gap-3.5 px-5 py-4 pl-6">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-pine-700 text-[15px] font-extrabold text-white dark:bg-mint-500 dark:text-[#06231f]">
+      <div className={`${card} overflow-hidden`}>
+        <div className="flex flex-wrap items-center gap-3.5 px-5 py-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[var(--ds-gray-1000)] text-[14px] font-semibold text-[var(--ds-background-100)]">
             {initials}
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[20px] font-extrabold leading-tight tracking-tight">
+            <h2 className="truncate text-[19px] font-semibold leading-tight tracking-[-0.025em] text-[var(--ds-gray-1000)]">
               {tr("dash.welcomeBack")}, {user?.name ?? "there"}
             </h2>
-            <p className="truncate text-[12.5px] text-slate-500 dark:text-slate-400">{user?.email}</p>
+            <p className="truncate text-[12.5px] text-[var(--ds-gray-900)]">{user?.email}</p>
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               <Badge tone="teal">{data?.plan ? `${data.plan.name} plan` : "No plan assigned"}</Badge>
               <Badge tone={statusTone(user?.status ?? "active")}>{user?.status ?? "active"}</Badge>
@@ -497,19 +496,19 @@ export function UserDashboardPage({ demo, role, me, dashboard, loading, error, g
                     <span className="h-px min-w-0 flex-1 bg-slate-900/10 dark:bg-white/10" aria-hidden />
                   </div>
                   {open && (
-                    <div className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-2 pt-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 xl:py-2">
+                    <div className="grid min-w-0 grid-cols-2 gap-1.5 p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
                       {s.tiles.map((t) => (
                         <button key={`${s.id}-${t.label}`} title={`${t.label} — ${t.desc}`}
                           onClick={() => (t.action === "theme" ? toggleTheme() : t.page && go(t.page))}
-                          className="group flex flex-col items-center gap-1 rounded-xl px-1.5 py-2.5 text-center ring-1 ring-transparent transition duration-150 hover:-translate-y-0.5 hover:bg-sand-100 hover:shadow-[0_8px_20px_-12px_rgba(16,24,40,.35)] hover:ring-slate-900/[.06] focus:outline-none focus:ring-2 focus:ring-mint-500 dark:hover:bg-white/[.05] dark:hover:ring-white/10">
-                          <span className="relative grid h-[42px] w-[42px] place-items-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-[1.05]">
-                            <StockIcon slug={t.icon} size={40} />
+                          className="group flex flex-col items-center gap-2 rounded-md border border-transparent px-2 py-2.5 text-center transition-colors hover:border-[var(--ds-gray-alpha-400)] hover:bg-[var(--ds-background-200)]">
+                          <span className="relative grid h-9 w-9 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] transition-colors group-hover:border-[var(--ds-gray-500)] group-hover:bg-[var(--ds-background-100)]">
+                            <StockIcon slug={t.icon} size={17} className="group-hover:!text-[var(--ds-gray-1000)]" />
                             {(t.label.startsWith("Add ") || t.label.startsWith("Create ")) && (
-                              <em className="absolute -bottom-0.5 -right-0.5 grid h-[16px] w-[16px] place-items-center rounded-full border-2 border-white bg-green-500 text-[11px] font-extrabold not-italic leading-none text-white shadow dark:border-[#121c2e]" aria-hidden>+</em>
+                              <em className="absolute -bottom-1 -right-1 grid h-4 w-4 place-items-center rounded-full border border-[var(--ds-background-100)] bg-[var(--ds-gray-1000)] text-[10px] font-semibold not-italic leading-none text-[var(--ds-background-100)]" aria-hidden>+</em>
                             )}
                           </span>
-                          <span className="line-clamp-2 min-h-[26px] w-full text-[11.5px] font-bold leading-[1.15] group-hover:text-pine-700 dark:group-hover:text-mint-400">
-                            {t.action === "theme" ? (dark ? `☀ ${tr("common.light")}` : `☾ ${tr("common.dark")}`) : t.label}
+                          <span className="line-clamp-2 min-h-[26px] w-full text-[11.5px] font-medium leading-[1.2] text-[var(--ds-gray-900)] group-hover:text-[var(--ds-gray-1000)]">
+                            {t.action === "theme" ? (dark ? tr("common.light") : tr("common.dark")) : t.label}
                           </span>
                         </button>
                       ))}

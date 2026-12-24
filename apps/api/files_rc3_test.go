@@ -358,6 +358,23 @@ func TestRC3UnzipZipSlipRejected(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(doc, "extract/existing.txt")); string(b) != "keep" {
 		t.Fatalf("existing file overwritten: %q", b)
 	}
+	// Explicit overwrite=true replaces existing regular files and creates new files.
+	if code, out := rc3Post(t, h, token, "unzip", `{"path":"conflict.zip","dest_dir":"extract","overwrite":true}`); code != http.StatusOK {
+		t.Fatalf("unzip overwrite=true: got %d %v", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(doc, "extract/existing.txt")); string(b) != "overwrite" {
+		t.Fatalf("existing file not overwritten: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(doc, "extract/fresh.txt")); string(b) != "new" {
+		t.Fatalf("fresh file not extracted: %q", b)
+	}
+	// Extracting into a non-existent subfolder creates it automatically.
+	if code, out := rc3Post(t, h, token, "unzip", `{"path":"conflict.zip","dest_dir":"new-folder/sub"}`); code != http.StatusOK {
+		t.Fatalf("unzip into new folder: got %d %v", code, out)
+	}
+	if b, _ := os.ReadFile(filepath.Join(doc, "new-folder/sub/fresh.txt")); string(b) != "new" {
+		t.Fatalf("new folder extraction failed: %q", b)
+	}
 	// Setuid bits in an archive are stripped, not honoured.
 	writeRC3Zip(t, filepath.Join(doc, "suid.zip"), []rc3ZipEntry{
 		{"tool.sh", "#!/bin/sh\n", os.ModeSetuid | 0o755},

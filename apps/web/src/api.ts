@@ -241,6 +241,103 @@ export class ApiError extends Error {
 
 const TOKEN_KEY = "stackpanel_token";
 const LEGACY_TOKEN_KEY = "velopanel_token"; // rc1 key, migrated on read
+export type FreeSubdomainProvider = "sslip" | "nip" | "traefik" | "lvh" | "custom";
+
+export interface FreeSubdomainConfig {
+  enabled: boolean;
+  provider: FreeSubdomainProvider;
+  base_domain: string;
+  suffix: string;
+  max_per_user: number;
+  allow_customers: boolean;
+  reserved: string[];
+  server_ip: string;
+  is_private_ip?: boolean;
+  used_by_user: number;
+  allowed_for_user: boolean;
+  cookie_isolation_warning?: string;
+}
+
+export interface FreeSubdomainCheck {
+  available: boolean;
+  domain: string;
+  reason: string;
+}
+
+export interface TunnelStatus {
+  installed: boolean;
+  version: string;
+  service_active: boolean;
+  service_status: "connected" | "quick_tunnel" | "stopped" | "not_installed" | string;
+  token_configured: boolean;
+  token_masked: string;
+  quick_tunnel_running: boolean;
+  quick_tunnel_url: string;
+  target_url: string;
+  server_ip: string;
+  is_private_ip: boolean;
+  last_error?: string;
+}
+
+export interface CFSaaSConfig {
+  enabled: boolean;
+  zone_id: string;
+  fallback_origin: string;
+  token_configured: boolean;
+  token_masked: string;
+}
+
+export interface CFCustomHostname {
+  id: string;
+  hostname: string;
+  status: string;
+  ssl_status: string;
+  cname_target: string;
+  verify_txt_name?: string;
+  verify_txt_value?: string;
+  ssl_txt_name?: string;
+  ssl_txt_value?: string;
+  created_at?: string;
+}
+
+export type ExternalDNSProvider = "local" | "cloudflare" | "desec";
+
+export interface ExternalDNSConfig {
+  provider: ExternalDNSProvider;
+  token_configured: boolean;
+  token_masked: string;
+  account_id: string;
+  nameservers: string[];
+  dnssec_auto: boolean;
+}
+
+export interface EasyConnectDetect {
+  domain: string;
+  root_domain: string;
+  provider: string;
+  provider_name: string;
+  auto_supported: boolean;
+  domain_connect_available: boolean;
+  nameservers: string[];
+  dashboard_url?: string;
+  token_url?: string;
+  cname_resolved?: string;
+  ips_resolved: string[];
+}
+
+export interface SMTPRelayConfig {
+  enabled: boolean;
+  host: string;
+  port: number;
+  username: string;
+  password_configured: boolean;
+  password_masked: string;
+  from_address: string;
+  server_ip: string;
+  is_private_ip: boolean;
+  postfix_note?: string;
+}
+
 export const DEMO_TOKEN = "demo-offline-token";
 export const getToken = (): string | null => {
   try {
@@ -559,9 +656,14 @@ export const api = {
     request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/files/zip`, {
       method: "POST", ...json({ paths, name }),
     }),
-  unzipFile: (websiteId: string, path: string, dest_dir?: string) =>
+  unzipFile: (websiteId: string, path: string, dest_dir?: string, overwrite = false) =>
     request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/files/unzip`, {
-      method: "POST", ...json(dest_dir ? { path, dest_dir } : { path }),
+      method: "POST",
+      ...json({
+        path,
+        ...(dest_dir !== undefined ? { dest_dir } : {}),
+        ...(overwrite ? { overwrite: true } : {}),
+      }),
     }),
   chmodFile: (websiteId: string, path: string, mode: string) =>
     request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/files/chmod`, {
@@ -622,6 +724,102 @@ export const api = {
   if (!res.ok) return parseError(res);
     return res.blob();
   },
+  async downloadFolderZip(websiteId: string, path: string): Promise<Blob> {
+    const token = getToken();
+    const res = await fetch(
+      `/api/v1/websites/${enc(websiteId)}/files/download-zip?path=${enc(path)}`,
+      { headers: token && token !== DEMO_TOKEN ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!res.ok) return parseError(res);
+    return res.blob();
+  },
+
+  /* Website, Database & Email tools */
+  getPhpIni: (websiteId: string) =>
+    request<{ data: { display_errors: boolean; max_input_vars: number; date_timezone: string; short_open_tag: boolean; allow_url_fopen: boolean; custom_directives: string }; preview: string }>(
+      `/api/v1/websites/${enc(websiteId)}/php-ini`),
+  savePhpIni: (websiteId: string, body: { display_errors: boolean; max_input_vars: number; date_timezone: string; short_open_tag: boolean; allow_url_fopen: boolean; custom_directives: string }) =>
+    request<{ ok: boolean; data: unknown; preview: string }>(`/api/v1/websites/${enc(websiteId)}/php-ini`, { method: "PUT", ...json(body) }),
+  getSiteControls: (websiteId: string) =>
+    request<ApiResponse<{
+      directory_privacy: { id: string; path: string; label: string; users: { username: string }[] }[];
+      error_pages: Record<string, string>;
+      blocked_ips: string[];
+      hotlink_enabled: boolean;
+      hotlink_allowed: string[];
+      hotlink_exts: string;
+      autoindex: boolean;
+      maintenance_mode: boolean;
+      maintenance_msg: string;
+    }>>(`/api/v1/websites/${enc(websiteId)}/controls`),
+  saveSiteControls: (websiteId: string, body: {
+    error_pages: Record<string, string>;
+    blocked_ips: string[];
+    hotlink_enabled: boolean;
+    hotlink_allowed: string[];
+    hotlink_exts: string;
+    autoindex: boolean;
+    maintenance_mode: boolean;
+    maintenance_msg: string;
+  }) => request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls`, { method: "PUT", ...json(body) }),
+  addDirPrivacy: (websiteId: string, body: { path: string; label: string; username: string; password: string }) =>
+    request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls/dir-privacy`, { method: "POST", ...json(body) }),
+  deleteDirPrivacy: (websiteId: string, ruleId: string) =>
+    request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls/dir-privacy/${enc(ruleId)}`, { method: "DELETE" }),
+  toggleMaintenance: (websiteId: string, enabled: boolean, message?: string) =>
+    request<{ ok: boolean; maintenance_mode: boolean; maintenance_msg: string }>(
+      `/api/v1/websites/${enc(websiteId)}/maintenance`, { method: "POST", ...json({ enabled, message }) }),
+  siteDiskUsage: (websiteId: string) =>
+    request<ApiResponse<{ domain: string; total_bytes: number; total_files: number; folders: { name: string; path: string; bytes: number; files: number; pct: number }[] }>>(
+      `/api/v1/websites/${enc(websiteId)}/disk-usage`),
+  siteAnalytics: (websiteId: string) =>
+    request<ApiResponse<{
+      domain: string; total_requests: number; unique_visitors: number; total_bytes: number;
+      status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
+      top_paths: { key: string; count: number }[];
+      top_ips: { key: string; count: number }[];
+      recent: { ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
+    }>>(`/api/v1/websites/${enc(websiteId)}/analytics`),
+  getSiteGit: (websiteId: string) =>
+    request<ApiResponse<{
+      site_id: string; domain: string; repo_url: string; branch: string; subfolder: string;
+      webhook_token: string; last_deploy_at?: string; last_status?: string; last_output?: string;
+    } | null>>(`/api/v1/websites/${enc(websiteId)}/git`),
+  saveSiteGit: (websiteId: string, body: { repo_url: string; branch: string; subfolder: string }) =>
+    request<ApiResponse<{
+      site_id: string; domain: string; repo_url: string; branch: string; subfolder: string;
+      webhook_token: string; last_deploy_at?: string; last_status?: string; last_output?: string;
+    }>>(`/api/v1/websites/${enc(websiteId)}/git`, { method: "PUT", ...json(body) }),
+  deleteSiteGit: (websiteId: string) =>
+    request<{ ok: boolean }>(`/api/v1/websites/${enc(websiteId)}/git`, { method: "DELETE" }),
+  deploySiteGit: (websiteId: string) =>
+    request<{ ok: boolean; error?: string; data: { last_deploy_at?: string; last_status?: string; last_output?: string } }>(
+      `/api/v1/websites/${enc(websiteId)}/git/deploy`, { method: "POST", ...json({}) }),
+  runSiteTerminal: (websiteId: string, command: string, cwd: string) =>
+    request<ApiResponse<{ cwd: string; exit_code: number; output: string }>>(
+      `/api/v1/websites/${enc(websiteId)}/terminal`, { method: "POST", ...json({ command, cwd }) }),
+  createStagingSite: (websiteId: string, subdomain = "staging") =>
+    request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/staging`, { method: "POST", ...json({ subdomain }) }),
+  listRemoteDbHosts: () =>
+    request<ApiResponse<Resource[]>>("/api/v1/databases/remote-hosts"),
+  addRemoteDbHost: (host: string, comment = "") =>
+    request<ApiResponse<Resource>>("/api/v1/databases/remote-hosts", { method: "POST", ...json({ host, comment }) }),
+  deleteRemoteDbHost: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/databases/remote-hosts/${enc(id)}`, { method: "DELETE" }),
+  getMailRouting: () =>
+    request<ApiResponse<{ domain: string; mode: "local" | "remote" | "auto" }[]>>("/api/v1/mail/routing"),
+  saveMailRouting: (domain: string, mode: "local" | "remote" | "auto") =>
+    request<{ ok: boolean }>("/api/v1/mail/routing", { method: "PUT", ...json({ domain, mode }) }),
+  getMailCatchAll: () =>
+    request<ApiResponse<{ domain: string; action: "discard" | "fail" | "forward"; forward_to: string; fail_message: string }[]>>("/api/v1/mail/catchall"),
+  saveMailCatchAll: (body: { domain: string; action: "discard" | "fail" | "forward"; forward_to: string; fail_message: string }) =>
+    request<{ ok: boolean }>("/api/v1/mail/catchall", { method: "PUT", ...json(body) }),
+  getMailSpam: () =>
+    request<ApiResponse<{ enabled: boolean; threshold: number; action: "tag" | "junk" | "delete"; whitelist: string[]; blacklist: string[] }>>("/api/v1/mail/spam"),
+  saveMailSpam: (body: { enabled: boolean; threshold: number; action: "tag" | "junk" | "delete"; whitelist: string[]; blacklist: string[] }) =>
+    request<{ ok: boolean }>("/api/v1/mail/spam", { method: "PUT", ...json(body) }),
+  mailDeliveryLog: () =>
+    request<ApiResponse<{ time: string; recipient: string; status: "delivered" | "deferred" | "bounced"; detail: string }[]>>("/api/v1/mail/delivery-log"),
 
   /* System / monitoring / security */
   systemMetrics: () => request<ApiResponse<SystemMetrics>>("/api/v1/system/metrics"),
@@ -674,6 +872,116 @@ export const api = {
     request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/subdomains`, { method: "POST", ...json({ subdomain }) }),
   createDomain: (body: Record<string, unknown>) =>
     request<ApiResponse<Website>>("/api/v1/domains", { method: "POST", ...json(body) }),
+  freeSubdomains: () =>
+    request<ApiResponse<FreeSubdomainConfig>>("/api/v1/domains/free-subdomains"),
+  updateFreeSubdomains: (body: {
+    enabled?: boolean;
+    provider?: FreeSubdomainProvider;
+    base_domain?: string;
+    max_per_user?: number;
+    allow_customers?: boolean;
+    reserved?: string[];
+  }) =>
+    request<ApiResponse<FreeSubdomainConfig>>("/api/v1/domains/free-subdomains", {
+      method: "PUT",
+      ...json(body),
+    }),
+  checkFreeSubdomain: (slug: string, provider?: FreeSubdomainProvider) =>
+    request<ApiResponse<FreeSubdomainCheck>>(
+      `/api/v1/domains/free-subdomains/check?slug=${enc(slug)}${provider ? `&provider=${enc(provider)}` : ""}`,
+    ),
+  easyConnectDetect: (domain: string) =>
+    request<ApiResponse<EasyConnectDetect>>(
+      `/api/v1/domains/easy-connect/detect?domain=${enc(domain)}`,
+    ),
+  easyConnectCloudflare: (body: {
+    domain: string;
+    api_token: string;
+    cname_target: string;
+    txt_name?: string;
+    txt_value?: string;
+  }) =>
+    request<ApiResponse<{ configured: boolean; zone: string; records_written: number }>>(
+      "/api/v1/domains/easy-connect/cloudflare",
+      { method: "POST", ...json(body) },
+    ),
+  tunnelStatus: () => request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/status"),
+  tunnelInstall: () =>
+    request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/install", { method: "POST", ...json({}) }),
+  tunnelConnect: (token: string) =>
+    request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/connect", {
+      method: "POST",
+      ...json({ token }),
+    }),
+  tunnelDisconnect: (clear_token = false) =>
+    request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/disconnect", {
+      method: "POST",
+      ...json({ clear_token }),
+    }),
+  quickTunnelStart: (target_url = "http://127.0.0.1:80") =>
+    request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/quick/start", {
+      method: "POST",
+      ...json({ target_url }),
+    }),
+  quickTunnelStop: () =>
+    request<ApiResponse<TunnelStatus>>("/api/v1/tunnel/quick/stop", { method: "POST", ...json({}) }),
+  cfSaaSConfig: () => request<ApiResponse<CFSaaSConfig>>("/api/v1/tunnel/saas/config"),
+  updateCFSaaSConfig: (body: {
+    enabled?: boolean;
+    zone_id?: string;
+    api_token?: string;
+    fallback_origin?: string;
+  }) =>
+    request<ApiResponse<CFSaaSConfig>>("/api/v1/tunnel/saas/config", {
+      method: "PUT",
+      ...json(body),
+    }),
+  cfSaaSHostnames: () =>
+    request<ApiResponse<CFCustomHostname[]> & { config?: CFSaaSConfig }>(
+      "/api/v1/tunnel/saas/hostnames",
+    ),
+  addCFSaaSHostname: (hostname: string) =>
+    request<ApiResponse<CFCustomHostname>>("/api/v1/tunnel/saas/hostnames", {
+      method: "POST",
+      ...json({ hostname }),
+    }),
+  deleteCFSaaSHostname: (id: string) =>
+    request<ApiResponse<{ deleted: string }>>(`/api/v1/tunnel/saas/hostnames/${enc(id)}`, {
+      method: "DELETE",
+    }),
+  dnsProvider: () => request<ApiResponse<ExternalDNSConfig>>("/api/v1/dns/provider"),
+  updateDNSProvider: (body: {
+    provider?: ExternalDNSProvider;
+    api_token?: string;
+    account_id?: string;
+  }) =>
+    request<ApiResponse<ExternalDNSConfig>>("/api/v1/dns/provider", {
+      method: "PUT",
+      ...json(body),
+    }),
+  syncDNSZoneExternal: (zoneId: string) =>
+    request<ApiResponse<{ provider: string; domain: string; synced: number; nameservers: string[] }>>(
+      `/api/v1/dns/zones/${enc(zoneId)}/sync-external`,
+      { method: "POST", ...json({}) },
+    ),
+  smtpRelay: () => request<ApiResponse<SMTPRelayConfig>>("/api/v1/mail/relay"),
+  updateSMTPRelay: (body: {
+    enabled?: boolean;
+    host?: string;
+    port?: number;
+    username?: string;
+    password?: string;
+    from_address?: string;
+  }) =>
+    request<ApiResponse<SMTPRelayConfig>>("/api/v1/mail/relay", {
+      method: "PUT",
+      ...json(body),
+    }),
+  testSMTPRelay: (to: string) =>
+    request<ApiResponse<{ sent: boolean; to: string; host: string; port: number }>>(
+      "/api/v1/mail/relay/test",
+      { method: "POST", ...json({ to }) },
+    ),
   deleteAlias: (websiteId: string, alias: string) =>
     request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/aliases/${enc(alias)}`, { method: "DELETE" }),
   installWordPress: (websiteId: string, body: Record<string, unknown>) =>
@@ -681,9 +989,9 @@ export const api = {
       `/api/v1/websites/${enc(websiteId)}/wordpress`, { method: "POST", ...json(body) }),
   phpSettings: (websiteId: string, body: Record<string, unknown>) =>
     request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/php-settings`, { method: "POST", ...json(body) }),
-  websiteLogs: (websiteId: string, type: string) =>
+  websiteLogs: (websiteId: string, type: string, lines = 200) =>
     request<ApiResponse<{ domain: string; type: string; lines: string }>>(
-      `/api/v1/websites/${enc(websiteId)}/logs?type=${enc(type)}&lines=200`),
+      `/api/v1/websites/${enc(websiteId)}/logs?type=${enc(type)}&lines=${lines}`),
   websiteUsage: (websiteId: string) =>
     request<ApiResponse<{ domain: string; disk_mb: number; bandwidth_mb: number; requests: number; note: string }>>(
       `/api/v1/websites/${enc(websiteId)}/usage`),

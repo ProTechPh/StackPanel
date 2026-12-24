@@ -54,12 +54,12 @@ function CardHead({ icon, title, sub, demo, action }: {
 }) {
   return (
     <div className="mb-3 flex items-center gap-2.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-sand-50 ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
-        <StockIcon slug={icon} size={24} />
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+        <StockIcon slug={icon} size={16} />
       </span>
       <div className="min-w-0 flex-1">
-        <h3 className="truncate text-[14.5px] font-extrabold tracking-tight">{title}</h3>
-        {sub && <p className="truncate text-[12px] text-slate-500 dark:text-slate-400">{sub}</p>}
+        <h3 className="truncate text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{title}</h3>
+        {sub && <p className="truncate text-[12px] text-[var(--ds-gray-900)]">{sub}</p>}
       </div>
       {demo && <DemoBadge />}
       {action}
@@ -100,7 +100,7 @@ function useLoad<T>(demo: boolean, demoData: T, fetcher: () => Promise<T>, deps:
 const clampScore = (n: unknown): number =>
   Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
 const scoreTone = (s: number) => (s >= 80 ? "green" : s >= 55 ? "amber" : "red");
-const scoreColor = (s: number) => (s >= 80 ? "#14806f" : s >= 55 ? "#d97706" : "#dc2626");
+const scoreColor = (s: number) => (s >= 80 ? "#45a557" : s >= 55 ? "#ffb224" : "#e5484d");
 
 export function ScoreRing({ score, grade, size = 84 }: { score: number; grade?: string; size?: number }) {
   const s = clampScore(score);
@@ -592,49 +592,49 @@ export function CommandPalette({ open, onClose, demo, go, role = "super_admin", 
   };
 
   return (
-    <div className="fixed inset-0 z-[80] bg-black/50 p-4 backdrop-blur-[2px]" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] bg-black/55 p-4 backdrop-blur-[2px]" onClick={onClose}>
       <div role="dialog" aria-modal="true" aria-label="Search and quick actions"
-        className={`${card} palette-in mx-auto mt-[8dvh] w-full max-w-[640px] overflow-hidden`}
+        className={`${card} palette-in mx-auto mt-[8dvh] w-full max-w-[620px] overflow-hidden shadow-[var(--ds-shadow-menu)]`}
         onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">
-          <StockIcon slug="magnifier" size={24} />
+        <div className="flex items-center gap-3 border-b border-[var(--ds-gray-alpha-400)] px-4 py-3">
+          <StockIcon slug="magnifier" size={18} />
           <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown} type="text" autoComplete="off" spellCheck={false}
             placeholder={t("palette.placeholder")}
             aria-label={t("header.searchPanel")} role="combobox" aria-expanded="true"
             aria-controls="palette-list" aria-activedescendant={rows.length ? `palette-row-${active}` : undefined}
-            className="min-w-0 flex-1 bg-transparent text-[15px] font-medium outline-none placeholder:text-slate-400" />
+            className="min-w-0 flex-1 bg-transparent text-[14.5px] font-normal text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)]" />
           {demo && <DemoBadge />}
           <kbd className="kbd">Esc</kbd>
         </div>
         <div className="nice-scroll max-h-[min(56dvh,520px)] overflow-y-auto p-2">
           {searchError && (
-            <p role="alert" className="mx-1 mb-2 rounded-xl bg-red-500/[.07] px-3.5 py-2.5 text-[13px] font-medium text-red-700 ring-1 ring-red-600/20 dark:text-red-300">
+            <p role="alert" className="mx-1 mb-2 rounded-md border border-red-500/25 bg-[var(--ds-red-100)] px-3.5 py-2.5 text-[13px] font-medium text-[var(--ds-red-900)]">
               Search failed: {searchError}
             </p>
           )}
           {searching && <p className={`px-3 py-2 ${noteCls}`} role="status">{t("palette.searching")}</p>}
           <ul id="palette-list" ref={listRef} role="listbox" aria-label="Search results and quick actions">
             {results.length > 0 && (
-              <li aria-hidden className="px-3 pb-1 pt-2 text-[10.5px] font-extrabold uppercase tracking-[.12em] text-slate-400">
+              <li aria-hidden className="px-3 pb-1 pt-2 text-[11px] font-medium tracking-[.02em] text-[var(--ds-gray-700)]">
                 {t("palette.results")}{demo ? ` (${t("header.demoData")})` : ""}
               </li>
             )}
             {rows.filter((r) => r.kind === "result").map(renderRow)}
             {shownActions.length > 0 && (
-              <li aria-hidden className="px-3 pb-1 pt-2 text-[10.5px] font-extrabold uppercase tracking-[.12em] text-slate-400">
+              <li aria-hidden className="px-3 pb-1 pt-2 text-[11px] font-medium tracking-[.02em] text-[var(--ds-gray-700)]">
                 {t("palette.quickActions")}
               </li>
             )}
             {rows.filter((r) => r.kind === "action").map(renderRow)}
           </ul>
           {!rows.length && !searching && (
-            <p className="px-3 py-8 text-center text-[13.5px] text-slate-500 dark:text-slate-400">
+            <p className="px-3 py-8 text-center text-[13px] text-[var(--ds-gray-900)]">
               {t("palette.noMatch")} “{query.trim()}”
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-slate-900/[.06] bg-sand-50/80 px-4 py-2.5 text-[11.5px] font-semibold text-slate-500 dark:border-white/10 dark:bg-white/[.02] dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-4 py-2.5 text-[11.5px] font-normal text-[var(--ds-gray-900)]">
           <span><kbd className="kbd">↑</kbd> <kbd className="kbd">↓</kbd> navigate</span>
           <span><kbd className="kbd">↵</kbd> open</span>
           <span><kbd className="kbd">Esc</kbd> close</span>
@@ -719,10 +719,10 @@ export function NotificationsBell({ demo, go }: { demo: boolean; go: Go }) {
         aria-label={unread ? `${t("common.notifications")}, ${formatNumber(unread)} ${t("notif.unread")}` : t("common.notifications")}
         title={t("common.notifications")}
         onClick={() => { setOpen((v) => !v); if (!open) void load(); }}
-        className="relative grid h-9 w-9 place-items-center rounded-lg bg-white ring-1 ring-slate-900/10 transition hover:bg-sand-100 dark:bg-white/[.04] dark:ring-white/15 dark:hover:bg-white/10">
-        <StockIcon slug="bell" size={20} />
+        className="relative grid h-8 w-8 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] transition hover:bg-[var(--ds-gray-100)]">
+        <StockIcon slug="bell" size={16} />
         {unread > 0 && (
-          <span aria-hidden className="absolute -right-1.5 -top-1.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-600 px-1 text-[10.5px] font-extrabold text-white ring-2 ring-sand-50 dark:ring-[#0d1626]">
+          <span aria-hidden className="absolute -right-1.5 -top-1.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[var(--ds-red-700)] px-1 font-mono text-[10px] font-semibold text-white ring-2 ring-[var(--ds-background-100)]">
             {unread > 99 ? "99+" : formatNumber(unread)}
           </span>
         )}
@@ -731,14 +731,14 @@ export function NotificationsBell({ demo, go }: { demo: boolean; go: Go }) {
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
           <div role="menu" aria-label={t("common.notifications")}
-            className={`${card} dropdown-in fixed right-4 z-40 mt-2 w-[min(380px,calc(100vw-32px))] overflow-hidden sm:absolute sm:right-0`}>
-            <div className="flex items-center gap-2 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">
-              <h3 className="text-[14px] font-extrabold tracking-tight">{t("common.notifications")}</h3>
+            className={`${card} dropdown-in fixed right-4 z-40 mt-2 w-[min(380px,calc(100vw-32px))] overflow-hidden shadow-[var(--ds-shadow-menu)] sm:absolute sm:right-0`}>
+            <div className="flex items-center gap-2 border-b border-[var(--ds-gray-alpha-400)] px-4 py-3">
+              <h3 className="text-[13.5px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("common.notifications")}</h3>
               {demo && <DemoBadge />}
               {unread > 0 && <Badge tone="red">{formatNumber(unread)} {t("notif.unread")}</Badge>}
               <button type="button" disabled={!unread || busy}
                 onClick={() => void markRead(items.filter((n) => !n.read).map((n) => n.id))}
-                className="ml-auto text-[12.5px] font-bold text-pine-700 hover:underline disabled:opacity-40 dark:text-mint-400">
+                className="ml-auto text-[12px] font-medium text-[var(--ds-blue-700)] hover:underline disabled:opacity-40 dark:text-[var(--ds-blue-900)]">
                 {t("notif.markAllRead")}
               </button>
             </div>
@@ -811,11 +811,11 @@ export function ShortcutsHelpModal({ open, onClose }: { open: boolean; onClose: 
   ];
   return (
     <Modal title="Keyboard shortcuts" sub="Faster around the panel, no mouse needed." onClose={onClose}>
-      <ul className="divide-y divide-slate-900/[.05] dark:divide-white/[.06]">
+      <ul className="divide-y divide-[var(--ds-gray-alpha-400)]">
         {rows.map(([keys, label], i) => (
           <li key={i} className="flex items-center gap-4 py-2.5">
             <span className="flex w-[150px] shrink-0 flex-wrap items-center gap-1">{keys}</span>
-            <span className="text-[13.5px] font-medium text-slate-600 dark:text-slate-300">{label}</span>
+            <span className="text-[13px] font-normal text-[var(--ds-gray-900)]">{label}</span>
           </li>
         ))}
       </ul>
@@ -849,10 +849,10 @@ export function OnboardingChecklist({ demo, go }: { demo: boolean; go: Go }) {
         : error && !data ? <LoadError text={`Checklist unavailable: ${error}`} retry={() => void reload()} />
         : data ? (
           <>
-            <div className="mb-3 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10"
+            <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-[var(--ds-gray-200)]"
               role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}
               aria-label="Onboarding progress">
-              <div className="h-full rounded-full bg-pine-700 transition-[width] duration-500 dark:bg-mint-500"
+              <div className="h-full rounded-full bg-[var(--ds-gray-1000)] transition-[width] duration-500"
                 style={{ width: `${percent}%` }} />
             </div>
             {percent >= 100 && (
@@ -920,7 +920,7 @@ export function ActivityTimeline({ demo, go, limit = 8 }: { demo: boolean; go: G
               const when = item.created_at ?? item.at ?? item.time;
               const inner = (
                 <>
-                  <span aria-hidden className="absolute -left-[7px] top-3 h-3 w-3 rounded-full bg-pine-700 ring-4 ring-white dark:bg-mint-500 dark:ring-[#121c2e]" />
+                  <span aria-hidden className="absolute -left-[7px] top-3 h-2.5 w-2.5 rounded-full bg-[var(--ds-gray-1000)] ring-4 ring-[var(--ds-background-100)]" />
                   <span className="block truncate text-[13.5px] font-semibold leading-snug">{title}</span>
                   {sub && <span className="block truncate text-[12px] text-slate-500 dark:text-slate-400">{sub}</span>}
                   <span className="block text-[11.5px] font-semibold text-slate-400">

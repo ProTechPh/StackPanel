@@ -497,10 +497,10 @@ export function IpManagementPage({ demo, role }: { demo: boolean; role: PanelRol
           {(["all", "shared", "dedicated"] as const).map((m) => (
             <button key={m} type="button" aria-pressed={modeFilter === m}
               onClick={() => setModeFilter(m)}
-              className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold capitalize ring-1 transition ${
+              className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize border transition ${
                 modeFilter === m
-                  ? "bg-pine-700 text-white ring-pine-700 dark:bg-mint-500 dark:text-[#06231f] dark:ring-mint-500"
-                  : "bg-white text-slate-600 ring-slate-900/10 hover:bg-sand-100 dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15"}`}>
+                  ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)] border-[var(--ds-gray-1000)]"
+                  : "bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] border-[var(--ds-gray-alpha-400)] hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]"}`}>
               {m === "all" ? "All IPs" : m}
             </button>
           ))}
@@ -693,10 +693,10 @@ export function IpManagementPage({ demo, role }: { demo: boolean; role: PanelRol
                 {(["shared", "dedicated"] as const).map((m) => (
                   <button key={m} type="button" aria-pressed={assignMode === m}
                     onClick={() => setAssignMode(m)}
-                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-bold capitalize ring-1 transition ${
+                    className={`rounded-full px-3.5 py-1.5 text-[12.5px] font-medium capitalize border transition ${
                       assignMode === m
-                        ? "bg-pine-700 text-white ring-pine-700 dark:bg-mint-500 dark:text-[#06231f] dark:ring-mint-500"
-                        : "bg-white text-slate-600 ring-slate-900/10 hover:bg-sand-100 dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15"}`}>
+                        ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)] border-[var(--ds-gray-1000)]"
+                        : "bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] border-[var(--ds-gray-alpha-400)] hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]"}`}>
                     {m}
                   </button>
                 ))}

@@ -93,8 +93,8 @@ func (a *app) quotaCheck(ownerID, kind string) error {
 		if plan.MaxWebsites > 0 {
 			n := 0
 			for _, s := range a.store.Websites() {
-				// Subdomains/redirects don't consume the website quota.
-				if s.OwnerID == ownerID && s.Kind != "subdomain" && s.Kind != "redirect" {
+				// Pure redirects don't host files; primary, addon, and subdomain sites all count.
+				if s.OwnerID == ownerID && s.Kind != "redirect" {
 					n++
 				}
 			}
@@ -126,6 +126,25 @@ func (a *app) quotaCheck(ownerID, kind string) error {
 				return fmt.Errorf("plan %q allows %d mailbox(es); this account already has %d", plan.Name, plan.MaxEmail, n)
 			}
 		}
+	}
+	return nil
+}
+
+// diskQuotaCheck enforces the owner's hosting plan DiskMB limit (0 = unlimited)
+// before accepting a file upload of addBytes.
+func (a *app) diskQuotaCheck(ownerID string, addBytes int64) error {
+	owner, ok := a.store.UserByID(ownerID)
+	if !ok || owner.Role == RoleSuperAdmin || owner.PlanID == "" {
+		return nil
+	}
+	plan, ok := a.store.Plan(owner.PlanID)
+	if !ok || plan.DiskMB <= 0 {
+		return nil
+	}
+	usedMB := a.diskMBForOwners(map[string]bool{ownerID: true})
+	addMB := (addBytes + (1<<20) - 1) >> 20 // ceil to MB
+	if usedMB+addMB > plan.DiskMB {
+		return fmt.Errorf("plan %q allows %d MB of disk; this account is using %d MB. Upgrade the plan or free up space", plan.Name, plan.DiskMB, usedMB)
 	}
 	return nil
 }
@@ -546,7 +565,7 @@ func (a *app) createSiteRecord(w http.ResponseWriter, r *http.Request, domain, k
 		writeError(w, r, http.StatusConflict, "conflict", "Domain "+domain+" already exists in the panel (website/alias of "+conflictWith+")")
 		return Website{}, false
 	}
-	if kind != "subdomain" && kind != "redirect" {
+	if kind != "redirect" {
 		if err := a.quotaCheck(ownerID, "websites"); err != nil {
 			writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
 			return Website{}, false
