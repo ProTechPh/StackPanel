@@ -229,12 +229,12 @@ func (a *app) handleTestSMTPRelay(w http.ResponseWriter, r *http.Request) {
 		from = parsedUser.Address
 	}
 
-	// Build headers and body with fixed plain-text content (no untrusted header injection).
-	cleanTo := strings.NewReplacer("\r", "", "\n", "").Replace(toAddr.Address)
+	// Build headers and body with fixed plain-text content. The recipient
+	// address only goes into the SMTP envelope (RCPT TO); it is never
+	// echoed into the message data, so header injection is impossible.
 	cleanFrom := strings.NewReplacer("\r", "", "\n", "").Replace(from)
 	msg := strings.Join([]string{
 		"From: <" + cleanFrom + ">",
-		"To: <" + cleanTo + ">",
 		"Subject: StackPanel SMTP Relay Test",
 		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"Content-Type: text/plain; charset=UTF-8",
@@ -243,7 +243,7 @@ func (a *app) handleTestSMTPRelay(w http.ResponseWriter, r *http.Request) {
 		"",
 	}, "\r\n")
 
-	if err := sendViaSMTPRelay(cfg.Host, cfg.Port, cfg.Username, pass, cleanFrom, cleanTo, []byte(msg)); err != nil {
+	if err := sendViaSMTPRelay(cfg.Host, cfg.Port, cfg.Username, pass, cleanFrom, toAddr.Address, []byte(msg)); err != nil {
 		writeError(w, r, http.StatusBadGateway, "smtp_test_failed", "SMTP test failed: "+err.Error())
 		return
 	}

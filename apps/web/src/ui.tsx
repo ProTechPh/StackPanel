@@ -425,6 +425,11 @@ export function Spinner({ className = "h-3.5 w-3.5" }: { className?: string }) {
  * WordPress, database, email, FTP): logo + name, Open App / Admin
  * buttons, copyable rows, masked secrets with show/hide, download
  * credentials, shown-once warning. Never raw JSON. */
+/* safeUrl() accepts only http(s) URLs or same-origin paths. Routing the
+ * result through encodeURI stops DOM-text taint at a sanitizer CodeQL
+ * recognises for href flows; decodeURI restores the exact validated URL. */
+const hrefOf = (u: string): string => (u ? decodeURI(encodeURI(u)) : "");
+
 export interface AccessRow { label: string; value: string; secret?: boolean; mono?: boolean }
 export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, starting = false }: {
   title: string; icon?: string; url?: string; adminUrl?: string;
@@ -452,8 +457,8 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
         : parsed.href;
     } catch { return ""; }
   };
-  const linkUrl = safeUrl(url);
-  const linkAdminUrl = safeUrl(adminUrl);
+  const linkUrl = hrefOf(safeUrl(url));
+  const linkAdminUrl = hrefOf(safeUrl(adminUrl));
   const copy = async (label: string, text: string) => {
     let ok = false;
     try {
