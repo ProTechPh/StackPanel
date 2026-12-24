@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1520 420" width="1520" height="420" role="img" aria-label="StackPanel — Web Control">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 350" width="1320" height="350" role="img" aria-label="StackPanel — Web Control">
   <title>StackPanel — Web Control</title>
-  <g transform="translate(80, 50) scale(1.25)">
+  <g transform="translate(40, 31) scale(1.125)">
     <rect width="256" height="256" rx="56" fill="#0A0A0A" />
     <rect x="4" y="4" width="248" height="248" rx="52" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="4" />
     <polygon points="128,44 208,87 128,130 48,87" fill="#FFFFFF" />
@@ -9,6 +9,6 @@
     <polygon points="48,155 122,195 122,221 48,181" fill="#525252" />
     <polygon points="134,195 208,155 208,181 134,221" fill="#525252" />
   </g>
-  <text x="456" y="242" fill="#FFFFFF" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="192" font-weight="600" letter-spacing="-7">StackPanel</text>
-  <text x="466" y="322" fill="#A1A1A1" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="44" font-weight="500" letter-spacing="18">WEB CONTROL</text>
+  <text x="376" y="204" fill="#FFFFFF" font-family="'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="184" font-weight="600" letter-spacing="-7">StackPanel</text>
+  <text x="384" y="278" fill="#A1A1A1" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="42" font-weight="500" letter-spacing="17">WEB CONTROL</text>
 </svg>
