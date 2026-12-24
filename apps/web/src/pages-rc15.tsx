@@ -36,7 +36,7 @@ const REFRESH_MS = 30_000;
 
 const clampPct = (n: number) => Math.min(100, Math.max(0, Number.isFinite(n) ? n : 0));
 const barTone = (pct: number) =>
-  pct >= 90 ? "bg-red-500" : pct >= 75 ? "bg-amber-500" : "bg-mint-500";
+  pct >= 90 ? "bg-[var(--ds-red-700)]" : pct >= 75 ? "bg-[var(--ds-amber-700)]" : "bg-[var(--ds-gray-1000)]";
 const fmtGb = (gb: number) =>
   gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB`
     : gb < 1 ? `${Math.round(gb * 1024)} MB`
@@ -70,10 +70,10 @@ function RailCard({ icon, title, action, children }: {
   return (
     <section className={`${card} p-4`} aria-label={title}>
       <div className="mb-3 flex items-center gap-2.5">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-sand-50 ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
-          <StockIcon slug={icon} size={24} />
+        <span className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+          <StockIcon slug={icon} size={16} />
         </span>
-        <h3 className="min-w-0 flex-1 truncate text-[14.5px] font-extrabold tracking-tight">{title}</h3>
+        <h3 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{title}</h3>
         {action}
       </div>
       {children}
@@ -84,11 +84,11 @@ function RailCard({ icon, title, action, children }: {
 function Meter({ label, pct, value }: { label: string; pct: number | null; value: string }) {
   return (
     <div>
-      <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-        <span className="font-semibold text-slate-500 dark:text-slate-400">{label}</span>
-        <span className="truncate font-bold tabular-nums">{value}</span>
+      <div className="flex items-baseline justify-between gap-2 text-[12px]">
+        <span className="font-medium text-[var(--ds-gray-900)]">{label}</span>
+        <span className="truncate font-mono font-medium tabular-nums text-[var(--ds-gray-1000)]">{value}</span>
       </div>
-      <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10"
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--ds-gray-200)]"
         role="progressbar" aria-label={label}
         aria-valuenow={pct === null ? undefined : Math.round(clampPct(pct))}
         aria-valuemin={0} aria-valuemax={100}>
@@ -107,8 +107,8 @@ function ScorePill({ label, score, grade, page, go }: {
   const tone = score === null ? "slate" : score >= 80 ? "green" : score >= 55 ? "amber" : "red";
   return (
     <button type="button" onClick={() => go(page)}
-      className="flex w-full items-center gap-2 rounded-[10px] px-2.5 py-2 text-left ring-1 ring-slate-900/[.06] transition hover:bg-sand-100 dark:ring-white/10 dark:hover:bg-white/[.05]">
-      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{label}</span>
+      className="flex w-full items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] px-2.5 py-2 text-left transition-colors hover:bg-[var(--ds-gray-100)]">
+      <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--ds-gray-1000)]">{label}</span>
       {score === null
         ? <Badge tone="slate">unavailable</Badge>
         : <Badge tone={tone}>{Math.round(score)}/100{grade ? ` · ${grade}` : ""}</Badge>}
@@ -121,10 +121,10 @@ function CountRow({ icon, label, value, page, go }: {
 }) {
   return (
     <button type="button" onClick={() => go(page)}
-      className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left transition hover:bg-sand-100 dark:hover:bg-white/[.05]">
-      <StockIcon slug={icon} size={22} />
-      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-slate-600 dark:text-slate-300">{label}</span>
-      <span className="text-[13.5px] font-extrabold tabular-nums">{value}</span>
+      className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-[var(--ds-gray-100)]">
+      <StockIcon slug={icon} size={16} />
+      <span className="min-w-0 flex-1 truncate text-[12.5px] font-normal text-[var(--ds-gray-900)]">{label}</span>
+      <span className="font-mono text-[12.5px] font-medium tabular-nums text-[var(--ds-gray-1000)]">{value}</span>
     </button>
   );
 }

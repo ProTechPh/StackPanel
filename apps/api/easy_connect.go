@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Easy Connect:
+//   1. Auto-detects a customer's DNS provider (Cloudflare, GoDaddy, Namecheap,
+//      Porkbun, Hostinger, deSEC, DigitalOcean, Route 53) via NS lookup and
+//      checks _domainconnect availability + live CNAME/IP propagation.
+//   2. For Cloudflare-hosted customer domains, performs 1-click auto-DNS
+//      provisioning (CNAME + optional TXT verification) using a one-time
+//      customer API token that is NEVER persisted to disk or store.
+
+type easyConnectDetect struct {
+	Domain                 string   `json:"domain"`
+	RootDomain             string   `json:"root_domain"`
+	Provider               string   `json:"provider"`
+	ProviderName           string   `json:"provider_name"`
+	AutoSupported          bool     `json:"auto_supported"`
+	DomainConnectAvailable bool     `json:"domain_connect_available"`
+	Nameservers            []string `json:"nameservers"`
+	DashboardURL           string   `json:"dashboard_url,omitempty"`
+	TokenURL               string   `json:"token_url,omitempty"`
+	CNAMEResolved          string   `json:"cname_resolved,omitempty"`
+	IPsResolved            []string `json:"ips_resolved"`
+}
+
+func detectProviderFromNS(nsList []string) (id, name, dashURL, tokenURL string, auto bool) {
+	for _, raw := range nsList {
+		ns := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
+		switch {
+		case strings.HasSuffix(ns, ".ns.cloudflare.com"):
+			return "cloudflare", "Cloudflare", "https://dash.cloudflare.com/", "https://dash.cloudflare.com/profile/api-tokens", true
+		case strings.HasSuffix(ns, ".domaincontrol.com"):
+			return "godaddy", "GoDaddy", "https://dcc.godaddy.com/control/dnsmanagement", "", false
+		case strings.HasSuffix(ns, ".registrar-servers.com"):
+			return "namecheap", "Namecheap", "https://ap.www.namecheap.com/domains/list/", "", false
+		case strings.HasSuffix(ns, ".porkbun.com"):
+			return "porkbun", "Porkbun", "https://porkbun.com/account/domainsSpeedy", "", false
+		case strings.HasSuffix(ns, ".dns-parking.com"):
+			return "hostinger", "Hostinger", "https://hpanel.hostinger.com/domains", "", false
+		case strings.HasSuffix(ns, ".desec.io") || strings.HasSuffix(ns, ".desec.org"):
+			return "desec", "deSEC", "https://desec.io/domains", "", false
+		case strings.HasSuffix(ns, ".digitalocean.com"):
+			return "digitalocean", "DigitalOcean", "https://cloud.digitalocean.com/networking/domains", "", false
+		case strings.Contains(ns, ".awsdns-"):
+			return "route53", "AWS Route 53", "https://console.aws.amazon.com/route53/v2/hostedzones", "", false
+		}
+	}
+	return "unknown", "Custom DNS Provider", "", "", false
+}
+
+// candidateParentDomains returns ["shop.client.com", "client.com"] for "shop.client.com".
+func candidateParentDomains(domain string) []string {
+	parts := strings.Split(strings.ToLower(strings.TrimSpace(domain)), ".")
+	var out []string
+	for i := 0; i <= len(parts)-2; i++ {
+		out = append(out, strings.Join(parts[i:], "."))
+	}
+	return out
+}
+
+func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
+	domain := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("domain")))
+	if !validDomain(domain) {
+		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter a valid domain name")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+	defer cancel()
+	resolver := &net.Resolver{}
+
+	rootDomain := domain
+	var nsHosts []string
+	for _, cand := range candidateParentDomains(domain) {
+		if recs, err := resolver.LookupNS(ctx, cand); err == nil && len(recs) > 0 {
+			rootDomain = cand
+			for _, rec := range recs {
+				nsHosts = append(nsHosts, strings.TrimSuffix(rec.Host, "."))
+			}
+			break
+		}
+	}
+	if nsHosts == nil {
+		nsHosts = []string{}
+	}
+
+	dcAvailable := false
+	if txts, err := resolver.LookupTXT(ctx, "_domainconnect."+rootDomain); err == nil && len(txts) > 0 {
+		dcAvailable = true
+	}
+
+	cnameResolved := ""
+	if cn, err := resolver.LookupCNAME(ctx, domain); err == nil {
+		cn = strings.TrimSuffix(strings.ToLower(cn), ".")
+		if cn != "" && cn != domain {
+			cnameResolved = cn
+		}
+	}
+	ips, _ := resolver.LookupHost(ctx, domain)
+	if ips == nil {
+		ips = []string{}
+	}
+
+	pID, pName, dashURL, tokenURL, auto := detectProviderFromNS(nsHosts)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": easyConnectDetect{
+			Domain:                 domain,
+			RootDomain:             rootDomain,
+			Provider:               pID,
+			ProviderName:           pName,
+			AutoSupported:          auto,
+			DomainConnectAvailable: dcAvailable,
+			Nameservers:            nsHosts,
+			DashboardURL:           dashURL,
+			TokenURL:               tokenURL,
+			CNAMEResolved:          cnameResolved,
+			IPsResolved:            ips,
+		},
+	})
+}
+
+func (a *app) handleEasyConnectCloudflare(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Domain      string `json:"domain"`
+		APIToken    string `json:"api_token"`
+		CNAMETarget string `json:"cname_target"`
+		TXTName     string `json:"txt_name"`
+		TXTValue    string `json:"txt_value"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	domain := strings.ToLower(strings.TrimSpace(body.Domain))
+	target := strings.ToLower(strings.TrimSpace(body.CNAMETarget))
+	tok := strings.TrimSpace(body.APIToken)
+	if !validDomain(domain) || !validDomain(target) {
+		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Valid domain and CNAME target are required")
+		return
+	}
+	if !cfTokenSafeRe.MatchString(tok) {
+		writeError(w, r, http.StatusBadRequest, "invalid_token", "Enter a valid Cloudflare API token with Zone:DNS:Edit permission")
+		return
+	}
+
+	// Find the customer's Cloudflare zone by walking parent labels (never persists token).
+	var cfZoneID, cfZoneName string
+	for _, cand := range candidateParentDomains(domain) {
+		raw, code, err := cfAPIRequest(r.Context(), http.MethodGet, "/zones?name="+cand, tok, nil)
+		if err != nil {
+			writeError(w, r, http.StatusBadGateway, "cf_unreachable", "Could not reach Cloudflare API: "+err.Error())
+			return
+		}
+		if code == http.StatusUnauthorized || code == http.StatusForbidden {
+			writeError(w, r, http.StatusUnauthorized, "cf_auth_failed", cfErrorMessage(raw, code))
+			return
+		}
+		var env struct {
+			Result []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(raw, &env)
+		if len(env.Result) > 0 {
+			cfZoneID = env.Result[0].ID
+			cfZoneName = env.Result[0].Name
+			break
+		}
+	}
+	if cfZoneID == "" {
+		writeError(w, r, http.StatusNotFound, "zone_not_found", "Domain zone not found in this Cloudflare account — check token permissions (Zone:DNS:Edit)")
+		return
+	}
+
+	upsertRecord := func(rtype, name, content string, proxied bool) error {
+		// Check for existing record of same type + name
+		raw, code, err := cfAPIRequest(r.Context(), http.MethodGet,
+			"/zones/"+cfZoneID+"/dns_records?type="+url.QueryEscape(rtype)+"&name="+url.QueryEscape(name), tok, nil)
+		if err != nil {
+			return err
+		}
+		var existing struct {
+			Result []struct {
+				ID string `json:"id"`
+			} `json:"result"`
+		}
+		if code >= 200 && code < 300 {
+			_ = json.Unmarshal(raw, &existing)
+		}
+		payload := map[string]any{
+			"type":    rtype,
+			"name":    name,
+			"content": content,
+			"ttl":     1,
+		}
+		if rtype == "CNAME" {
+			payload["proxied"] = proxied
+		}
+		if len(existing.Result) > 0 {
+			raw, code, err = cfAPIRequest(r.Context(), http.MethodPut, "/zones/"+cfZoneID+"/dns_records/"+existing.Result[0].ID, tok, payload)
+		} else {
+			raw, code, err = cfAPIRequest(r.Context(), http.MethodPost, "/zones/"+cfZoneID+"/dns_records", tok, payload)
+		}
+		if err != nil {
+			return err
+		}
+		if code < 200 || code >= 300 {
+			return &cfAPIErr{msg: cfErrorMessage(raw, code)}
+		}
+		return nil
+	}
+
+	created := 0
+	if err := upsertRecord("CNAME", domain, target, true); err != nil {
+		writeError(w, r, http.StatusBadGateway, "cf_dns_failed", "Failed to configure CNAME: "+err.Error())
+		return
+	}
+	created++
+
+	txtName := strings.TrimSpace(body.TXTName)
+	txtVal := strings.TrimSpace(body.TXTValue)
+	if txtName != "" && txtVal != "" {
+		if err := upsertRecord("TXT", txtName, txtVal, false); err != nil {
+			writeError(w, r, http.StatusBadGateway, "cf_dns_failed", "CNAME added, but TXT verification record failed: "+err.Error())
+			return
+		}
+		created++
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"configured":      true,
+			"zone":            cfZoneName,
+			"records_written": created,
+		},
+	})
+}
+
+type cfAPIErr struct{ msg string }
+
+func (e *cfAPIErr) Error() string { return e.msg }

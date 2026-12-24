@@ -711,8 +711,9 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Path    string  `json:"path"`
-		DestDir *string `json:"dest_dir"`
+		Path      string  `json:"path"`
+		DestDir   *string `json:"dest_dir"`
+		Overwrite bool    `json:"overwrite"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -730,10 +731,45 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 	if body.DestDir != nil {
 		destRel = *body.DestDir
 	}
+	destCreated := false
 	destAbs, destRelClean, err := a.resolveDestDir(web.Domain, destRel)
 	if err != nil {
-		writeFileOpError(w, r, err)
-		return
+		if errors.Is(err, errFileNotFound) && strings.TrimSpace(destRel) != "" {
+			cleanDest := cleanRel(destRel)
+			if cleanDest == "" || strings.HasPrefix(cleanDest, "..") || strings.Contains(destRel, "..") {
+				writeFileOpError(w, r, fmt.Errorf("%w: invalid destination folder", errFileValidation))
+				return
+			}
+			docRootAbs, _, rootErr := a.resolveDestDir(web.Domain, "")
+			if rootErr != nil {
+				writeFileOpError(w, r, rootErr)
+				return
+			}
+			if _, rErr := a.prov.resolveInDocRoot(web.Domain, cleanDest); rErr != nil {
+				writeFileOpError(w, r, fmt.Errorf("%w: invalid destination folder", errFileValidation))
+				return
+			}
+			// Verify no existing ancestor is a symlink or non-directory.
+			parts := strings.Split(cleanDest, "/")
+			for i := 1; i <= len(parts); i++ {
+				ancRel := strings.Join(parts[:i], "/")
+				ancAbs, ancErr := a.prov.resolveInDocRoot(web.Domain, ancRel)
+				if ancErr != nil {
+					writeFileOpError(w, r, ancErr)
+					return
+				}
+				if ai, stErr := os.Lstat(ancAbs); stErr == nil && (ai.Mode()&os.ModeSymlink != 0 || !ai.IsDir()) {
+					writeFileOpError(w, r, fmt.Errorf("%w: %s is not a folder", errFileConflict, ancRel))
+					return
+				}
+			}
+			destAbs = filepath.Join(docRootAbs, filepath.FromSlash(cleanDest))
+			destRelClean = cleanDest
+			destCreated = true
+		} else {
+			writeFileOpError(w, r, err)
+			return
+		}
 	}
 	f, err := os.Open(srcAbs)
 	if err != nil {
@@ -826,7 +862,16 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if existing, err := os.Lstat(entryAbs); err == nil {
-			if !(isDir && existing.IsDir() && existing.Mode()&os.ModeSymlink == 0) {
+			if existing.Mode()&os.ModeSymlink != 0 {
+				writeFileOpError(w, r, fmt.Errorf("%w: %s", errFileConflict, entryDestRel))
+				return
+			}
+			if isDir {
+				if !existing.IsDir() {
+					writeFileOpError(w, r, fmt.Errorf("%w: %s", errFileConflict, entryDestRel))
+					return
+				}
+			} else if !body.Overwrite || !existing.Mode().IsRegular() {
 				writeFileOpError(w, r, fmt.Errorf("%w: %s", errFileConflict, entryDestRel))
 				return
 			}
@@ -843,11 +888,23 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// Extract; on any failure remove everything we created.
 	var created []string
+	var overwritten []string
 	rollback := func(err error) {
 		for i := len(created) - 1; i >= 0; i-- {
 			_ = os.RemoveAll(created[i])
 		}
 		writeFileOpError(w, r, err)
+	}
+	if destCreated {
+		docRootAbs, _, rootErr := a.resolveDestDir(web.Domain, "")
+		if rootErr != nil {
+			rollback(rootErr)
+			return
+		}
+		if err := ensureDirUnder(docRootAbs, destRelClean, &created); err != nil {
+			rollback(err)
+			return
+		}
 	}
 	budget := int64(fileOpMaxTotalBytes)
 	extracted := 0
@@ -880,41 +937,89 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 			rollback(fmt.Errorf("%w: cannot read zip entry %s", errFileValidation, plan.clean))
 			return
 		}
-		out, err := os.OpenFile(entryAbs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, plan.perm)
-		if err != nil {
-			_ = rc.Close()
-			if os.IsExist(err) {
-				rollback(fmt.Errorf("%w: %s", errFileConflict, joinRel(destRelClean, plan.clean)))
-			} else {
-				rollback(err)
+		var out *os.File
+		tmpPath := ""
+		if body.Overwrite {
+			if st, stErr := os.Lstat(entryAbs); stErr == nil {
+				if st.Mode()&os.ModeSymlink != 0 || !st.Mode().IsRegular() {
+					_ = rc.Close()
+					rollback(fmt.Errorf("%w: %s", errFileConflict, joinRel(destRelClean, plan.clean)))
+					return
+				}
+				tmpFile, tErr := os.CreateTemp(filepath.Dir(entryAbs), ".stack-unzip-*")
+				if tErr != nil {
+					_ = rc.Close()
+					rollback(tErr)
+					return
+				}
+				out = tmpFile
+				tmpPath = tmpFile.Name()
 			}
-			return
 		}
-		created = append(created, entryAbs)
+		if out == nil {
+			out, err = os.OpenFile(entryAbs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, plan.perm)
+			if err != nil {
+				_ = rc.Close()
+				if os.IsExist(err) {
+					rollback(fmt.Errorf("%w: %s", errFileConflict, joinRel(destRelClean, plan.clean)))
+				} else {
+					rollback(err)
+				}
+				return
+			}
+			created = append(created, entryAbs)
+		}
 		written, copyErr := io.Copy(out, io.LimitReader(rc, budget+1))
 		_ = rc.Close()
 		closeErr := out.Close()
 		if copyErr != nil {
+			if tmpPath != "" {
+				_ = os.Remove(tmpPath)
+			}
 			rollback(copyErr)
 			return
 		}
 		if closeErr != nil {
+			if tmpPath != "" {
+				_ = os.Remove(tmpPath)
+			}
 			rollback(closeErr)
 			return
 		}
 		budget -= written
 		if budget < 0 {
+			if tmpPath != "" {
+				_ = os.Remove(tmpPath)
+			}
 			rollback(fmt.Errorf("%w: archive expands to more than %d bytes", errFileTooLarge, fileOpMaxTotalBytes))
 			return
 		}
-		_ = os.Chmod(entryAbs, plan.perm) // Perm only: no setuid/sticky
-		if !plan.entry.Modified.IsZero() {
-			_ = os.Chtimes(entryAbs, plan.entry.Modified, plan.entry.Modified)
+		if tmpPath != "" {
+			_ = os.Chmod(tmpPath, plan.perm) // Perm only: no setuid/sticky
+			if !plan.entry.Modified.IsZero() {
+				_ = os.Chtimes(tmpPath, plan.entry.Modified, plan.entry.Modified)
+			}
+			if err := os.Rename(tmpPath, entryAbs); err != nil {
+				_ = os.Remove(tmpPath)
+				rollback(err)
+				return
+			}
+			overwritten = append(overwritten, entryAbs)
+		} else {
+			_ = os.Chmod(entryAbs, plan.perm) // Perm only: no setuid/sticky
+			if !plan.entry.Modified.IsZero() {
+				_ = os.Chtimes(entryAbs, plan.entry.Modified, plan.entry.Modified)
+			}
 		}
 		extracted++
 	}
 	if destRelClean == "" {
 		for _, c := range created {
+			if filepath.Dir(c) == destAbs {
+				a.prov.chownWeb(c)
+			}
+		}
+		for _, c := range overwritten {
 			if filepath.Dir(c) == destAbs {
 				a.prov.chownWeb(c)
 			}

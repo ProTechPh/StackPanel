@@ -236,6 +236,9 @@ func (p *Provisioner) nginxVhostSock(domain string, suspended bool, sockOverride
 	doc := p.docRoot(domain)
 	logs := filepath.Join(p.siteDir(domain), "logs")
 	if suspended {
+		siteDir := p.siteDir(domain)
+		_ = os.MkdirAll(siteDir, 0o755)
+		_ = os.WriteFile(filepath.Join(siteDir, "suspended.html"), []byte(suspendedSiteHTML(domain)), 0o644)
 		return fmt.Sprintf(`# Managed by StackPanel — do not edit manually. SUSPENDED.
 server {
     listen 80;
@@ -244,9 +247,11 @@ server {
     root %s;
     access_log %s/access.log;
     error_log %s/error.log;
-    location / { return 503 "This website is suspended.\\n"; }
+    error_page 503 /suspended.html;
+    location = /suspended.html { root %s; internal; }
+    location / { return 503; }
 }
-`, domain, domain, doc, logs, logs)
+`, domain, domain, doc, logs, logs, siteDir)
 	}
 	sock := p.cfg.PHPSock
 	if p.poolDirUsable(p.cfg.PHPPoolDir) {
@@ -353,7 +358,7 @@ func (p *Provisioner) CreateWebsiteWithPHP(ctx context.Context, domain, phpVersi
 	index := filepath.Join(doc, "index.php")
 	if _, err := os.Stat(index); os.IsNotExist(err) {
 		if _, err := os.Stat(filepath.Join(doc, "index.html")); os.IsNotExist(err) {
-			page := fmt.Sprintf("<?php\n// Created by StackPanel. Replace this file with your website.\n?>\n<!doctype html><html><head><title>%s</title></head><body style=\"font-family:system-ui;text-align:center;padding:4rem\"><h1>%s is live 🎉</h1><p>Hosted with StackPanel. Upload your files to public_html or edit index.php in the File Manager.</p><p>PHP <?php echo PHP_VERSION; ?></p></body></html>\n", domain, domain)
+			page := defaultSiteIndexPHP(domain)
 			if err := os.WriteFile(index, []byte(page), 0o644); err != nil {
 				return fmt.Errorf("writing %s failed: %w", index, err)
 			}

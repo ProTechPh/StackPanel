@@ -381,6 +381,10 @@ func (a *app) handleUploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if err := a.diskQuotaCheck(web.OwnerID, header.Size); err != nil {
+		writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+		return
+	}
 	name := filepath.Base(header.Filename)
 	if name == "." || name == ".." || name == "/" || name == "" {
 		writeError(w, r, http.StatusBadRequest, "upload_error", "Invalid file name")

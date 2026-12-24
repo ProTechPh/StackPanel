@@ -14,6 +14,7 @@
 //   are picked up defensively if a newer backend starts sending them.
 // - Demo mode shows clearly-labelled sample data only.
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, Moon, Plus, Sun, X } from "lucide-react";
 import {
   api, apiRequest, demoMetrics, demoServices,
   type DockerContainer, type MetricsSample, type Server, type ServiceInfo, type SystemMetrics,
@@ -23,13 +24,13 @@ import { SECTION_ICON, StockIcon, TILE_ICON, productIcon } from "./stock-icons";
 import { DockerCatalog } from "./pages-rc6";
 import { useI18n } from "./i18n";
 
-const card = "rounded-2xl bg-white ring-1 ring-slate-900/[.06] shadow-[0_1px_2px_rgba(16,24,40,.05),0_12px_32px_-20px_rgba(16,24,40,.22)] dark:bg-[#121c2e] dark:ring-white/10 dark:shadow-none";
-const inputCls = "w-full rounded-[10px] bg-white px-3.5 py-2.5 text-[14px] text-ink ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500";
-const labelCls = "mb-1.5 block text-[13px] font-semibold";
-const btnPrimary = "rounded-[10px] bg-[#0b1424] px-4 py-2.5 text-[13.5px] font-bold text-white shadow-sm transition hover:bg-pine-800 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white";
-const btnGhost = "rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-semibold text-slate-700 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
-const noteCls = "text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400";
-const preCls = "nice-scroll max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-xl bg-[#0a1517] p-4 font-mono text-[12px] leading-relaxed text-slate-100";
+const card = "rounded-lg bg-[var(--ds-background-100)] border border-[var(--ds-gray-alpha-400)]";
+const inputCls = "w-full rounded-md bg-[var(--ds-background-100)] px-3 py-2 text-[13.5px] text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
+const labelCls = "mb-1.5 block text-[12.5px] font-medium text-[var(--ds-gray-900)]";
+const btnPrimary = "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-gray-1000)] px-3.5 py-2 text-[13px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-45";
+const btnGhost = "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-background-100)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)] disabled:opacity-45";
+const noteCls = "text-[12.5px] leading-relaxed text-[var(--ds-gray-900)]";
+const preCls = "nice-scroll max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a] p-4 font-mono text-[12px] leading-relaxed text-[#ededed]";
 
 type Msg = { kind: "ok" | "err"; text: string } | null;
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
@@ -253,15 +254,15 @@ export function DashboardTiles({ go, dark, toggleTheme }: {
     <section aria-label={tr("common.allFeatures")}>
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="flex items-baseline gap-2">
-          <h2 className="text-[16px] font-extrabold tracking-tight">{tr("common.allFeatures")}</h2>
-          <span className="text-[12px] font-semibold text-slate-400">
+          <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{tr("common.allFeatures")}</h2>
+          <span className="font-mono text-[11.5px] text-[var(--ds-gray-900)]">
             {q ? `${formatNumber(shown)} / ${formatNumber(total)} “${query.trim()}”` : `${formatNumber(total)} ${tr("common.features")} · ${formatNumber(TILE_SECTIONS.length)} ${tr("common.categories")}`}
           </span>
         </div>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <input value={query} onChange={(e) => setQuery(e.target.value)} type="search"
             placeholder={tr("common.searchFeatures")} aria-label={tr("common.searchFeatures")}
-            className="w-[250px] max-w-full rounded-[10px] bg-white px-3.5 py-2 text-[13px] ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100" />
+            className="w-[240px] max-w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-3 py-1.5 text-[13px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]" />
           <button className={btnGhost} onClick={() => setCollapsed({})}>{tr("common.expandAll")}</button>
           <button className={btnGhost} onClick={() => setCollapsed(Object.fromEntries(TILE_SECTIONS.map((s) => [s.id, true])))}>{tr("common.collapseAll")}</button>
         </div>
@@ -269,45 +270,47 @@ export function DashboardTiles({ go, dark, toggleTheme }: {
 
       {sections.length === 0 ? (
         <div className={`${card} mt-3 p-8 text-center`}>
-          <p className="text-[14px] font-semibold">{tr("common.noResults")} “{query.trim()}”</p>
+          <p className="text-[14px] font-medium text-[var(--ds-gray-1000)]">{tr("common.noResults")} “{query.trim()}”</p>
           <p className={`mt-1 ${noteCls}`}>Try a shorter word, like “mail”, “ssl” or “backup”.</p>
           <button className={`${btnGhost} mt-4`} onClick={() => setQuery("")}>{tr("common.clearSearch")}</button>
         </div>
       ) : (
-        <div className={`${card} mt-3 overflow-hidden`}>
-          {sections.map((s, si) => {
+        <div className={`${card} mt-3 divide-y divide-[var(--ds-gray-alpha-400)] overflow-hidden`}>
+          {sections.map((s) => {
             const open = q ? true : !collapsed[s.id];
             return (
-              <section key={s.id} className={si > 0 ? "" : ""}>
-                {/* rc16 (Salman): no left category column wasting space.
-                    All categories live in ONE box; each category is
-                    separated by a thin line (chikon dag) with a small
-                    category title sitting on the line. */}
-                <div className={`flex items-center gap-3 px-4 ${si === 0 ? "pt-3" : "pt-2.5"}`}>
-                  <button className="flex min-w-0 shrink items-center gap-2 rounded-full py-0.5 pr-1 text-left transition hover:opacity-80 focus:outline-none focus:ring-2 focus:ring-mint-500"
+              <section key={s.id}>
+                <div className="flex items-center gap-2.5 bg-[var(--ds-background-200)] px-4 py-2">
+                  <button className="flex min-w-0 shrink items-center gap-2 text-left transition hover:opacity-80"
                     aria-expanded={open}
                     onClick={() => setCollapsed((c) => ({ ...c, [s.id]: open }))}>
-                    <StockIcon slug={SECTION_ICON[s.id] ?? "gear"} size={18} />
-                    <span className="truncate text-[11.5px] font-extrabold uppercase leading-none tracking-[0.08em] text-slate-500 dark:text-slate-400">{TILE_SECTION_KEY[s.id] ? tr(TILE_SECTION_KEY[s.id]) : s.title}</span>
-                    <span className="hidden whitespace-nowrap text-[10.5px] font-semibold sm:inline text-slate-400 dark:text-slate-500">{formatNumber(s.tiles.length)} {tr("common.features")}</span>
-                    <span className={`text-[12px] leading-none text-slate-400 transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden>▾</span>
+                    <StockIcon slug={SECTION_ICON[s.id] ?? "gear"} size={15} />
+                    <span className="truncate text-[11.5px] font-medium uppercase leading-none tracking-[0.06em] text-[var(--ds-gray-900)]">{TILE_SECTION_KEY[s.id] ? tr(TILE_SECTION_KEY[s.id]) : s.title}</span>
+                    <span className="hidden whitespace-nowrap font-mono text-[11px] text-[var(--ds-gray-700)] sm:inline">{formatNumber(s.tiles.length)}</span>
+                    <ChevronDown size={13} strokeWidth={1.75} className={`text-[var(--ds-gray-700)] transition-transform ${open ? "" : "-rotate-90"}`} aria-hidden />
                   </button>
-                  <span className="h-px min-w-0 flex-1 bg-slate-900/10 dark:bg-white/10" aria-hidden />
                 </div>
                 {open && (
-                  <div className="grid min-w-0 grid-cols-2 gap-1 px-3 pb-2 pt-1 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 xl:py-2">
+                  <div className="grid min-w-0 grid-cols-2 gap-1.5 p-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
                     {s.tiles.map((t) => (
                       <button key={`${s.id}-${t.label}`} title={`${t.label} — ${t.desc}`}
                         onClick={() => (t.action === "theme" ? toggleTheme() : t.page && go(t.page))}
-                        className="group flex flex-col items-center gap-1 rounded-xl px-1.5 py-2.5 text-center ring-1 ring-transparent transition duration-150 hover:-translate-y-0.5 hover:bg-sand-100 hover:shadow-[0_8px_20px_-12px_rgba(16,24,40,.35)] hover:ring-slate-900/[.06] focus:outline-none focus:ring-2 focus:ring-mint-500 dark:hover:bg-white/[.05] dark:hover:ring-white/10">
-                        <span className="relative grid h-[42px] w-[42px] place-items-center transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-[1.05]">
-                          <StockIcon slug={TILE_ICON[`${s.id}:${t.label}`] ?? SECTION_ICON[s.id] ?? "gear"} size={40} />
+                        className="group flex flex-col items-center gap-2 rounded-md border border-transparent px-2 py-2.5 text-center transition-colors hover:border-[var(--ds-gray-alpha-400)] hover:bg-[var(--ds-background-200)]">
+                        <span className="relative grid h-9 w-9 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] transition-colors group-hover:border-[var(--ds-gray-500)] group-hover:bg-[var(--ds-background-100)]">
+                          {t.action === "theme" ? (
+                            dark ? <Sun size={16} strokeWidth={1.5} className="text-[var(--ds-gray-900)] group-hover:text-[var(--ds-gray-1000)]" />
+                                 : <Moon size={16} strokeWidth={1.5} className="text-[var(--ds-gray-900)] group-hover:text-[var(--ds-gray-1000)]" />
+                          ) : (
+                            <StockIcon slug={TILE_ICON[`${s.id}:${t.label}`] ?? SECTION_ICON[s.id] ?? "gear"} size={17} className="group-hover:!text-[var(--ds-gray-1000)]" />
+                          )}
                           {(t.label.startsWith("Add ") || t.label.startsWith("Create ")) && (
-                            <em className="absolute -bottom-0.5 -right-0.5 grid h-[16px] w-[16px] place-items-center rounded-full border-2 border-white bg-green-500 text-[11px] font-extrabold not-italic leading-none text-white shadow dark:border-[#121c2e]" aria-hidden>+</em>
+                            <em className="absolute -bottom-1 -right-1 grid h-4 w-4 place-items-center rounded-full border border-[var(--ds-background-100)] bg-[var(--ds-gray-1000)] not-italic text-[var(--ds-background-100)]" aria-hidden>
+                              <Plus size={10} strokeWidth={2.5} />
+                            </em>
                           )}
                         </span>
-                        <span className="line-clamp-2 min-h-[26px] w-full text-[11.5px] font-bold leading-[1.15] group-hover:text-pine-700 dark:group-hover:text-mint-400">
-                          {t.action === "theme" ? (dark ? `☀ ${tr("common.light")}` : `☾ ${tr("common.dark")}`) : t.label}
+                        <span className="line-clamp-2 min-h-[26px] w-full text-[11.5px] font-medium leading-[1.2] text-[var(--ds-gray-900)] group-hover:text-[var(--ds-gray-1000)]">
+                          {t.action === "theme" ? (dark ? tr("common.light") : tr("common.dark")) : t.label}
                         </span>
                       </button>
                     ))}
@@ -1069,12 +1072,15 @@ export function DockerStacksPage({ demo, go }: { demo: boolean; go: (page: strin
       )}
 
       {createMode && (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onClick={() => setCreateMode(null)}>
-          <div className={`${card} max-h-[90vh] w-full max-w-[560px] overflow-y-auto p-6`} onClick={(e) => e.stopPropagation()}
-            role="dialog" aria-label={createMode === "git" ? "Create stack from Git" : "Create Docker Compose stack"}>
-            <div className="mb-1 flex items-start justify-between">
-              <h3 className="text-[17px] font-bold tracking-tight">{createMode === "git" ? "Stack from Git" : "Create Compose stack"}</h3>
-              <button onClick={() => setCreateMode(null)} aria-label="Close" className="text-slate-400 hover:text-slate-700 dark:hover:text-white">✕</button>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4 backdrop-blur-[2px]" onClick={() => setCreateMode(null)}>
+          <div className={`${card} modal-in max-h-[90vh] w-full max-w-[560px] overflow-y-auto p-6 shadow-[var(--ds-shadow-menu)]`} onClick={(e) => e.stopPropagation()}
+            role="dialog" aria-modal="true" aria-label={createMode === "git" ? "Create stack from Git" : "Create Docker Compose stack"}>
+            <div className="mb-1 flex items-start justify-between gap-3">
+              <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{createMode === "git" ? "Stack from Git" : "Create Compose stack"}</h3>
+              <button onClick={() => setCreateMode(null)} aria-label="Close"
+                className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+                <X size={14} strokeWidth={1.75} />
+              </button>
             </div>
             <p className={noteCls}>
               {createMode === "git"
@@ -1097,7 +1103,7 @@ export function DockerStacksPage({ demo, go }: { demo: boolean; go: (page: strin
                     <label><span className={labelCls}>Compose file path</span>
                       <input required value={form.composePath} onChange={(e) => setForm({ ...form, composePath: e.target.value })} className={`${inputCls} font-mono`} /></label>
                   </div>
-                  <p className={noteCls}>Only want to deploy app code (no Compose)? Use <button type="button" className="font-semibold text-pine-700 underline dark:text-mint-400" onClick={() => go("developer")}>Developer → Deploy from Git</button>.</p>
+                  <p className={noteCls}>Only want to deploy app code (no Compose)? Use <button type="button" className="font-medium text-[var(--ds-blue-700)] underline dark:text-[var(--ds-blue-900)]" onClick={() => go("developer")}>Developer → Deploy from Git</button>.</p>
                 </>
               ) : (
                 <label className="block"><span className={labelCls}>docker-compose.yml</span>

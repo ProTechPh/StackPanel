@@ -432,16 +432,16 @@ function AddWebsiteWizard({ demo, owners, servers, toast, onClose, onDone, role 
 
   const stepDot = (n: number, label: string) => (
     <span key={n} className="flex items-center gap-1.5">
-      <span className={`grid h-6 w-6 place-items-center rounded-full text-[11.5px] font-extrabold ${
-        step >= n ? "bg-pine-700 text-white dark:bg-mint-500 dark:text-[#06231f]" : "bg-sand-200 text-slate-500 dark:bg-white/10 dark:text-slate-400"}`}>{n}</span>
-      <span className={`text-[12.5px] font-bold ${step >= n ? "" : "text-slate-400"}`}>{label}</span>
-      {n < 3 && <span className="mx-1 h-px w-6 bg-slate-300 dark:bg-white/15" aria-hidden />}
+      <span className={`grid h-6 w-6 place-items-center rounded-full font-mono text-[11px] font-semibold ${
+        step >= n ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]" : "bg-[var(--ds-gray-100)] text-[var(--ds-gray-900)]"}`}>{n}</span>
+      <span className={`text-[12.5px] font-medium ${step >= n ? "text-[var(--ds-gray-1000)]" : "text-[var(--ds-gray-700)]"}`}>{label}</span>
+      {n < 3 && <span className="mx-1 h-px w-6 bg-[var(--ds-gray-alpha-400)]" aria-hidden />}
     </span>
   );
   const toggle = (checked: boolean, set: (v: boolean) => void, title: string, sub: string, icon: string) => (
-    <label className={`flex cursor-pointer items-center gap-3 rounded-xl px-4 py-3 ring-1 transition ${
-      checked ? "bg-teal-500/[.07] ring-mint-500/50" : "bg-white ring-slate-900/10 hover:bg-sand-50 dark:bg-white/[.03] dark:ring-white/15"}`}>
-      <StockIcon slug={icon} size={30} />
+    <label className={`flex cursor-pointer items-center gap-3 rounded-lg border px-4 py-3 transition-colors ${
+      checked ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-100)]" : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] hover:border-[var(--ds-gray-500)]"}`}>
+      <StockIcon slug={icon} size={22} />
       <span className="min-w-0 flex-1">
         <span className="block text-[13.5px] font-bold">{title}</span>
         <span className="block text-[12px] text-slate-500 dark:text-slate-400">{sub}</span>

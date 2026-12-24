@@ -33,7 +33,77 @@ const isText = (e: FileEntry) => !e.is_dir && (TEXT_EXT.includes(ext(e.name)) ||
 const isImage = (e: FileEntry) => !e.is_dir && IMAGE_EXT.includes(ext(e.name));
 const isZip = (e: FileEntry) => !e.is_dir && ext(e.name) === "zip";
 const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
-const joinPath = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
+const joinPath = (dir: string, name: string) => (dir ? (name ? `${dir}/${name}` : dir) : name);
+
+interface UploadEntry { file: File; relDir: string }
+interface FsEntry { isFile: boolean; isDirectory: boolean; name: string }
+interface FsFileEntry extends FsEntry { file: (ok: (f: File) => void, err?: (e: unknown) => void) => void }
+interface FsDirReader { readEntries: (ok: (entries: FsEntry[]) => void, err?: (e: unknown) => void) => void }
+interface FsDirEntry extends FsEntry { createReader: () => FsDirReader }
+
+function relDirFromFile(file: File): string {
+  const rel = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  if (!rel.includes("/")) return "";
+  return rel.slice(0, rel.lastIndexOf("/"));
+}
+
+function readAllDirEntries(reader: FsDirReader): Promise<FsEntry[]> {
+  return new Promise((resolve, reject) => {
+    const out: FsEntry[] = [];
+    const next = () => {
+      reader.readEntries((batch) => {
+        if (!batch.length) { resolve(out); return; }
+        out.push(...batch);
+        next();
+      }, reject);
+    };
+    next();
+  });
+}
+
+async function walkFsEntry(entry: FsEntry, parentDir: string, files: UploadEntry[], emptyDirs: string[]): Promise<void> {
+  if (entry.isFile) {
+    const file = await new Promise<File>((resolve, reject) => (entry as FsFileEntry).file(resolve, reject));
+    files.push({ file, relDir: parentDir });
+    return;
+  }
+  if (entry.isDirectory) {
+    const dirPath = joinPath(parentDir, entry.name);
+    const children = await readAllDirEntries((entry as FsDirEntry).createReader());
+    if (!children.length) {
+      emptyDirs.push(dirPath);
+      return;
+    }
+    for (const child of children) {
+      await walkFsEntry(child, dirPath, files, emptyDirs);
+    }
+  }
+}
+
+async function collectDroppedItems(dt: DataTransfer): Promise<{ files: UploadEntry[]; emptyDirs: string[] }> {
+  const files: UploadEntry[] = [];
+  const emptyDirs: string[] = [];
+  // Must grab webkitGetAsEntry() synchronously before any await, because
+  // browsers clear DataTransferItemList once the drop event returns.
+  const entries: FsEntry[] = [];
+  if (dt.items) {
+    for (const item of Array.from(dt.items)) {
+      const getEntry = (item as DataTransferItem & { webkitGetAsEntry?: () => FsEntry | null }).webkitGetAsEntry;
+      const entry = typeof getEntry === "function" ? getEntry.call(item) : null;
+      if (entry) entries.push(entry);
+    }
+  }
+  if (entries.length) {
+    for (const entry of entries) {
+      await walkFsEntry(entry, "", files, emptyDirs);
+    }
+    return { files, emptyDirs };
+  }
+  for (const file of Array.from(dt.files ?? [])) {
+    files.push({ file, relDir: relDirFromFile(file) });
+  }
+  return { files, emptyDirs };
+}
 
 function typeLabel(e: FileEntry): string {
   if (e.is_dir) return "Folder";
@@ -96,6 +166,7 @@ type Prompt =
   | { kind: "new-file" } | { kind: "new-folder" }
   | { kind: "rename"; entry: FileEntry }
   | { kind: "zip"; entries: FileEntry[] }
+  | { kind: "unzip"; entry: FileEntry }
   | { kind: "chmod"; entry: FileEntry }
   | { kind: "move-to"; entries: FileEntry[] }
   | null;
@@ -131,6 +202,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
   const [trashSel, setTrashSel] = useState<Set<string>>(new Set());
   const [prompt, setPrompt] = useState<Prompt>(null);
   const [promptValue, setPromptValue] = useState("");
+  const [promptOverwrite, setPromptOverwrite] = useState(false);
   const [confirm, setConfirm] = useState<{ title: string; body: string; action: () => Promise<void> } | null>(null);
   const [editing, setEditing] = useState<{ path: string; content: string; original: string } | null>(null);
   const [preview, setPreview] = useState<{ entry: FileEntry; url: string } | null>(null);
@@ -153,6 +225,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
   const setBookmarks = (next: string[]) =>
     setBookmarkMap((m) => ({ ...m, [websiteId]: next }));
   const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const uploadSeq = useRef(0);
   const site = websites.find((w) => w.id === websiteId);
 
@@ -290,24 +363,75 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
     } catch (err) { toast.err(errText(err)); }
   }
 
-  async function uploadFiles(files: FileList | File[]) {
-    const list = Array.from(files);
-    if (!list.length) return;
+  async function uploadEntries(items: UploadEntry[], emptyDirs: string[] = []) {
+    if (!items.length && !emptyDirs.length) return;
     if (demo) { toast.err(DEMO_TEXT); return; }
-    for (const file of list) {
-      const id = ++uploadSeq.current;
-      setUploads((u) => [...u, { id, name: file.name, pct: 0 }]);
+
+    for (const dir of emptyDirs) {
       try {
-        await api.uploadFileProgress(websiteId, path, file, (pct) =>
-          setUploads((u) => u.map((x) => (x.id === id ? { ...x, pct } : x))));
-        toast.ok(`Uploaded ${file.name}`);
-      } catch (e) {
-        setUploads((u) => u.map((x) => (x.id === id ? { ...x, error: errText(e) } : x)));
-        toast.err(`${file.name}: ${errText(e)}`);
+        await api.mkdir(websiteId, joinPath(path, dir));
+      } catch {
+        /* ignore if folder already exists */
       }
     }
+
+    const total = items.length;
+    let okCount = 0;
+    let failCount = 0;
+    const queue = items.map((item) => ({
+      ...item,
+      id: ++uploadSeq.current,
+      label: item.relDir ? `${item.relDir}/${item.file.name}` : item.file.name,
+    }));
+
+    setUploads((u) => [...u, ...queue.map((q) => ({ id: q.id, name: q.label, pct: 0 }))]);
+
+    let cursor = 0;
+    const concurrency = Math.min(3, queue.length);
+    const worker = async () => {
+      while (cursor < queue.length) {
+        const current = queue[cursor++];
+        const destDir = joinPath(path, current.relDir);
+        try {
+          await api.uploadFileProgress(websiteId, destDir, current.file, (pct) =>
+            setUploads((u) => u.map((x) => (x.id === current.id ? { ...x, pct } : x))));
+          okCount++;
+        } catch (e) {
+          failCount++;
+          setUploads((u) => u.map((x) => (x.id === current.id ? { ...x, error: errText(e) } : x)));
+          if (total <= 3) toast.err(`${current.label}: ${errText(e)}`);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+    if (total === 1 && okCount === 1) {
+      toast.ok(`Uploaded ${queue[0].label}`);
+    } else if (total > 1) {
+      if (failCount === 0) toast.ok(`Uploaded ${okCount} files`);
+      else toast.err(`Uploaded ${okCount}/${total} files (${failCount} failed)`);
+    } else if (emptyDirs.length > 0) {
+      toast.ok(`Created ${emptyDirs.length} folder${emptyDirs.length > 1 ? "s" : ""}`);
+    }
+
     await load(path);
     window.setTimeout(() => setUploads((u) => u.filter((x) => x.error)), 2500);
+  }
+
+  async function uploadFiles(files: FileList | File[]) {
+    const list = Array.from(files).map((file) => ({ file, relDir: relDirFromFile(file) }));
+    await uploadEntries(list);
+  }
+
+  async function handleDrop(e: React.DragEvent<HTMLElement>) {
+    e.preventDefault();
+    setDragOver(false);
+    try {
+      const { files, emptyDirs } = await collectDroppedItems(e.dataTransfer);
+      await uploadEntries(files, emptyDirs);
+    } catch (err) {
+      toast.err(errText(err));
+    }
   }
 
   const searchSeq = useRef(0);
@@ -384,7 +508,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
       toast.err("Permissions must be octal like 0644 or 0755.");
       return;
     }
-    if (prompt.kind === "move-to" && value.split("/").includes("..")) {
+    if ((prompt.kind === "move-to" || prompt.kind === "unzip") && value.split("/").includes("..")) {
       toast.err("Destination must stay inside this website (no ..).");
       return;
     }
@@ -407,6 +531,11 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
       case "zip":
         if (await act("zip", () => api.zipFiles(websiteId, prompt.entries.map((x) => x.path), value || "archive.zip"), "Archive created.")) close();
         break;
+      case "unzip": {
+        const dest = value.replace(/^\/+|\/+$/g, "");
+        if (await act("unzip", () => api.unzipFile(websiteId, prompt.entry.path, dest, promptOverwrite), `Extracted ${prompt.entry.name}.`)) close();
+        break;
+      }
       case "chmod":
         if (value && await act("chmod", () => api.chmodFile(websiteId, prompt.entry.path, value), `Permissions set to ${value}.`)) close();
         break;
@@ -445,11 +574,11 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
   }
 
   const crumbs = path ? path.split("/") : [];
-  const toolbarBtn = "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12.5px] font-semibold text-slate-700 transition hover:bg-slate-900/[.05] disabled:opacity-40 dark:text-slate-200 dark:hover:bg-white/10";
+  const toolbarBtn = "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12.5px] font-medium text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)] disabled:opacity-40";
   const sideItem = (active: boolean) =>
-    `flex w-full items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-[13px] font-semibold transition ${active
-      ? "bg-pine-700 text-white shadow-sm dark:bg-mint-500 dark:text-[#06231f]"
-      : "text-slate-600 hover:bg-slate-900/[.04] hover:text-ink dark:text-slate-300 dark:hover:bg-white/[.06] dark:hover:text-white"}`;
+    `flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-[13px] transition ${active
+      ? "bg-[var(--ds-gray-100)] font-medium text-[var(--ds-gray-1000)]"
+      : "font-normal text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-alpha-100)] hover:text-[var(--ds-gray-1000)]"}`;
 
   const menuItems = (e: FileEntry): { label: string; danger?: boolean; run: () => void }[] => [
     { label: e.is_dir ? "Open folder" : isText(e) ? "Edit" : isImage(e) ? "Preview" : "Open", run: () => void openEntry(e) },
@@ -459,7 +588,10 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
     { label: "Rename", run: () => { setPrompt({ kind: "rename", entry: e }); setPromptValue(e.name); } },
     { label: "Move to…", run: () => { setPrompt({ kind: "move-to", entries: [e] }); setPromptValue(path); } },
     { label: "Compress to zip", run: () => { setPrompt({ kind: "zip", entries: [e] }); setPromptValue(`${e.name.replace(/\.[^.]+$/, "")}.zip`); } },
-    ...(isZip(e) ? [{ label: "Extract here", run: () => void act("unzip", () => api.unzipFile(websiteId, e.path, path), `Extracted ${e.name}.`) }] : []),
+    ...(isZip(e) ? [
+      { label: "Extract here", run: () => void act("unzip", () => api.unzipFile(websiteId, e.path, path), `Extracted ${e.name}.`) },
+      { label: "Extract to…", run: () => { setPrompt({ kind: "unzip", entry: e }); setPromptValue(path); setPromptOverwrite(false); } },
+    ] : []),
     { label: "Permissions (chmod)", run: () => { setPrompt({ kind: "chmod", entry: e }); setPromptValue(modeText(e) === "—" ? "0644" : modeText(e)); } },
     { label: "Bookmark folder", run: () => { if (e.is_dir && !bookmarks.includes(e.path)) setBookmarks([...bookmarks, e.path]); toast.ok("Bookmarked."); } },
     { label: "Properties", run: () => void showProps(e) },
@@ -486,9 +618,13 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
           <p className={noteCls}>{site ? `${site.domain} · public_html` : "Website files"} — upload, edit, organise. Delete goes to Trash first.</p>
         </div>
         <button className={btnAccent} onClick={() => fileInput.current?.click()}>⬆ Upload files</button>
+        <button className={btnGhost} onClick={() => folderInput.current?.click()}>⬆ Upload folder</button>
         <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-file" }); setPromptValue(""); }}>+ New file</button>
         <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-folder" }); setPromptValue(""); }}>+ New folder</button>
         <input ref={fileInput} type="file" multiple hidden
+          onChange={(e) => { if (e.target.files) void uploadFiles(e.target.files); e.target.value = ""; }} />
+        <input ref={folderInput} type="file" multiple hidden
+          {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
           onChange={(e) => { if (e.target.files) void uploadFiles(e.target.files); e.target.value = ""; }} />
       </div>
 
@@ -541,8 +677,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
           {/* Main */}
           <section className="min-w-0 flex-1"
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => { e.preventDefault(); setDragOver(false); void uploadFiles(e.dataTransfer.files); }}
+            onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false); }}
+            onDrop={(e) => { void handleDrop(e); }}
             onClick={() => setMenu(null)}
             onContextMenu={(e) => {
               if ((e.target as HTMLElement).closest("[data-fm-entry]")) return;
@@ -563,6 +699,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                 onClick={() => { const e = selectedEntries[0]; setPrompt({ kind: "rename", entry: e }); setPromptValue(e.name); }}>Rename</button>
               <button className={toolbarBtn} disabled={!selectedEntries.length}
                 onClick={() => { setPrompt({ kind: "zip", entries: selectedEntries }); setPromptValue("archive.zip"); }}>Compress</button>
+              <button className={toolbarBtn} disabled={selectedEntries.length !== 1 || !isZip(selectedEntries[0])}
+                onClick={() => { setPrompt({ kind: "unzip", entry: selectedEntries[0] }); setPromptValue(path); setPromptOverwrite(false); }}>Extract</button>
               <button className={`${toolbarBtn} !text-red-600 dark:!text-red-300`} disabled={!selectedEntries.length}
                 onClick={() => trashSelected()}>Trash</button>
               <div className="ml-auto flex items-center gap-2">
@@ -577,11 +715,11 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                   <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400">⌕</span>
                   {searching && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">…</span>}
                 </div>
-                <div className="flex overflow-hidden rounded-lg ring-1 ring-slate-900/10 dark:ring-white/15">
+                <div className="flex overflow-hidden rounded-md border border-[var(--ds-gray-alpha-400)]">
                   {(["list", "grid"] as const).map((v) => (
                     <button key={v} onClick={() => setView(v)} aria-pressed={view === v}
-                      className={`px-3 py-1.5 text-[12.5px] font-bold capitalize transition ${view === v ? "bg-pine-700 text-white dark:bg-mint-500 dark:text-[#06231f]" : "bg-white text-slate-600 hover:bg-sand-100 dark:bg-white/[.04] dark:text-slate-300"}`}>
-                      {v === "list" ? "☰ List" : "▦ Grid"}
+                      className={`px-3 py-1.5 text-[12.5px] font-medium capitalize transition ${view === v ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]" : "bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]"}`}>
+                      {v === "list" ? "List" : "Grid"}
                     </button>
                   ))}
                 </div>
@@ -637,10 +775,18 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
 
             {/* Upload queue */}
             {uploads.length > 0 && (
-              <div className="space-y-2 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">
+              <div className="max-h-48 space-y-2 overflow-y-auto border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">
+                {uploads.length > 1 && (
+                  <div className="flex items-center justify-between text-[12px] font-semibold text-slate-500 dark:text-slate-400">
+                    <span>Uploading {uploads.filter((u) => u.pct === 100 && !u.error).length} / {uploads.length} files</span>
+                    {uploads.some((u) => u.error) && (
+                      <button className="text-red-600 hover:underline dark:text-red-400" onClick={() => setUploads([])}>Clear</button>
+                    )}
+                  </div>
+                )}
                 {uploads.map((u) => (
                   <div key={u.id} className="flex items-center gap-3 text-[12.5px]">
-                    <span className="w-44 truncate font-semibold">{u.name}</span>
+                    <span className="w-56 truncate font-semibold" title={u.name}>{u.name}</span>
                     <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-900/[.07] dark:bg-white/10">
                       <div className={`h-full rounded-full transition-all ${u.error ? "bg-red-500" : "bg-mint-500"}`} style={{ width: `${u.error ? 100 : u.pct}%` }} />
                     </div>
@@ -653,7 +799,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
             <div className="relative">
               {dragOver && (
                 <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-mint-500 bg-mint-500/[.07] text-[16px] font-extrabold text-pine-700 dark:text-mint-400">
-                  Drop files to upload here
+                  Drop files or folders to upload here
                 </div>
               )}
               {trashMode ? (
@@ -689,8 +835,13 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                 <div className="p-8">
                   <EmptyState icon="folder-open"
                     title={searchResults ? "Nothing found" : "This folder is empty"}
-                    sub={searchResults ? `No file or folder matches “${searchQ}”. Try a shorter search.` : "Drag & drop files here, or use Upload / New file / New folder above."}
-                    action={!searchResults ? <button className={btnPrimary} onClick={() => fileInput.current?.click()}>⬆ Upload files</button> : undefined} />
+                    sub={searchResults ? `No file or folder matches “${searchQ}”. Try a shorter search.` : "Drag & drop files or folders here, or use Upload / New file / New folder above."}
+                    action={!searchResults ? (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <button className={btnPrimary} onClick={() => fileInput.current?.click()}>⬆ Upload files</button>
+                        <button className={btnGhost} onClick={() => folderInput.current?.click()}>⬆ Upload folder</button>
+                      </div>
+                    ) : undefined} />
                 </div>
               ) : view === "list" ? (
                 <div className="overflow-x-auto">
@@ -808,11 +959,12 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
 
       {/* Context menu */}
       {menu && (
-        <div className="fixed z-[80] w-[212px] overflow-hidden rounded-xl bg-white py-1.5 shadow-xl ring-1 ring-slate-900/10 dark:bg-[#16233a] dark:ring-white/15"
+        <div className="dropdown-in fixed z-[80] w-[212px] overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] py-1 shadow-[var(--ds-shadow-menu)]"
           style={{ left: Math.max(8, Math.min(menu.x, window.innerWidth - 224)), top: Math.max(8, Math.min(menu.y, window.innerHeight - 380)) }}
           onClick={(e) => e.stopPropagation()}>
           {(menu.entry ? menuItems(menu.entry) : [
             { label: "Upload files", run: () => fileInput.current?.click() },
+            { label: "Upload folder", run: () => folderInput.current?.click() },
             { label: "New file", run: () => { setPrompt({ kind: "new-file" }); setPromptValue(""); } },
             { label: "New folder", run: () => { setPrompt({ kind: "new-folder" }); setPromptValue(""); } },
             ...(clipboard ? [{ label: `Paste (${clipboard.paths.length})`, run: () => void paste() }] : []),
@@ -834,22 +986,45 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
           prompt.kind === "new-file" ? "New file" : prompt.kind === "new-folder" ? "New folder"
             : prompt.kind === "rename" ? `Rename ${prompt.entry.name}`
               : prompt.kind === "zip" ? "Compress to zip"
-                : prompt.kind === "chmod" ? `Permissions — ${prompt.entry.name}` : "Move to folder"
+                : prompt.kind === "unzip" ? `Extract ${prompt.entry.name}`
+                  : prompt.kind === "chmod" ? `Permissions — ${prompt.entry.name}` : "Move to folder"
         } onClose={() => setPrompt(null)}>
           <form onSubmit={submitPrompt} className="space-y-4">
             <div>
               <label className={labelCls} htmlFor="fm-prompt">
-                {prompt.kind === "move-to" ? "Destination folder (blank = home)" : prompt.kind === "chmod" ? "Octal permissions" : "Name"}
+                {prompt.kind === "move-to" || prompt.kind === "unzip" ? "Destination folder (blank = public_html root)" : prompt.kind === "chmod" ? "Octal permissions" : "Name"}
               </label>
               <input id="fm-prompt" autoFocus className={inputCls} value={promptValue}
                 onChange={(e) => setPromptValue(e.target.value)}
-                placeholder={prompt.kind === "new-file" ? "page.php" : prompt.kind === "new-folder" ? "images" : prompt.kind === "move-to" ? "wp-content/uploads" : ""} />
+                placeholder={prompt.kind === "new-file" ? "page.php" : prompt.kind === "new-folder" ? "images" : prompt.kind === "move-to" || prompt.kind === "unzip" ? "wp-content/uploads" : ""} />
               {prompt.kind === "chmod" && <p className={`${noteCls} mt-2`}>Common: 0644 files, 0755 folders, 0600 private config. Setuid/sticky are blocked.</p>}
               {prompt.kind === "move-to" && <p className={`${noteCls} mt-2`}>Moving {prompt.entries.length} item{prompt.entries.length > 1 ? "s" : ""}. Existing names are never overwritten.</p>}
+              {prompt.kind === "unzip" && (
+                <div className="mt-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" className="rounded-md border border-[var(--ds-gray-alpha-400)] px-2 py-1 text-[12px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-100)]"
+                      onClick={() => setPromptValue(path)}>
+                      Current folder ({path ? `/${path}` : "/"})
+                    </button>
+                    <button type="button" className="rounded-md border border-[var(--ds-gray-alpha-400)] px-2 py-1 text-[12px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-100)]"
+                      onClick={() => setPromptValue(joinPath(path, prompt.entry.name.replace(/\.zip$/i, "")))}>
+                      New folder ({prompt.entry.name.replace(/\.zip$/i, "")}/)
+                    </button>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-3 text-[13px]">
+                    <input type="checkbox" className="mt-0.5 accent-teal-600" checked={promptOverwrite}
+                      onChange={(e) => setPromptOverwrite(e.target.checked)} />
+                    <span>
+                      <span className="block font-semibold text-[var(--ds-gray-1000)]">Overwrite existing files</span>
+                      <span className={noteCls}>Replace files with the same name (useful when extracting over default index.php). New destination folders are created automatically.</span>
+                    </span>
+                  </label>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2">
               <button type="button" className={btnGhost} onClick={() => setPrompt(null)}>Cancel</button>
-              <button type="submit" className={btnPrimary} disabled={!!busy}>{busy ? "Working…" : "Save"}</button>
+              <button type="submit" className={btnPrimary} disabled={!!busy}>{busy ? "Working…" : prompt.kind === "unzip" ? "Extract" : "Save"}</button>
             </div>
           </form>
         </Modal>
@@ -986,31 +1161,31 @@ function CodeEditor({ path, content, dirty, busy, onChange, onClose, onSave }: {
   }
 
   return (
-    <div className="fixed inset-0 z-[70] grid place-items-center bg-slate-950/55 p-3 backdrop-blur-[2px] sm:p-6" role="dialog" aria-modal="true" aria-label={`Editing ${path}`}>
-      <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10 dark:bg-[#0e1729] dark:ring-white/15">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/[.07] px-4 py-3 dark:border-white/10">
-          <StockIcon slug="terminal" size={26} />
+    <div className="fixed inset-0 z-[70] grid place-items-center bg-black/55 p-3 backdrop-blur-[2px] sm:p-6" role="dialog" aria-modal="true" aria-label={`Editing ${path}`}>
+      <div className="modal-in flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] shadow-[var(--ds-shadow-menu)]">
+        <div className="flex flex-wrap items-center gap-2 border-b border-[var(--ds-gray-alpha-400)] px-4 py-3">
+          <StockIcon slug="terminal" size={18} />
           <div className="min-w-0 flex-1">
-            <p className="truncate font-mono text-[13.5px] font-bold">/{path}{dirty && <span className="ml-2 text-amber-500" title="Unsaved changes">● unsaved</span>}</p>
-            <p className="text-[11.5px] text-slate-400">{lines} lines · {fmtBytes(new Blob([content]).size)} · Ctrl+S save · Ctrl+F find · Tab indent</p>
+            <p className="truncate font-mono text-[13px] font-semibold text-[var(--ds-gray-1000)]">/{path}{dirty && <span className="ml-2 text-[var(--ds-amber-900)]" title="Unsaved changes">● unsaved</span>}</p>
+            <p className="font-mono text-[11px] text-[var(--ds-gray-900)]">{lines} lines · {fmtBytes(new Blob([content]).size)} · Ctrl+S save · Ctrl+F find · Tab indent</p>
           </div>
-          <button className={btnGhost} onClick={() => setShowFind(!showFind)}>⌕ Find</button>
+          <button className={btnGhost} onClick={() => setShowFind(!showFind)}>Find</button>
           <button className={btnGhost} onClick={onClose}>Close</button>
           <button className={btnPrimary} disabled={busy || !dirty} onClick={() => void onSave()}>{busy ? "Saving…" : "Save"}</button>
         </div>
         {showFind && (
-          <div className="flex items-center gap-2 border-b border-slate-900/[.07] px-4 py-2 dark:border-white/10">
+          <div className="flex items-center gap-2 border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-4 py-2">
             <input autoFocus value={find} onChange={(e) => setFind(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") findNext(); if (e.key === "Escape") setShowFind(false); }}
               placeholder="Find in file…" aria-label="Find in file"
-              className="w-64 rounded-lg bg-white px-3 py-1.5 text-[13px] ring-1 ring-slate-900/10 outline-none focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15" />
-            <span className="text-[12px] font-semibold text-slate-400">{find ? `${matches} match${matches === 1 ? "" : "es"}` : ""}</span>
+              className="w-64 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-3 py-1.5 text-[13px] text-[var(--ds-gray-1000)] outline-none focus:border-[var(--ds-gray-1000)]" />
+            <span className="font-mono text-[11.5px] text-[var(--ds-gray-900)]">{find ? `${matches} match${matches === 1 ? "" : "es"}` : ""}</span>
             <button className={btnGhost} onClick={findNext}>Next</button>
           </div>
         )}
-        <div className="relative flex min-h-[420px] flex-1 overflow-hidden bg-[#fbfcfe] dark:bg-[#0a1120]">
+        <div className="relative flex min-h-[420px] flex-1 overflow-hidden bg-[var(--ds-background-200)]">
           <div ref={gutterRef} aria-hidden
-            className="w-12 shrink-0 select-none overflow-hidden border-r border-slate-900/[.06] py-3 text-right font-mono text-[12.5px] leading-5 text-slate-400 dark:border-white/[.07]">
+            className="w-12 shrink-0 select-none overflow-hidden border-r border-[var(--ds-gray-alpha-400)] py-3 text-right font-mono text-[12px] leading-5 text-[var(--ds-gray-700)]">
             {Array.from({ length: lines }, (_, i) => <div key={i} className="pr-2.5">{i + 1}</div>)}
           </div>
           <div className="relative flex-1">

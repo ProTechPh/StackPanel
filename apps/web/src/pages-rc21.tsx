@@ -144,17 +144,17 @@ function EyeIcon({ open }: { open: boolean }) {
 }
 
 const fieldCls =
-  "w-full rounded-md bg-white py-2.5 pl-11 pr-11 text-[14px] text-ink ring-1 ring-slate-300 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900/50 dark:bg-white/[.05] dark:text-slate-100 dark:ring-white/15 dark:placeholder:text-slate-500";
-const labelCls = "mb-1.5 block text-[12.5px] font-medium text-ink dark:text-slate-200";
+  "w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] py-2.5 pl-10 pr-10 text-[13.5px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
+const labelCls = "mb-1.5 block text-[12.5px] font-medium text-[var(--ds-gray-900)]";
 const primaryBtnCls =
-  "flex w-full items-center justify-center gap-2 rounded-md bg-black py-2.5 text-[14px] font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-60 dark:bg-white dark:text-black dark:hover:bg-slate-200";
+  "flex w-full items-center justify-center gap-2 rounded-md bg-[var(--ds-gray-1000)] py-2.5 text-[13.5px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-50";
 const secondaryBtnCls =
-  "flex w-full items-center justify-center gap-2.5 rounded-md bg-white px-4 py-2.5 text-[14px] font-medium text-ink ring-1 ring-slate-300 transition-colors hover:bg-slate-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/[.08]";
+  "flex w-full items-center justify-center gap-2.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-4 py-2.5 text-[13.5px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)]";
 
 function FieldIcon({ slug }: { slug: string }) {
   return (
-    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" aria-hidden>
-      <StockIcon slug={slug} size={22} />
+    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ds-gray-700)]" aria-hidden>
+      <StockIcon slug={slug} size={16} />
     </span>
   );
 }
@@ -230,9 +230,9 @@ function AuthShell({
   features: HeroFeature[]; badges: HeroBadge[]; children: ReactNode;
 }) {
   return (
-    <div className="grid min-h-dvh bg-sand-50 text-ink dark:bg-[#0d1626] dark:text-slate-100 lg:grid-cols-[1.05fr_.95fr]">
-      {/* ---- hero (light by default, dark only on user choice) ---- */}
-      <section className="relative overflow-hidden bg-black px-5 pb-8 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:px-12 lg:py-10 xl:px-16">
+    <div className="grid min-h-dvh bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)] lg:grid-cols-[1.05fr_.95fr]">
+      {/* ---- hero (Vercel pure black editorial panel) ---- */}
+      <section className="relative overflow-hidden border-b border-[var(--ds-gray-alpha-400)] bg-black px-5 pb-8 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:border-b-0 lg:border-r lg:border-white/10 lg:px-12 lg:py-10 xl:px-16">
         <div className="relative">
           <BrandMark name={brandName} light />
         </div>
@@ -270,10 +270,10 @@ function AuthShell({
             <LanguageSelector compact />
             <ThemeToggle dark={dark} setDark={setDark} />
           </div>
-          <div className="rounded-xl bg-white p-6 ring-1 ring-slate-200 dark:bg-[#0a0a0a] dark:ring-white/10 sm:p-7">
+          <div className="rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-6 sm:p-7">
             {children}
           </div>
-          <p className="mt-4 text-center text-[12px] font-medium text-slate-400 dark:text-slate-500">
+          <p className="mt-4 text-center text-[12px] font-normal text-[var(--ds-gray-700)]">
             {brandName} {brand.subtitle} v{version} · AGPL-3.0 open source
           </p>
         </div>
@@ -284,13 +284,13 @@ function AuthShell({
 
 function CardHeader({ icon, title, sub }: { icon: string; title: string; sub: string }) {
   return (
-    <div className="flex items-start gap-3.5">
-      <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-mint-400/15 ring-1 ring-mint-500/30">
-        <StockIcon slug={icon} size={32} />
+    <div className="flex items-start gap-3">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+        <StockIcon slug={icon} size={18} />
       </span>
       <span className="min-w-0">
-        <h2 className="text-[24px] font-extrabold leading-tight tracking-tight text-ink dark:text-white">{title}</h2>
-        <p className="mt-1 text-[13.5px] leading-relaxed text-slate-500 dark:text-slate-400">{sub}</p>
+        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[var(--ds-gray-1000)]">{title}</h2>
+        <p className="mt-1 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">{sub}</p>
       </span>
     </div>
   );
@@ -303,11 +303,11 @@ function RememberRow({
 }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <label htmlFor={id} className="flex cursor-pointer items-center gap-2 text-[13px] font-semibold text-slate-600 dark:text-slate-300">
+      <label htmlFor={id} className="flex cursor-pointer items-center gap-2 text-[13px] font-medium text-[var(--ds-gray-900)]">
         <input
           id={id} type="checkbox" checked={checked}
           onChange={(e) => onChange(e.target.checked)}
-          className="h-4 w-4 shrink-0 accent-[#11665a]"
+          className="h-4 w-4 shrink-0 accent-[var(--ds-gray-1000)]"
         />
         {label}
       </label>

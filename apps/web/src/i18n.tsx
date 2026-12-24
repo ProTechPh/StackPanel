@@ -280,28 +280,28 @@ export function LanguageSelector({ compact = false }: { compact?: boolean }) {
         aria-label={`${t("lang.select")}: ${info.english} (${info.code})`}
         title={`${t("common.language")}: ${info.native} · ${info.english}`}
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-2 text-[13px] font-semibold text-slate-600 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white">
+        className="flex h-8 items-center gap-1.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12.5px] font-medium text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
         <GlobeIcon />
         {!compact && <span className="hidden max-w-[110px] truncate xl:inline">{info.native}</span>}
-        <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-400">{info.code}</span>
-        <span aria-hidden className="text-[10px] text-slate-400">▾</span>
+        <span className="font-mono text-[11px] font-medium uppercase tracking-wide text-[var(--ds-gray-700)]">{info.code}</span>
+        <span aria-hidden className="text-[10px] text-[var(--ds-gray-700)]">▾</span>
       </button>
       {open && (
         <>
           <div className="fixed inset-0 z-30" onClick={() => setOpen(false)} aria-hidden />
           <div role="listbox" aria-label={t("lang.select")}
-            className="dropdown-in fixed right-4 z-40 mt-2 w-[min(340px,calc(100vw-32px))] sm:absolute sm:right-0 overflow-hidden rounded-2xl bg-white text-left shadow-[0_16px_48px_-16px_rgba(16,24,40,.35)] ring-1 ring-slate-900/10 dark:bg-[#121c2e] dark:ring-white/10">
-            <div className="border-b border-slate-900/[.06] px-3.5 py-3 dark:border-white/10">
+            className="dropdown-in fixed right-4 z-40 mt-2 w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-left shadow-[var(--ds-shadow-menu)] sm:absolute sm:right-0">
+            <div className="border-b border-[var(--ds-gray-alpha-400)] px-3.5 py-3">
               <div className="flex items-center gap-2">
                 <GlobeIcon />
-                <h3 className="text-[14px] font-extrabold tracking-tight">{t("lang.select")}</h3>
-                <span className="ml-auto rounded-full bg-sand-100 px-2 py-0.5 text-[11px] font-bold text-slate-500 ring-1 ring-slate-900/[.05] dark:bg-white/[.06] dark:text-slate-400 dark:ring-white/10">
+                <h3 className="text-[13.5px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("lang.select")}</h3>
+                <span className="ml-auto rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-gray-100)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--ds-gray-900)]">
                   {LANGUAGES.length}
                 </span>
               </div>
               <input ref={inputRef} value={query} onChange={(e) => setQuery(e.target.value)}
                 type="search" placeholder={t("lang.search")} aria-label={t("lang.search")}
-                className="mt-2.5 w-full rounded-[10px] bg-sand-100 px-3 py-2 text-[13px] ring-1 ring-slate-900/[.06] outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-mint-500 dark:bg-white/[.06] dark:ring-white/10 dark:placeholder:text-slate-500 dark:focus:bg-white/[.08]" />
+                className="mt-2.5 w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-1.5 text-[13px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] focus:border-[var(--ds-gray-1000)] focus:bg-[var(--ds-background-100)]" />
             </div>
             <ul className="nice-scroll max-h-[min(52dvh,420px)] overflow-y-auto p-1.5">
               {shown.map((l) => {

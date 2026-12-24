@@ -527,6 +527,12 @@ func (a *app) handlePatchWebsite(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, "validation", "owner_id user does not exist")
 			return
 		}
+		if ownerID != web.OwnerID && web.Kind != "redirect" {
+			if err := a.quotaCheck(ownerID, "websites"); err != nil {
+				writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+				return
+			}
+		}
 	}
 	if v, present := clean["ip_address"]; present {
 		ip, isStr := v.(string)

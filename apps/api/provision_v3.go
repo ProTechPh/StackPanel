@@ -105,8 +105,11 @@ func (p *Provisioner) nginxVhostOpts(domain string, o SiteOpts) string {
 			names, logs, logs, code, target)
 	}
 	if o.Suspended {
-		return fmt.Sprintf("# Managed by StackPanel — SUSPENDED.\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name %s;\n    root %s;\n    access_log %s/access.log;\n    error_log %s/error.log;\n    location / { return 503 \"This website is suspended.\\n\"; }\n}\n",
-			names, doc, logs, logs)
+		siteDir := p.siteDir(domain)
+		_ = os.MkdirAll(siteDir, 0o755)
+		_ = os.WriteFile(filepath.Join(siteDir, "suspended.html"), []byte(suspendedSiteHTML(domain)), 0o644)
+		return fmt.Sprintf("# Managed by StackPanel — SUSPENDED.\nserver {\n    listen 80;\n    listen [::]:80;\n    server_name %s;\n    root %s;\n    access_log %s/access.log;\n    error_log %s/error.log;\n    error_page 503 /suspended.html;\n    location = /suspended.html { root %s; internal; }\n    location / { return 503; }\n}\n",
+			names, doc, logs, logs, siteDir)
 	}
 	sock := p.phpSockFor(domain, o.PHPVersion)
 	phpLim := o.PHP.normalized()
@@ -185,7 +188,7 @@ func (p *Provisioner) ApplySite(ctx context.Context, domain string, o SiteOpts) 
 		index := filepath.Join(doc, "index.php")
 		if _, err := os.Stat(index); os.IsNotExist(err) {
 			if _, err := os.Stat(filepath.Join(doc, "index.html")); os.IsNotExist(err) {
-				page := fmt.Sprintf("<?php // Created by StackPanel ?>\n<!doctype html><html><head><title>%s</title></head><body style=\"font-family:system-ui;text-align:center;padding:4rem\"><h1>%s is live 🎉</h1><p>Hosted with StackPanel. Upload files to public_html or install WordPress from the panel.</p><p>PHP <?php echo PHP_VERSION; ?></p></body></html>\n", domain, domain)
+				page := defaultSiteIndexPHP(domain)
 				if err := os.WriteFile(index, []byte(page), 0o644); err != nil {
 					return err
 				}

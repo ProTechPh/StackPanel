@@ -1,36 +1,239 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Real stock icons + product logos, fully self-hosted in the package.
-// rc17: all icons (116 since rc18) ship as ONE sprite atlas (public/icons-sprite-v18.webp,
-// PNG fallback) preloaded by index.html — before rc17 each tile was a
-// separate /icons/<slug>.png request, so 105 dashboard icons popped in one
-// by one after login. No CDN, no web fonts, no third-party requests at all.
-// Sources: Microsoft Fluent Emoji MIT + Icons8 Flat Color via Iconify,
-// product logos belong to their owners — see public/icons/CREDITS.md.
-// Regenerate with scripts/build-icon-sprite.py after changing icons-src/.
+// Vercel Geist-style monochrome 1.5px vector icons (lucide-react).
+// Drop-in replacement for the legacy raster sprite atlas: preserves all
+// exported helpers (StockIcon, SECTION_ICON, TILE_ICON, NAV_ICON,
+// productIcon, hasIcon, iconOrProduct) with zero external CDN requests.
 
-import { SPRITE_COLS, SPRITE_POS, SPRITE_ROWS } from "./icon-sprite";
+import type { LucideIcon } from "lucide-react";
+import {
+  Activity,
+  AlarmClock,
+  Archive,
+  ArchiveRestore,
+  ArrowLeftRight,
+  AtSign,
+  Ban,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Bot,
+  Box,
+  Boxes,
+  BrickWall,
+  Bug,
+  Building2,
+  Calendar,
+  ClipboardCheck,
+  Cloud,
+  Code2,
+  Cog,
+  Container,
+  Cpu,
+  CreditCard,
+  Database,
+  DatabaseBackup,
+  EyeOff,
+  FileCode2,
+  FileKey2,
+  FileText,
+  Flame,
+  Folder,
+  FolderOpen,
+  Forward,
+  Gauge,
+  Ghost,
+  GitBranch,
+  Globe,
+  GraduationCap,
+  HardDrive,
+  Hourglass,
+  IdCard,
+  Inbox,
+  Key,
+  KeyRound,
+  Keyboard,
+  Laptop,
+  Layers,
+  LayoutGrid,
+  LifeBuoy,
+  Link2,
+  Link2Off,
+  Lock,
+  Mail,
+  MailOpen,
+  Monitor,
+  MonitorSmartphone,
+  Network,
+  Package,
+  Palette,
+  Plug,
+  Power,
+  Puzzle,
+  Radio,
+  RefreshCw,
+  Reply,
+  Rocket,
+  ScrollText,
+  Search,
+  Send,
+  Server,
+  Settings,
+  Shield,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  SlidersHorizontal,
+  Store,
+  Terminal,
+  Ticket,
+  Timer,
+  TrendingUp,
+  Unlink,
+  Upload,
+  UserCheck,
+  Users,
+  Workflow,
+  Zap,
+} from "lucide-react";
 
-export function StockIcon({ slug, size = 48, className = "" }: {
+const ICON_MAP: Record<string, LucideIcon> = {
+  "add-database": Database,
+  "alarm": AlarmClock,
+  "bar-chart": BarChart3,
+  "bell": Bell,
+  "books": BookOpen,
+  "broken-chain": Link2Off,
+  "bug": Bug,
+  "calendar": Calendar,
+  "card-index": Layers,
+  "cart": ShoppingCart,
+  "chains": Link2,
+  "chart-up": TrendingUp,
+  "clipboard": ClipboardCheck,
+  "cloud": Cloud,
+  "composer": Package,
+  "credit-card": CreditCard,
+  "customers": Users,
+  "data-backup": DatabaseBackup,
+  "data-config": SlidersHorizontal,
+  "data-encryption": FileKey2,
+  "data-recovery": ArchiveRestore,
+  "database": Database,
+  "deployment": Rocket,
+  "desktop": Monitor,
+  "devices": MonitorSmartphone,
+  "docker": Container,
+  "drupal": Globe,
+  "email-at": AtSign,
+  "expired": Timer,
+  "extinguisher": Flame,
+  "file-box": Archive,
+  "firewall-brick": BrickWall,
+  "flat-key": KeyRound,
+  "folder": Folder,
+  "folder-open": FolderOpen,
+  "gear": Settings,
+  "ghost": Ghost,
+  "git": GitBranch,
+  "globe": Globe,
+  "globe-asia": Globe,
+  "globe-eu": Globe,
+  "graduation": GraduationCap,
+  "grafana": Activity,
+  "hourglass": Hourglass,
+  "id-card": IdCard,
+  "import": Upload,
+  "inbox": Inbox,
+  "joomla": LayoutGrid,
+  "key": Key,
+  "keyboard": Keyboard,
+  "laptop": Laptop,
+  "laravel": Code2,
+  "letsencrypt": ShieldCheck,
+  "link": Link2,
+  "locked": Lock,
+  "locked-key": ShieldCheck,
+  "magnifier": Search,
+  "mail-forward": Forward,
+  "mail-incoming": MailOpen,
+  "mailbox": Mail,
+  "mariadb": Database,
+  "matomo": BarChart3,
+  "mediawiki": BookOpen,
+  "memo": FileText,
+  "moodle": GraduationCap,
+  "mysql": Database,
+  "n8n": Workflow,
+  "network-nodes": Network,
+  "nextcloud": Cloud,
+  "nginx": Server,
+  "nodejs": Cpu,
+  "notepad": FileCode2,
+  "old-key": KeyRound,
+  "opencart": ShoppingBag,
+  "organization": Building2,
+  "outbox": Send,
+  "package": Package,
+  "page": FileText,
+  "palette": Palette,
+  "php": Code2,
+  "phpmyadmin": Database,
+  "plug": Plug,
+  "postbox": Mail,
+  "postgresql": Database,
+  "power": Power,
+  "prestashop": ShoppingBag,
+  "privacy": EyeOff,
+  "prohibited": Ban,
+  "prometheus": Gauge,
+  "puzzle": Puzzle,
+  "python": Terminal,
+  "redirect": ArrowLeftRight,
+  "redis": Zap,
+  "reseller": UserCheck,
+  "robot": Bot,
+  "satellite": Radio,
+  "scroll": ScrollText,
+  "server-stack": Server,
+  "services-gears": Cog,
+  "shield": Shield,
+  "shop": Store,
+  "signal": Activity,
+  "snail": Reply,
+  "staging-tabs": Layers,
+  "stopwatch": Timer,
+  "symfony": Code2,
+  "sync": RefreshCw,
+  "terminal": Terminal,
+  "tickets": Ticket,
+  "timeline": Activity,
+  "tree": Network,
+  "updates": RefreshCw,
+  "uptime-kuma": Activity,
+  "vaultwarden": Lock,
+  "wordpress": Globe,
+  "workflow": Workflow,
+  "hard-drive": HardDrive,
+  "box": Box,
+  "boxes": Boxes,
+  "support": LifeBuoy,
+  "unlink": Unlink,
+};
+
+export function StockIcon({ slug, size = 20, className = "" }: {
   slug: string; size?: number; className?: string;
 }) {
-  const pos = SPRITE_POS[slug] ?? SPRITE_POS.package;
-  const [col, row] = pos;
+  const Icon = ICON_MAP[slug] ?? Package;
+  // Geist icons stay refined even when legacy callers pass large sprite sizes
+  const glyphSize = size <= 24 ? size : Math.round(Math.min(28, 18 + (size - 24) * 0.25));
   return (
     <span
       aria-hidden
-      className={`stock-icon inline-block shrink-0 ${className}`}
-      style={{
-        width: size,
-        height: size,
-        backgroundImage:
-          'image-set(url("/icons-sprite-v18.webp") type("image/webp"), ' +
-          'url("/icons-sprite-v18.png") type("image/png"))',
-        backgroundSize: `${SPRITE_COLS * 100}% ${SPRITE_ROWS * 100}%`,
-        backgroundPosition:
-          `${(col / (SPRITE_COLS - 1)) * 100}% ${(row / (SPRITE_ROWS - 1)) * 100}%`,
-        backgroundRepeat: "no-repeat",
-      }}
-    />
+      className={`stock-icon inline-flex shrink-0 items-center justify-center text-[var(--ds-gray-900)] dark:text-[var(--ds-gray-900)] ${className}`}
+      style={{ width: size, height: size }}
+    >
+      <Icon size={glyphSize} strokeWidth={1.5} />
+    </span>
   );
 }
 
@@ -42,7 +245,7 @@ export const SECTION_ICON: Record<string, string> = {
   business: "customers", "server-settings": "server-stack",
 };
 
-/** One distinct stock icon per dashboard tile, keyed `sectionId:Label`. */
+/** One distinct icon per dashboard tile, keyed `sectionId:Label`. */
 export const TILE_ICON: Record<string, string> = {
   "domains-websites:Domains": "globe",
   "domains-websites:Add Domain": "globe-eu",
@@ -164,8 +367,7 @@ export const NAV_ICON: Record<string, string> = {
   settings: "gear",
 };
 
-/** Product-logo lookup by app / image / service name (marketplace cards,
- *  runtime cards, container cards). First keyword match wins. */
+/** Product-logo lookup by app / image / service name. First keyword match wins. */
 const PRODUCT_ICON: [string, string][] = [
   ["wordpress", "wordpress"], ["joomla", "joomla"], ["drupal", "drupal"],
   ["ghost", "ghost"], ["matomo", "matomo"], ["laravel", "laravel"],
@@ -190,10 +392,7 @@ export function productIcon(name: string, fallback = "package"): string {
   return fallback;
 }
 
-/** rc18: true when a slug really exists in the sprite atlas. Catalog
- *  APIs send icon slugs (nextcloud, n8n, …) — validate before use so a
- *  missing slug falls back to a product logo, never a blank/generic box. */
 export const hasIcon = (slug: string | undefined | null): boolean =>
-  !!slug && slug in SPRITE_POS;
+  !!slug && slug in ICON_MAP;
 export const iconOrProduct = (slug: string | undefined | null, name: string, fallback = "package"): string =>
   hasIcon(slug) ? (slug as string) : productIcon(name, fallback);

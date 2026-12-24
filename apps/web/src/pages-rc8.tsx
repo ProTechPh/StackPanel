@@ -46,6 +46,10 @@ import {
   ChangePasswordModal, CreateHeader, DatabaseImportModal, FieldError,
   PasswordField, SummaryStrip, UploadLimitsPanel,
 } from "./pages-rc27";
+import { DomainModeField, FreeSubdomainsPanel } from "./free-subdomains";
+import { CgnatDnsBanner, PublicTunnelPanel } from "./tunnel";
+import { ExternalDNSProviderCard } from "./saas-and-dns";
+import { CgnatEmailBanner, SmtpRelayPanel } from "./smtp-relay";
 
 /* ===================================================================== */
 /* Submenu definitions (single source of truth for App.tsx sidebar)      */
@@ -64,6 +68,8 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   domains: [
     c("all", "All Domains", "Addon domains and every domain on the account"),
+    c("free-subdomains", "Free Subdomains", "Instant *.sslip.io or custom wildcard free subdomains"),
+    c("tunnel", "Public Tunnel (CGNAT)", "Expose custom domains behind CGNAT via Cloudflare Tunnel"),
     c("subdomains", "Subdomains", "Create sub.example.com sites"),
     c("aliases", "Aliases", "Parked domains pointing at a website"),
     c("redirects", "Redirects", "301 / 302 domain redirects"),
@@ -76,6 +82,7 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   email: [
     c("accounts", "Accounts", "Mailboxes on your domains"),
+    c("relay", "SMTP Relay (CGNAT)", "Outbound Brevo / Resend / SES / Gmail relay + external inbox guide"),
     c("forwarders", "Forwarders", "Aliases that forward to another inbox"),
     c("autoresponders", "Autoresponders", "Automatic reply while you are away"),
     c("webmail", "Webmail", "Open WebMail in the browser"),
@@ -259,7 +266,7 @@ function Banner({ msg }: { msg: Msg }) {
   );
 }
 const warnCls = "rounded-xl bg-amber-500/10 px-4 py-3 text-[13px] leading-relaxed text-amber-800 ring-1 ring-amber-600/30 dark:text-amber-200";
-const preCls = "job-log nice-scroll max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-xl bg-[#0a1517] p-4 font-mono text-[12px] leading-relaxed text-slate-100";
+const preCls = "job-log nice-scroll max-h-[320px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a] p-4 font-mono text-[12px] leading-relaxed text-[#ededed]";
 
 function useRunner(demo: boolean, setMsg: (m: Msg) => void) {
   const [busy, setBusy] = useState("");
@@ -291,30 +298,33 @@ export function SectionShell({ parent, parentLabel, child, icon, role, go, actio
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
-          <StockIcon slug={icon} size={30} />
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+          <StockIcon slug={icon} size={18} />
         </span>
         <div className="min-w-0">
-          <p className="text-[11.5px] font-extrabold uppercase tracking-[.1em] text-slate-400">
-            {parentLabel} <span aria-hidden className="mx-0.5 text-mint-600 dark:text-mint-400">›</span>
-            <span className="text-pine-700 dark:text-mint-400">{current?.label ?? child}</span>
+          <p className="text-[11.5px] font-medium text-[var(--ds-gray-900)]">
+            {parentLabel} <span aria-hidden className="mx-1 text-[var(--ds-gray-600)]">/</span>
+            <span className="text-[var(--ds-gray-1000)]">{current?.label ?? child}</span>
           </p>
-          <h2 className="truncate text-[19px] font-extrabold leading-tight tracking-tight">{current?.label ?? parentLabel}</h2>
+          <h2 className="truncate text-[20px] font-semibold leading-tight tracking-[-0.03em] text-[var(--ds-gray-1000)]">{current?.label ?? parentLabel}</h2>
           {current?.blurb && <p className={noteCls}>{current.blurb}</p>}
         </div>
         {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {siblings.length > 1 && (
-        <nav aria-label={`${parentLabel} sections`} className="nice-scroll -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-          {siblings.map((s) => (
-            <button key={s.id} type="button" aria-current={s.id === current?.id ? "page" : undefined}
-              onClick={() => go(`${parent}:${s.id}`)}
-              className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12.5px] font-bold ring-1 transition ${s.id === current?.id
-                ? "bg-pine-700 text-white ring-pine-700 dark:bg-mint-500 dark:text-[#06231f] dark:ring-mint-500"
-                : "bg-white text-slate-600 ring-slate-900/10 hover:bg-sand-100 hover:text-ink dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10"}`}>
-              {s.label}
-            </button>
-          ))}
+        <nav aria-label={`${parentLabel} sections`} className="nice-scroll flex gap-1 overflow-x-auto border-b border-[var(--ds-gray-alpha-400)]">
+          {siblings.map((s) => {
+            const active = s.id === current?.id;
+            return (
+              <button key={s.id} type="button" aria-current={active ? "page" : undefined}
+                onClick={() => go(`${parent}:${s.id}`)}
+                className={`relative shrink-0 whitespace-nowrap px-3 py-2 text-[13px] transition-colors ${active
+                  ? "font-medium text-[var(--ds-gray-1000)] after:absolute after:inset-x-0 after:bottom-0 after:h-[2px] after:bg-[var(--ds-gray-1000)]"
+                  : "font-normal text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"}`}>
+                {s.label}
+              </button>
+            );
+          })}
         </nav>
       )}
       {children}
@@ -411,11 +421,13 @@ export function DnsSectionPage({ section, demo, role, websites, go }: {
   const { zones, loading, setLoading, load } = useZones(demo, setMsg);
   const [query, setQuery] = useState("");
   const [form, setForm] = useState({ domain: "", owner_id: "" });
+  const [extProvider, setExtProvider] = useState<"local" | "cloudflare" | "desec">("local");
 
-  if (section === "records") return <DnsRecordsPage demo={demo} zones={zones} zonesLoading={loading} go={go} />;
-  if (section === "dnssec") return <DnssecPage demo={demo} zones={zones} zonesLoading={loading} />;
-  if (section === "nameservers") return <NameserversPage demo={demo} role={role} zones={zones} />;
-  if (section === "bind") return <BindPage demo={demo} zones={zones} />;
+  const cgnatNotice = <CgnatDnsBanner demo={demo} role={role} go={go} />;
+  if (section === "records") return <div className="space-y-4">{cgnatNotice}<DnsRecordsPage demo={demo} zones={zones} zonesLoading={loading} go={go} /></div>;
+  if (section === "dnssec") return <div className="space-y-4">{cgnatNotice}<DnssecPage demo={demo} zones={zones} zonesLoading={loading} /></div>;
+  if (section === "nameservers") return <div className="space-y-4">{cgnatNotice}<NameserversPage demo={demo} role={role} zones={zones} /></div>;
+  if (section === "bind") return <div className="space-y-4">{cgnatNotice}<BindPage demo={demo} zones={zones} /></div>;
 
   /* zones — list only (+ create). Records live on their own page. */
   const shown = zones.filter((z) => !query.trim() || zoneDomain(z).toLowerCase().includes(query.trim().toLowerCase()));
@@ -423,6 +435,8 @@ export function DnsSectionPage({ section, demo, role, websites, go }: {
   const missingSites = websites.filter((w) => w.kind !== "redirect" && !zoneDomains.has((w.domain ?? "").toLowerCase()));
   return (
     <div className="space-y-4">
+      {cgnatNotice}
+      <ExternalDNSProviderCard demo={demo} role={role} onProviderChange={(c) => setExtProvider(c.provider)} />
       <Banner msg={msg} />
       {demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
       <StatStrip items={[
@@ -477,6 +491,23 @@ export function DnsSectionPage({ section, demo, role, websites, go }: {
                       try { sessionStorage.setItem("stackpanel-dns-zone", z.id); } catch { /* ignore */ }
                       go("dns:records");
                     }}>Edit records →</button>
+                    {extProvider !== "local" && (
+                      <button className={btnGhost} disabled={busy === `sync-${z.id}`} onClick={async () => {
+                        if (demo) { setMsg(DEMO_MSG); return; }
+                        const res = await run(`sync-${z.id}`, () => api.syncDNSZoneExternal(z.id), `Synced ${zoneDomain(z)} to ${extProvider}.`);
+                        if (res && "data" in (res as object)) {
+                          const d = (res as { data?: { synced?: number; nameservers?: string[] } }).data;
+                          if (d) {
+                            setMsg({
+                              kind: "ok",
+                              text: `Synced ${d.synced ?? 0} record(s) for ${zoneDomain(z)} to ${extProvider}.${d.nameservers?.length ? ` Nameservers: ${d.nameservers.join(", ")}` : ""}`,
+                            });
+                          }
+                        }
+                      }}>
+                        {busy === `sync-${z.id}` ? "Syncing…" : `Sync to ${extProvider === "desec" ? "deSEC" : "Cloudflare"}`}
+                      </button>
+                    )}
                     <button className={btnGhost} disabled={busy === `export-${z.id}`} onClick={async () => {
                       if (demo) { setMsg(DEMO_MSG); return; }
                       try {
@@ -799,6 +830,7 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, setBusy } = useRunner(demo, setMsg);
   const [info, setInfo] = useState<Rec | null>(null);
+  const [extDns, setExtDns] = useState<{ provider: string; token_configured: boolean; nameservers: string[] } | null>(null);
   const [missing, setMissing] = useState(false);
   const [loading, setLoading] = useState(!demo);
   const [edit, setEdit] = useState("");
@@ -806,6 +838,8 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
   const load = useCallback(async () => {
     setLoading(true);
     try {
+      const ext = await api.dnsProvider().then((r) => r.data).catch(() => null);
+      setExtDns(ext);
       let ns: string[] = [];
       try {
         const r = unwrap(await apiRequest("/api/v1/dns/nameservers"));
@@ -821,9 +855,12 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
   }, []);
   useEffect(() => { if (!demo) void load(); }, [demo, load]);
 
-  const nameservers = nsListOf(info);
-  const ip = info ? pick(info, "public_ip", "server_ip", "ip", "ipv4") : "";
-  useEffect(() => { if (nameservers.length && !edit) setEdit(nameservers.join("\n")); }, [nameservers, edit]);
+  const externalActive = !!extDns && extDns.provider !== "local" && extDns.token_configured;
+  const isDesec = externalActive && extDns.provider === "desec";
+  const isCloudflare = externalActive && extDns.provider === "cloudflare";
+  const nameservers = isDesec ? ["ns1.desec.io", "ns2.desec.org"] : isCloudflare ? [] : nsListOf(info);
+  const ip = externalActive ? "" : (info ? pick(info, "public_ip", "server_ip", "ip", "ipv4") : "");
+  useEffect(() => { if (!externalActive && nameservers.length && !edit) setEdit(nameservers.join("\n")); }, [externalActive, nameservers, edit]);
 
   return (
     <div className="space-y-4">
@@ -831,25 +868,43 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
       {demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
       <section className={`${card} p-5`}>
         <div className="flex flex-wrap items-center gap-3">
-          <StockIcon slug="globe" size={36} />
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+            <StockIcon slug="globe" size={18} />
+          </span>
           <div className="min-w-0 flex-1">
-            <h3 className="text-[15px] font-extrabold tracking-tight">Nameservers for domains on this server</h3>
-            <p className={noteCls}>Set these NS hostnames at your registrar for every domain whose zone lives here ({zones.length} zone{zones.length === 1 ? "" : "s"}). Changes take up to 24–48h to spread worldwide.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
+                {isDesec
+                  ? "deSEC Public Nameservers"
+                  : isCloudflare
+                    ? "Cloudflare Public Nameservers"
+                    : "Nameservers for domains on this server"}
+              </h3>
+              {isDesec && <Badge tone="green">deSEC API · Auto DNSSEC</Badge>}
+              {isCloudflare && <Badge tone="green">Cloudflare DNS API</Badge>}
+            </div>
+            <p className={noteCls}>
+              {isDesec
+                ? `Set these two nameservers at your domain registrar for every zone synced to deSEC (${zones.length} zone${zones.length === 1 ? "" : "s"}). No glue records or port 53 required.`
+                : isCloudflare
+                  ? "Cloudflare assigns dedicated nameservers per zone. Create your zone in DNS → Zones and click Sync to Cloudflare to see its assigned NS hostnames."
+                  : `Set these NS hostnames at your registrar for every domain whose zone lives here (${zones.length} zone${zones.length === 1 ? "" : "s"}). Changes take up to 24–48h to spread worldwide.`}
+            </p>
           </div>
           <button className={btnGhost} disabled={demo || loading} onClick={() => void load()}>{loading ? "Loading…" : "↻ Refresh"}</button>
         </div>
-        {missing && !nameservers.length && (
+        {!externalActive && missing && !nameservers.length && (
           <p className={`mt-4 ${warnCls}`}>This backend does not report nameservers yet (GET /dns/nameservers and /dns/bind both missing). Use the NS records inside each zone (DNS → Records), or ask the admin which ns1/ns2 hostnames point at this server.</p>
         )}
         {nameservers.length > 0 && (
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             {nameservers.map((ns, i) => (
-              <div key={ns} className="flex items-center gap-3 rounded-2xl bg-sand-50 p-4 ring-1 ring-slate-900/[.05] dark:bg-white/[.03] dark:ring-white/10">
-                <StockIcon slug="satellite" size={34} />
+              <div key={ns} className="flex items-center gap-3 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-4">
+                <StockIcon slug="satellite" size={20} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Nameserver {i + 1}</div>
-                  <div className="truncate font-mono text-[14px] font-bold">{ns}</div>
-                  {ip && <div className="font-mono text-[12px] text-slate-500 dark:text-slate-400">glue A → {ip}</div>}
+                  <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ds-gray-900)]">Nameserver {i + 1}</div>
+                  <div className="truncate font-mono text-[14px] font-semibold text-[var(--ds-gray-1000)]">{ns}</div>
+                  {ip && <div className="font-mono text-[12px] text-[var(--ds-gray-900)]">glue A → {ip}</div>}
                 </div>
                 <CopyBtn text={ns} />
               </div>
@@ -862,15 +917,31 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
             {ip && <CopyBtn text={nameservers.map((ns) => `${ns}  A  ${ip}`).join("\n")} label="Copy glue records" />}
           </div>
         )}
-        <ol className={`mt-5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300`}>
-          <li>Create the zone here first (DNS → Zones) so answers exist before you delegate.</li>
-          <li>At the registrar, replace the domain&apos;s nameservers with the hostnames above. If the NS hostnames are subdomains of the same domain, add glue A records{ip ? <> pointing at <b className="font-mono">{ip}</b></> : " pointing at this server's public IP"}.</li>
-          <li>Wait for propagation, then verify with DNS → Records → Propagation check (type NS).</li>
-        </ol>
-        {info && pick(info, "instructions", "note", "hint") && <p className={`mt-3 ${noteCls}`}>{pick(info, "instructions", "note", "hint")}</p>}
+        {isDesec ? (
+          <ol className="mt-5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">
+            <li>Create your zone in <strong>DNS → Zones</strong>, add your records, and click <strong>Sync to deSEC</strong>.</li>
+            <li>At your domain registrar (Namecheap, GoDaddy, Porkbun, etc.), set the nameservers to <code className="font-mono">ns1.desec.io</code> and <code className="font-mono">ns2.desec.org</code>.</li>
+            <li>No glue records or open port 53 needed — deSEC serves your DNS globally with automatic DNSSEC.</li>
+          </ol>
+        ) : isCloudflare ? (
+          <ol className="mt-5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">
+            <li>Create your zone in <strong>DNS → Zones</strong> and click <strong>Sync to Cloudflare</strong>.</li>
+            <li>Copy the two Cloudflare nameservers returned after syncing and set them at your domain registrar.</li>
+            <li>No glue records or open port 53 needed — Cloudflare serves your DNS globally over Anycast.</li>
+          </ol>
+        ) : (
+          <>
+            <ol className="mt-5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">
+              <li>Create the zone here first (DNS → Zones) so answers exist before you delegate.</li>
+              <li>At the registrar, replace the domain&apos;s nameservers with the hostnames above. If the NS hostnames are subdomains of the same domain, add glue A records{ip ? <> pointing at <b className="font-mono">{ip}</b></> : " pointing at this server's public IP"}.</li>
+              <li>Wait for propagation, then verify with DNS → Records → Propagation check (type NS).</li>
+            </ol>
+            {info && pick(info, "instructions", "note", "hint") && <p className={`mt-3 ${noteCls}`}>{pick(info, "instructions", "note", "hint")}</p>}
+          </>
+        )}
       </section>
 
-      {role === "super_admin" && (
+      {role === "super_admin" && !externalActive && (
         <section className={`${card} p-5`}>
           <h3 className="mb-1 text-[15px] font-extrabold tracking-tight">Edit nameserver hostnames</h3>
           <p className={`mb-4 ${noteCls}`}>One hostname per line (ns1 + ns2 minimum). Saving updates the NS records the panel publishes; registrar settings are still yours to change.</p>
@@ -1051,14 +1122,16 @@ function useMail(demo: boolean, setMsg: (m: Msg) => void, need: { domains?: bool
 export function EmailSectionPage({ section, demo, role, websites, go }: {
   section: string; demo: boolean; role: PanelRole; websites: Website[]; go: (p: string) => void;
 }) {
+  if (section === "relay") return <SmtpRelayPanel demo={demo} role={role} go={go} />;
+  const cgnat = <CgnatEmailBanner demo={demo} go={go} />;
   switch (section) {
-    case "forwarders": return <EmailForwardersPage demo={demo} role={role} />;
-    case "autoresponders": return <EmailAutorespondersPage demo={demo} />;
-    case "webmail": return <EmailWebmailPage demo={demo} />;
-    case "queue": return <EmailQueuePage demo={demo} />;
-    case "deliverability": return <EmailDeliverabilityPage demo={demo} websites={websites} go={go} />;
-    case "settings": return <EmailSettingsPage demo={demo} role={role} websites={websites} go={go} />;
-    default: return <EmailAccountsPage demo={demo} role={role} websites={websites} go={go} />;
+    case "forwarders": return <div className="space-y-4">{cgnat}<EmailForwardersPage demo={demo} role={role} /></div>;
+    case "autoresponders": return <div className="space-y-4">{cgnat}<EmailAutorespondersPage demo={demo} /></div>;
+    case "webmail": return <div className="space-y-4">{cgnat}<EmailWebmailPage demo={demo} /></div>;
+    case "queue": return <div className="space-y-4">{cgnat}<EmailQueuePage demo={demo} /></div>;
+    case "deliverability": return <div className="space-y-4">{cgnat}<EmailDeliverabilityPage demo={demo} websites={websites} go={go} /></div>;
+    case "settings": return <div className="space-y-4">{cgnat}<EmailSettingsPage demo={demo} role={role} websites={websites} go={go} /></div>;
+    default: return <div className="space-y-4">{cgnat}<EmailAccountsPage demo={demo} role={role} websites={websites} go={go} /></div>;
   }
 }
 
@@ -3016,14 +3089,14 @@ export function PhpManagerPage({ demo, role = "super_admin", websites = [], refr
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {versions.map((v) => (
           <article key={v.version}
-            className={`rounded-2xl p-4 ring-1 transition ${current?.version === v.version
-              ? "bg-teal-500/[.08] ring-mint-500/50 dark:bg-[#173a3a]"
-              : "bg-white ring-slate-900/[.06] hover:ring-mint-500/40 dark:bg-[#121c2e] dark:ring-white/10"}`}>
+            className={`rounded-lg border p-4 transition-colors ${current?.version === v.version
+              ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-100)]"
+              : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] hover:border-[var(--ds-gray-500)]"}`}>
             <button type="button" className="flex w-full items-start gap-3 text-left"
               onClick={() => setSelected(v.version)} aria-pressed={current?.version === v.version}>
-              <StockIcon slug="php" size={40} />
+              <StockIcon slug="php" size={24} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[17px] font-extrabold tracking-tight">PHP {v.version}</span>
+                <span className="block text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">PHP {v.version}</span>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {v.installed ? <Badge tone="green">● installed</Badge> : <Badge tone="red">not installed</Badge>}
                   {v.isDefault && <Badge tone="amber">default</Badge>}
@@ -3307,21 +3380,22 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
         <Banner msg={msg} />
         {demo && <Banner msg={{ kind: "err", text: "Demo mode — sample IPs/PHP versions are shown so you can see the form; creating is disabled." }} />}
         <section className={`${card} mx-auto max-w-[980px] overflow-hidden`}>
-          <div className="border-b border-slate-900/[.06] bg-gradient-to-r from-teal-500/[.10] via-transparent to-amber-400/[.10] px-6 py-5 dark:border-white/10">
+          <div className="border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-6 py-5">
             <div className="flex flex-wrap items-center gap-3">
-              <StockIcon slug="laptop" size={42} />
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+                <StockIcon slug="laptop" size={20} />
+              </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[17px] font-extrabold tracking-tight">Add website</h3>
+                <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">Add website</h3>
                 <p className={noteCls}>
-                  Domain, PHP version, IP address and — if you want — a one-click
-                  application, all in one go. Creates the web root, vhost, default
-                  DNS zone and mail domain.
+                  Use your own domain or claim a free instant subdomain, pick PHP version, IP address
+                  and — optionally — a one-click application.
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5 text-[11.5px] font-extrabold">
-                <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-900/10 dark:bg-white/[.06] dark:ring-white/15">1 · Domain &amp; PHP</span>
-                <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-900/10 dark:bg-white/[.06] dark:ring-white/15">2 · IP &amp; SSL</span>
-                <span className="rounded-full bg-white px-2.5 py-1 ring-1 ring-slate-900/10 dark:bg-white/[.06] dark:ring-white/15">3 · Application</span>
+              <div className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ds-gray-900)]">
+                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">1 · Domain &amp; PHP</span>
+                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">2 · IP &amp; SSL</span>
+                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">3 · Application</span>
               </div>
             </div>
           </div>
@@ -3418,11 +3492,12 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
             }
             setSubmitting(false); if (createdSite) finishCreate(createdSite);
           }}>
-            <label className="sm:col-span-2"><span className={labelCls}>Domain</span>
-              <input required value={form.domain} onChange={(e) => setForm({ ...form, domain: e.target.value })}
-                placeholder="example.com" className={`${inputCls} text-[15px] font-semibold`} autoFocus />
-              <span className={`mt-1 block ${noteCls}`}>Point the domain&apos;s DNS A record at this server (or the IP you pick below) for SSL.</span>
-            </label>
+            <DomainModeField
+              demo={demo}
+              domain={form.domain}
+              onDomainChange={(domain) => setForm((f) => ({ ...f, domain }))}
+              onSuggestSsl={(ssl) => setForm((f) => ({ ...f, ssl }))}
+            />
             <label><span className={labelCls}>PHP version</span>
               <select value={form.php_version} onChange={(e) => setForm({ ...form, php_version: e.target.value })} className={inputCls}>
                 {PHP_VERSION_OPTIONS.map((v) => (
@@ -3728,8 +3803,8 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
   );
 }
 
-export function DomainsSectionPage({ section, demo, websites, refresh, go }: {
-  section: string; demo: boolean; websites: Website[]; refresh: () => Promise<void>; go: (p: string) => void;
+export function DomainsSectionPage({ section, demo, role = "super_admin", websites, refresh, go }: {
+  section: string; demo: boolean; role?: PanelRole; websites: Website[]; refresh: () => Promise<void>; go: (p: string) => void;
 }) {
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, run } = useRunner(demo, setMsg);
@@ -3758,6 +3833,14 @@ export function DomainsSectionPage({ section, demo, websites, refresh, go }: {
       <span className="ml-auto"><button className={btnGhost} onClick={() => go("dns:zones")}>DNS zones →</button></span>
     </div>
   );
+
+  if (section === "free-subdomains") {
+    return <FreeSubdomainsPanel demo={demo} role={role} go={go} />;
+  }
+
+  if (section === "tunnel") {
+    return <PublicTunnelPanel demo={demo} role={role} />;
+  }
 
   if (section === "subdomains") {
     return (

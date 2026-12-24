@@ -4,25 +4,26 @@
 // Light/day is the default everywhere; `dark:` variants apply only after
 // the user selects Dark (see theme.ts). No page forces its own theme.
 import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { AlertTriangle, Check, Download, ExternalLink, Info, Search, X } from "lucide-react";
 import { StockIcon } from "./stock-icons";
 
 export const card =
-  "rounded-xl bg-white ring-1 ring-slate-200 dark:bg-[#0a0a0a] dark:ring-white/10";
+  "rounded-lg bg-[var(--ds-background-100)] border border-[var(--ds-gray-alpha-400)]";
 export const inputCls =
-  "w-full rounded-md bg-white px-3 py-2 text-[13.5px] text-ink ring-1 ring-slate-300 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-slate-900/50 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:ring-white/50";
-export const labelCls = "mb-1.5 block text-[12.5px] font-medium text-slate-700 dark:text-slate-200";
+  "w-full rounded-md bg-[var(--ds-background-100)] px-3 py-2 text-[13.5px] text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
+export const labelCls = "mb-1.5 block text-[12.5px] font-medium text-[var(--ds-gray-900)]";
 export const btnPrimary =
-  "inline-flex items-center justify-center gap-1.5 rounded-md bg-black px-3.5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-slate-800 disabled:opacity-50 dark:bg-white dark:text-black dark:hover:bg-slate-200";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-gray-1000)] px-3.5 py-2 text-[13px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-45";
 export const btnAccent = btnPrimary;
 export const btnGhost =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-medium text-slate-700 ring-1 ring-slate-900/10 transition-colors hover:bg-sand-100 hover:text-ink disabled:opacity-50 dark:bg-white/[.04] dark:text-slate-200 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-background-100)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] border border-[var(--ds-gray-alpha-400)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)] disabled:opacity-45";
 export const btnDanger =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-[12.5px] font-medium text-red-700 ring-1 ring-red-600/25 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:bg-transparent dark:text-red-300";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-background-100)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ds-red-900)] border border-red-500/30 transition-colors hover:bg-[var(--ds-red-100)] disabled:opacity-45";
 export const btnDangerSolid =
-  "inline-flex items-center justify-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-2 text-[13px] font-semibold text-white transition-colors hover:bg-red-500 disabled:opacity-50";
-export const thCls = "px-4 py-2.5 font-semibold";
+  "inline-flex items-center justify-center gap-1.5 rounded-md bg-[var(--ds-red-700)] px-3.5 py-2 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-45";
+export const thCls = "px-4 py-2.5 font-medium";
 export const tdCls = "px-4 py-3";
-export const noteCls = "text-[12.5px] leading-relaxed text-slate-500 dark:text-slate-400";
+export const noteCls = "text-[12.5px] leading-relaxed text-[var(--ds-gray-900)]";
 
 export const errText = (e: unknown) => (e instanceof Error ? e.message : "Request failed");
 export const DEMO_TEXT =
@@ -52,15 +53,19 @@ export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: num
     <div className="pointer-events-none fixed bottom-5 right-5 z-[90] flex w-[min(380px,calc(100vw-40px))] flex-col gap-2" role="status" aria-live="polite">
       {toasts.map((t) => (
         <div key={t.id}
-          className={`toast-in pointer-events-auto flex items-start gap-2.5 rounded-xl px-4 py-3 text-[13.5px] font-medium shadow-lg ring-1 ${
+          className={`toast-in pointer-events-auto flex items-start gap-2.5 rounded-lg border px-3.5 py-3 text-[13px] font-medium shadow-[var(--ds-shadow-menu)] ${
             t.kind === "ok"
-              ? "bg-emerald-600 text-white ring-emerald-700/40"
+              ? "border-emerald-500/30 bg-[var(--ds-background-100)] text-[var(--ds-gray-1000)]"
               : t.kind === "err"
-                ? "bg-red-600 text-white ring-red-700/40"
-                : "bg-[#0b1424] text-white ring-white/10 dark:bg-slate-100 dark:text-slate-900"}`}>
-          <span aria-hidden className="mt-px shrink-0 font-bold">{t.kind === "ok" ? "✓" : t.kind === "err" ? "⚠" : "ℹ"}</span>
+                ? "border-red-500/30 bg-[var(--ds-red-700)] text-white"
+                : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-1000)]"}`}>
+          <span aria-hidden className={`mt-0.5 shrink-0 ${t.kind === "ok" ? "text-[var(--ds-green-700)]" : t.kind === "err" ? "text-white" : "text-[var(--ds-blue-700)]"}`}>
+            {t.kind === "ok" ? <Check size={15} strokeWidth={2} /> : t.kind === "err" ? <AlertTriangle size={15} strokeWidth={1.75} /> : <Info size={15} strokeWidth={1.75} />}
+          </span>
           <span className="min-w-0 flex-1 leading-snug">{t.text}</span>
-          <button aria-label="Dismiss" onClick={() => dismiss(t.id)} className="shrink-0 opacity-70 transition hover:opacity-100">✕</button>
+          <button aria-label="Dismiss" onClick={() => dismiss(t.id)} className="shrink-0 opacity-60 transition hover:opacity-100">
+            <X size={14} strokeWidth={1.75} />
+          </button>
         </div>
       ))}
     </div>
@@ -70,16 +75,16 @@ export function Toasts({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: num
 /* ---------------- badges / status ---------------- */
 export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: string }) {
   const tones: Record<string, string> = {
-    green: "bg-emerald-500/10 text-emerald-700 ring-emerald-600/25 dark:text-emerald-300",
-    amber: "bg-amber-500/10 text-amber-700 ring-amber-600/25 dark:text-amber-300",
-    red: "bg-red-500/10 text-red-700 ring-red-600/25 dark:text-red-300",
-    slate: "bg-slate-500/10 text-slate-600 ring-slate-500/25 dark:text-slate-300",
-    teal: "bg-teal-500/10 text-teal-700 ring-teal-600/25 dark:text-teal-300",
-    blue: "bg-blue-500/10 text-blue-700 ring-blue-600/25 dark:text-blue-300",
-    violet: "bg-violet-500/10 text-violet-700 ring-violet-600/25 dark:text-violet-300",
+    green: "bg-[var(--ds-green-100)] text-[var(--ds-green-900)] border-emerald-500/20",
+    amber: "bg-[var(--ds-amber-100)] text-[var(--ds-amber-900)] border-amber-500/20",
+    red: "bg-[var(--ds-red-100)] text-[var(--ds-red-900)] border-red-500/20",
+    slate: "bg-[var(--ds-gray-100)] text-[var(--ds-gray-900)] border-[var(--ds-gray-alpha-400)]",
+    teal: "bg-[var(--ds-gray-100)] text-[var(--ds-gray-1000)] border-[var(--ds-gray-alpha-400)]",
+    blue: "bg-[var(--ds-blue-100)] text-[var(--ds-blue-900)] border-blue-500/20",
+    violet: "bg-purple-500/10 text-purple-700 border-purple-500/20 dark:text-purple-300",
   };
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-semibold ring-1 ${tones[tone] ?? tones.slate}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-medium ${tones[tone] ?? tones.slate}`}>
       {children}
     </span>
   );
@@ -99,12 +104,12 @@ export function PageHeader({ icon, title, sub, actions }: {
   return (
     <div className="flex flex-wrap items-center gap-3">
       {icon && (
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-white ring-1 ring-slate-900/[.06] dark:bg-white/[.05] dark:ring-white/10">
-          <StockIcon slug={icon} size={26} />
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+          <StockIcon slug={icon} size={18} />
         </span>
       )}
       <div className="min-w-0">
-        <h2 className="text-[18px] font-semibold leading-tight tracking-tight">{title}</h2>
+        <h2 className="text-[18px] font-semibold leading-tight tracking-[-0.025em] text-[var(--ds-gray-1000)]">{title}</h2>
         {sub && <p className={noteCls}>{sub}</p>}
       </div>
       {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
@@ -117,14 +122,18 @@ export function StatStrip({ items }: { items: StatItem[] }) {
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {items.map((s, i) => (
-        <div key={`${s.label}-${i}`} className={`${card} flex items-center gap-3 px-4 py-3.5 shadow-[inset_0_3px_0_#14806f,0_1px_2px_rgba(16,24,40,.05),0_12px_32px_-20px_rgba(16,24,40,.22)] transition duration-150 hover:-translate-y-0.5 hover:shadow-[inset_0_3px_0_#14806f,0_16px_32px_-20px_rgba(16,24,40,.35)] dark:shadow-[inset_0_3px_0_#2dd4bf]`}>
-          {s.icon && <StockIcon slug={s.icon} size={34} />}
+        <div key={`${s.label}-${i}`} className={`${card} flex items-center gap-3 px-4 py-3.5 transition-colors hover:border-[var(--ds-gray-500)]`}>
+          {s.icon && (
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+              <StockIcon slug={s.icon} size={18} />
+            </span>
+          )}
           <div className="min-w-0">
-            <div className="truncate text-[11px] font-bold uppercase tracking-wider text-slate-400">{s.label}</div>
-            <div className="truncate text-[20px] font-extrabold leading-tight tracking-tight tabular-nums">{s.value}</div>
-            {s.sub && <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">{s.sub}</div>}
+            <div className="truncate text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--ds-gray-900)]">{s.label}</div>
+            <div className="truncate font-mono text-[20px] font-semibold leading-tight tracking-[-0.03em] text-[var(--ds-gray-1000)] tabular-nums">{s.value}</div>
+            {s.sub && <div className="truncate text-[12px] text-[var(--ds-gray-900)]">{s.sub}</div>}
           </div>
-          {s.tone && <span className="ml-auto"><Badge tone={s.tone}>{s.tone === "green" ? "●" : "●"}</Badge></span>}
+          {s.tone && <span className="ml-auto"><Badge tone={s.tone}>●</Badge></span>}
         </div>
       ))}
     </div>
@@ -136,10 +145,12 @@ export function SearchInput({ value, onChange, placeholder, width = "w-[240px]" 
 }) {
   return (
     <div className={`relative max-w-full ${width}`}>
-      <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[14px] text-slate-400">⌕</span>
+      <span aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ds-gray-700)]">
+        <Search size={14} strokeWidth={1.75} />
+      </span>
       <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
         aria-label={placeholder}
-        className="w-full rounded-[10px] bg-white py-2.5 pl-9 pr-3 text-[13.5px] ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15 dark:text-slate-100" />
+        className="w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] py-2 pl-9 pr-3 text-[13px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]" />
     </div>
   );
 }
@@ -171,16 +182,18 @@ export function Modal({ title, sub, onClose, children, wide = false, hideClose =
   }, [hideClose, onClose]);
   return (
     <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px]" onClick={onClose}>
-      <div className={`${card} modal-in my-auto w-full ${wide ? "max-w-[720px]" : "max-w-[460px]"} p-6`}
+      <div className={`${card} modal-in my-auto w-full ${wide ? "max-w-[720px]" : "max-w-[460px]"} p-6 shadow-[var(--ds-shadow-menu)]`}
         onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-[17px] font-extrabold tracking-tight">{title}</h2>
+            <h2 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{title}</h2>
             {sub && <p className={`mt-0.5 ${noteCls}`}>{sub}</p>}
           </div>
           {!hideClose && (
             <button onClick={onClose} aria-label="Close"
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-slate-400 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-slate-700 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white">✕</button>
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+              <X size={14} strokeWidth={1.75} />
+            </button>
           )}
         </div>
         {children}
@@ -195,9 +208,9 @@ export function ConfirmModal({ title, body, confirmLabel, busy, onCancel, onConf
 }) {
   return (
     <Modal title={title} onClose={onCancel}>
-      <p className="text-[14px] leading-relaxed text-slate-600 dark:text-slate-300">{body}</p>
+      <p className="text-[13.5px] leading-relaxed text-[var(--ds-gray-900)]">{body}</p>
       {children}
-      <div className="mt-6 flex justify-end gap-2">
+      <div className="-mx-6 -mb-6 mt-6 flex justify-end gap-2 rounded-b-lg border-t border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-6 py-3.5">
         <button className={btnGhost} onClick={onCancel} disabled={busy}>Cancel</button>
         <button className={btnDangerSolid} onClick={onConfirm} disabled={busy}>{busy ? "Working…" : confirmLabel}</button>
       </div>
@@ -209,9 +222,11 @@ export function EmptyState({ icon, title, sub, action }: {
   icon: string; title: string; sub: string; action?: ReactNode;
 }) {
   return (
-    <div className="m-3 grid place-items-center rounded-2xl border-2 border-dashed border-slate-900/10 bg-sand-50/70 px-6 py-12 text-center dark:border-white/10 dark:bg-white/[.02]">
-      <StockIcon slug={icon} size={64} />
-      <h3 className="mt-4 text-[16px] font-extrabold tracking-tight">{title}</h3>
+    <div className="m-3 grid place-items-center rounded-lg border border-dashed border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-6 py-12 text-center">
+      <span className="grid h-12 w-12 place-items-center rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+        <StockIcon slug={icon} size={22} />
+      </span>
+      <h3 className="mt-4 text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{title}</h3>
       <p className={`mx-auto mt-1 max-w-[420px] ${noteCls}`}>{sub}</p>
       {action && <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
@@ -221,14 +236,14 @@ export function EmptyState({ icon, title, sub, action }: {
 export function TableHead({ cols }: { cols: string[] }) {
   return (
     <thead>
-      <tr className="border-b border-slate-900/[.06] bg-sand-100/80 text-left text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:border-white/10 dark:bg-white/[.04] dark:text-slate-400">
+      <tr className="border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-left text-[11px] font-medium uppercase tracking-[0.04em] text-[var(--ds-gray-900)]">
         {cols.map((c) => <th key={c} className={thCls}>{c}</th>)}
       </tr>
     </thead>
   );
 }
 export const emptyRow = (cols: number, text: string) => (
-  <tr><td colSpan={cols} className="px-5 py-10 text-center text-[13.5px] text-slate-500 dark:text-slate-400">{text}</td></tr>
+  <tr><td colSpan={cols} className="px-5 py-10 text-center text-[13px] text-[var(--ds-gray-900)]">{text}</td></tr>
 );
 
 /* ---------------- formatting ---------------- */
@@ -261,24 +276,24 @@ export function PageShell({ icon, title, sub, features, tip, actions, children }
   return (
     <div className="space-y-4">
       <div className={`${card} overflow-hidden`}>
-        <div className="relative flex flex-wrap items-center gap-3.5 px-5 py-4 pl-6"><span aria-hidden className="absolute inset-y-0 left-0 w-1.5 bg-pine-700 dark:bg-mint-500" />
-          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-sand-50 shadow-[inset_0_1px_0_rgba(255,255,255,.9),0_8px_18px_-12px_rgba(16,24,40,.4)] ring-1 ring-slate-900/[.07] dark:bg-white/[.05] dark:shadow-none dark:ring-white/10">
-            <StockIcon slug={icon} size={42} />
+        <div className="flex flex-wrap items-center gap-3.5 px-5 py-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+            <StockIcon slug={icon} size={20} />
           </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-[21px] font-extrabold leading-tight tracking-tight">{title}</h2>
-            <p className="mt-0.5 max-w-[760px] text-[13px] leading-relaxed text-slate-500 dark:text-slate-400">{sub}</p>
+            <h2 className="text-[19px] font-semibold leading-tight tracking-[-0.025em] text-[var(--ds-gray-1000)]">{title}</h2>
+            <p className="mt-0.5 max-w-[760px] text-[13px] leading-relaxed text-[var(--ds-gray-900)]">{sub}</p>
             {!!features?.length && (
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {features.map((f) => <Badge key={f} tone="teal">{f}</Badge>)}
+              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                {features.map((f) => <Badge key={f} tone="slate">{f}</Badge>)}
               </div>
             )}
           </div>
           {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
         </div>
         {tip && (
-          <p className="border-t border-slate-900/[.06] bg-sand-50/80 px-5 py-2.5 text-[12.5px] leading-relaxed text-slate-500 dark:border-white/10 dark:bg-white/[.02] dark:text-slate-400">
-            <b className="text-pine-700 dark:text-mint-400">Tip:</b> {tip}
+          <p className="border-t border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-5 py-2.5 text-[12.5px] leading-relaxed text-[var(--ds-gray-900)]">
+            <b className="font-medium text-[var(--ds-gray-1000)]">Tip:</b> {tip}
           </p>
         )}
       </div>
@@ -486,8 +501,8 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
               title="The app is still starting — this unlocks when it responds">
               <Spinner /> Starting… wait
             </button>
-          ) : linkUrl && <a className={btnAccent} href={linkUrl} target="_blank" rel="noreferrer">Open App ↗</a>}
-          {!starting && linkAdminUrl && linkAdminUrl !== linkUrl && <a className={btnPrimary} href={linkAdminUrl} target="_blank" rel="noreferrer">Admin ↗</a>}
+          ) : linkUrl && <a className={btnAccent} href={linkUrl} target="_blank" rel="noreferrer">Open App <ExternalLink size={13} strokeWidth={1.75} /></a>}
+          {!starting && linkAdminUrl && linkAdminUrl !== linkUrl && <a className={btnPrimary} href={linkAdminUrl} target="_blank" rel="noreferrer">Admin <ExternalLink size={13} strokeWidth={1.75} /></a>}
           {onClose && <button className={btnGhost} onClick={onClose}>Hide</button>}
         </div>
       </div>
@@ -530,7 +545,7 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
       ) : <p className={`px-5 pb-3 ${noteCls}`}>{hint}</p>)}
       <div className="flex flex-wrap gap-2 border-t border-emerald-600/15 px-5 py-3.5">
         <button className={btnGhost} onClick={() => copy("all", text)}>{copied === "all" ? "Copied ✓" : copied === "failed:all" ? "Copy failed — select the text manually" : "Copy all details"}</button>
-        <button className={btnGhost} onClick={download}>⬇ Download credentials</button>
+        <button className={btnGhost} onClick={download}><Download size={13} strokeWidth={1.75} /> Download credentials</button>
         <span className="ml-auto text-[12px] font-bold text-amber-700 dark:text-amber-300">⚠ Shown once — store in a password manager</span>
       </div>
     </section>
