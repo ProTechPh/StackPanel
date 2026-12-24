@@ -8,25 +8,25 @@ beforeEach(() => {
 });
 
 describe("initialDark", () => {
-  it("defaults to light when nothing is stored", () => {
-    expect(initialDark()).toBe(false);
+  it("defaults to dark when nothing is stored", () => {
+    expect(initialDark()).toBe(true);
   });
 
-  it("is dark only for a stored dark choice", () => {
+  it("stays dark for a stored dark choice", () => {
     localStorage.setItem(THEME_KEY, "dark");
     expect(initialDark()).toBe(true);
   });
 
-  it("treats any other stored value as light", () => {
+  it("is light only for a stored light choice", () => {
     localStorage.setItem(THEME_KEY, "light");
     expect(initialDark()).toBe(false);
   });
 
-  it("falls back to light when storage throws", () => {
+  it("falls back to dark when storage throws", () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(initialDark()).toBe(false);
+    expect(initialDark()).toBe(true);
     vi.restoreAllMocks();
   });
 });

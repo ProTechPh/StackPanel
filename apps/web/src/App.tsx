@@ -353,14 +353,12 @@ async function loadRuntimeBranding(onVersion?: (v: string) => void) {
 }
 
 function LogoMark() {
-  // rc25 final logo: icon-only fox L in the panel (full lockup is website-only).
-  // rc26: beside it "StackPanel" with "Web Control" underneath (see Logo).
-  return <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-9 w-9 shrink-0 object-contain" />;
+  return <img src="/favicon.svg" alt="" aria-hidden className="h-8 w-8 shrink-0 rounded-md object-contain" />;
 }
 function Logo({ light = false }: { light?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-8 w-8 shrink-0 object-contain" />
+      <img src="/favicon.svg" alt="" aria-hidden className="h-8 w-8 shrink-0 rounded-md object-contain" />
       <span className="min-w-0 leading-tight">
         <span className={`block truncate text-[15px] font-semibold tracking-[-0.025em] ${light ? "text-white" : "text-[var(--ds-gray-1000)]"}`}>{runtimeBrand.logoText || runtimeBrand.name || brand.name}</span>
         <span className={`block text-[10px] font-medium uppercase tracking-[.12em] ${light ? "text-white/50" : "text-[var(--ds-gray-900)]"}`}>{brand.subtitle}</span>

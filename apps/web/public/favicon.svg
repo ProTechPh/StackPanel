@@ -1,11 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="StackPanel">
   <title>StackPanel</title>
-  <!-- Top isometric diamond plane (Warm Terracotta) -->
-  <polygon points="128,21 232,77 128,133 24,77" fill="#D97742" />
-  <!-- Middle split chevron plane (Deep Teal) -->
-  <polygon points="24,97 121,149.2 121,183.2 24,131" fill="#0E7C86" />
-  <polygon points="135,149.2 232,97 232,131 135,183.2" fill="#0E7C86" />
-  <!-- Bottom split chevron plane (Dark Slate Teal) -->
-  <polygon points="24,149 121,201.2 121,235.2 24,183" fill="#094F56" />
-  <polygon points="135,201.2 232,149 232,183 135,235.2" fill="#094F56" />
+  <rect width="256" height="256" rx="56" fill="#0A0A0A" />
+  <rect x="4" y="4" width="248" height="248" rx="52" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="4" />
+  <polygon points="128,44 208,87 128,130 48,87" fill="#FFFFFF" />
+  <polygon points="48,113 122,153 122,179 48,139" fill="#A1A1A1" />
+  <polygon points="134,153 208,113 208,139 134,179" fill="#A1A1A1" />
+  <polygon points="48,155 122,195 122,221 48,181" fill="#525252" />
+  <polygon points="134,195 208,155 208,181 134,221" fill="#525252" />
 </svg>

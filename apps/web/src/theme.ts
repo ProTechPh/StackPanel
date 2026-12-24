@@ -13,12 +13,12 @@
 export const THEME_KEY = "stackpanel-theme";
 export type ThemeChoice = "light" | "dark";
 
-/** Initial dark state: true ONLY if the user previously chose dark. */
+/** Initial dark state: defaults to dark unless the user explicitly chose light. */
 export function initialDark(): boolean {
   try {
-    return localStorage.getItem(THEME_KEY) === "dark";
+    return localStorage.getItem(THEME_KEY) !== "light";
   } catch {
-    return false; // storage unavailable -> light default
+    return true; // storage unavailable -> dark default
   }
 }
 

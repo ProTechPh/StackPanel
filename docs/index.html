@@ -25,18 +25,20 @@
     }
 
     :root {
-      --bg-dark: #0a0a0a;
-      --bg-dark-2: #111111;
-      --bg-light: #fafafa;
-      --surface: #ffffff;
+      color-scheme: dark;
+      --bg-dark: #000000;
+      --bg-dark-2: #0a0a0a;
+      --bg-light: #000000;
+      --surface: #0a0a0a;
+      --surface-elevated: #111111;
       --accent: #0070f3;
-      --green: #0a7b34;
+      --green: #46a758;
       --green-bright: #46a758;
-      --ink: #171717;
-      --ink-muted: #525252;
-      --ink-subtle: #737373;
-      --border: rgba(0, 0, 0, 0.08);
-      --border-strong: rgba(0, 0, 0, 0.14);
+      --ink: #ededed;
+      --ink-muted: #a1a1a1;
+      --ink-subtle: #888888;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.18);
       --border-dark: rgba(255, 255, 255, 0.12);
       --radius-lg: 12px;
       --radius: 8px;
@@ -46,10 +48,10 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
+    html { scroll-behavior: smooth; background: #000000; }
     body {
       font-family: var(--sans);
-      background: var(--bg-light);
+      background: var(--bg-dark);
       color: var(--ink);
       line-height: 1.6;
       -webkit-font-smoothing: antialiased;
@@ -159,11 +161,11 @@
     }
     .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.3); }
     .btn-dark {
-      background: #171717;
-      color: #ffffff;
-      border-color: #171717;
+      background: #ffffff;
+      color: #0a0a0a;
+      border-color: #ffffff;
     }
-    .btn-dark:hover { background: #2e2e2e; }
+    .btn-dark:hover { background: #e5e5e5; }
 
     /* Monochrome Architectural Hero */
     .hero {
@@ -413,18 +415,18 @@
     }
     .b-card:hover {
       border-color: var(--border-strong);
-      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+      background: var(--surface-elevated);
     }
     .b-card.dark {
-      background: var(--bg-dark);
+      background: #111111;
       color: #ededed;
-      border-color: var(--border-dark);
+      border-color: var(--border-strong);
     }
     .b-card.dark p { color: #a1a1a1; }
     .b-card.teal {
-      background: #171717;
+      background: #111111;
       color: #ededed;
-      border-color: var(--border-dark);
+      border-color: var(--border-strong);
     }
     .b-card.teal p { color: #a1a1a1; }
 
@@ -443,7 +445,7 @@
       justify-content: center;
       font-size: 18px;
       margin-bottom: 16px;
-      background: #f2f2f2;
+      background: rgba(255, 255, 255, 0.05);
       border: 1px solid var(--border);
     }
     .b-card.dark .b-icon,
@@ -525,8 +527,8 @@
       gap: 8px;
       padding: 7px 12px;
       border-radius: var(--radius-sm);
-      border: 1px solid var(--border-strong);
-      background: var(--surface);
+      border: 1px solid var(--border);
+      background: #0a0a0a;
       color: var(--ink-muted);
       font-size: 13px;
       font-weight: 500;
@@ -538,12 +540,12 @@
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: #d4d4d4;
+      background: #404040;
     }
     .mod-pill.on {
-      border-color: #171717;
-      background: #171717;
-      color: #ffffff;
+      border-color: #ffffff;
+      background: #ffffff;
+      color: #0a0a0a;
     }
     .mod-pill.on .dot-ind { background: var(--green-bright); }
 
@@ -625,11 +627,10 @@
       background: var(--surface);
     }
     .cmp-card.win {
-      border: 1px solid #171717;
-      background: var(--surface);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      background: #111111;
     }
-    .cmp-card h3 { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 18px; display: flex; align-items: center; gap: 10px; }
+    .cmp-card h3 { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; color: #ffffff; margin-bottom: 18px; display: flex; align-items: center; gap: 10px; }
     .cmp-list { list-style: none; display: grid; gap: 12px; }
     .cmp-list li { display: flex; align-items: flex-start; gap: 10px; font-size: 14.5px; color: var(--ink-muted); }
     .cmp-list .ic {
@@ -644,8 +645,8 @@
       flex-shrink: 0;
       margin-top: 2px;
     }
-    .ic.ok { background: #171717; color: #ffffff; }
-    .ic.no { background: #f2f2f2; color: #737373; }
+    .ic.ok { background: #ffffff; color: #0a0a0a; }
+    .ic.no { background: rgba(255, 255, 255, 0.08); color: #737373; }
 
     /* OS Support Chips */
     .os-grid {
@@ -727,7 +728,7 @@
   <div class="nav-wrap">
     <div class="nav-pill">
       <a class="brand" href="#">
-        <img src="assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" />
+        <img src="assets/website-logo/stackpanel-icon.svg" alt="StackPanel" />
         <div>StackPanel<small>Web Control</small></div>
       </a>
       <nav class="nav-links">
@@ -929,7 +930,7 @@
 
       <div class="compare-grid">
         <div class="cmp-card win">
-          <h3><img src="assets/website-logo/stackpanel-icon-transparent.png" alt="" style="width:28px;height:28px;" /> StackPanel</h3>
+          <h3><img src="assets/website-logo/stackpanel-icon.svg" alt="" style="width:28px;height:28px;" /> StackPanel</h3>
           <ul class="cmp-list">
             <li><span class="ic ok">✓</span><span><strong>100% Free Forever</strong> — AGPL-3.0 with unlimited accounts &amp; domains</span></li>
             <li><span class="ic ok">✓</span><span><strong>Security Included</strong> — Fail2ban, ClamAV, 2FA &amp; Argon2id out of the box</span></li>
@@ -988,7 +989,7 @@
     <div class="container">
       <div class="foot-row">
         <div class="foot-brand">
-          <img src="assets/website-logo/stackpanel-icon-transparent.png" alt="StackPanel" />
+          <img src="assets/website-logo/stackpanel-icon.svg" alt="StackPanel" />
           <span>StackPanel — Web Control · v1.2.8</span>
         </div>
         <div class="foot-links">
