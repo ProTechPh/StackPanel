@@ -724,6 +724,102 @@ export const api = {
   if (!res.ok) return parseError(res);
     return res.blob();
   },
+  async downloadFolderZip(websiteId: string, path: string): Promise<Blob> {
+    const token = getToken();
+    const res = await fetch(
+      `/api/v1/websites/${enc(websiteId)}/files/download-zip?path=${enc(path)}`,
+      { headers: token && token !== DEMO_TOKEN ? { Authorization: `Bearer ${token}` } : {} },
+    );
+    if (!res.ok) return parseError(res);
+    return res.blob();
+  },
+
+  /* Website, Database & Email tools */
+  getPhpIni: (websiteId: string) =>
+    request<{ data: { display_errors: boolean; max_input_vars: number; date_timezone: string; short_open_tag: boolean; allow_url_fopen: boolean; custom_directives: string }; preview: string }>(
+      `/api/v1/websites/${enc(websiteId)}/php-ini`),
+  savePhpIni: (websiteId: string, body: { display_errors: boolean; max_input_vars: number; date_timezone: string; short_open_tag: boolean; allow_url_fopen: boolean; custom_directives: string }) =>
+    request<{ ok: boolean; data: unknown; preview: string }>(`/api/v1/websites/${enc(websiteId)}/php-ini`, { method: "PUT", ...json(body) }),
+  getSiteControls: (websiteId: string) =>
+    request<ApiResponse<{
+      directory_privacy: { id: string; path: string; label: string; users: { username: string }[] }[];
+      error_pages: Record<string, string>;
+      blocked_ips: string[];
+      hotlink_enabled: boolean;
+      hotlink_allowed: string[];
+      hotlink_exts: string;
+      autoindex: boolean;
+      maintenance_mode: boolean;
+      maintenance_msg: string;
+    }>>(`/api/v1/websites/${enc(websiteId)}/controls`),
+  saveSiteControls: (websiteId: string, body: {
+    error_pages: Record<string, string>;
+    blocked_ips: string[];
+    hotlink_enabled: boolean;
+    hotlink_allowed: string[];
+    hotlink_exts: string;
+    autoindex: boolean;
+    maintenance_mode: boolean;
+    maintenance_msg: string;
+  }) => request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls`, { method: "PUT", ...json(body) }),
+  addDirPrivacy: (websiteId: string, body: { path: string; label: string; username: string; password: string }) =>
+    request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls/dir-privacy`, { method: "POST", ...json(body) }),
+  deleteDirPrivacy: (websiteId: string, ruleId: string) =>
+    request<ApiResponse<unknown>>(`/api/v1/websites/${enc(websiteId)}/controls/dir-privacy/${enc(ruleId)}`, { method: "DELETE" }),
+  toggleMaintenance: (websiteId: string, enabled: boolean, message?: string) =>
+    request<{ ok: boolean; maintenance_mode: boolean; maintenance_msg: string }>(
+      `/api/v1/websites/${enc(websiteId)}/maintenance`, { method: "POST", ...json({ enabled, message }) }),
+  siteDiskUsage: (websiteId: string) =>
+    request<ApiResponse<{ domain: string; total_bytes: number; total_files: number; folders: { name: string; path: string; bytes: number; files: number; pct: number }[] }>>(
+      `/api/v1/websites/${enc(websiteId)}/disk-usage`),
+  siteAnalytics: (websiteId: string) =>
+    request<ApiResponse<{
+      domain: string; total_requests: number; unique_visitors: number; total_bytes: number;
+      status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
+      top_paths: { key: string; count: number }[];
+      top_ips: { key: string; count: number }[];
+      recent: { ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
+    }>>(`/api/v1/websites/${enc(websiteId)}/analytics`),
+  getSiteGit: (websiteId: string) =>
+    request<ApiResponse<{
+      site_id: string; domain: string; repo_url: string; branch: string; subfolder: string;
+      webhook_token: string; last_deploy_at?: string; last_status?: string; last_output?: string;
+    } | null>>(`/api/v1/websites/${enc(websiteId)}/git`),
+  saveSiteGit: (websiteId: string, body: { repo_url: string; branch: string; subfolder: string }) =>
+    request<ApiResponse<{
+      site_id: string; domain: string; repo_url: string; branch: string; subfolder: string;
+      webhook_token: string; last_deploy_at?: string; last_status?: string; last_output?: string;
+    }>>(`/api/v1/websites/${enc(websiteId)}/git`, { method: "PUT", ...json(body) }),
+  deleteSiteGit: (websiteId: string) =>
+    request<{ ok: boolean }>(`/api/v1/websites/${enc(websiteId)}/git`, { method: "DELETE" }),
+  deploySiteGit: (websiteId: string) =>
+    request<{ ok: boolean; error?: string; data: { last_deploy_at?: string; last_status?: string; last_output?: string } }>(
+      `/api/v1/websites/${enc(websiteId)}/git/deploy`, { method: "POST", ...json({}) }),
+  runSiteTerminal: (websiteId: string, command: string, cwd: string) =>
+    request<ApiResponse<{ cwd: string; exit_code: number; output: string }>>(
+      `/api/v1/websites/${enc(websiteId)}/terminal`, { method: "POST", ...json({ command, cwd }) }),
+  createStagingSite: (websiteId: string, subdomain = "staging") =>
+    request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/staging`, { method: "POST", ...json({ subdomain }) }),
+  listRemoteDbHosts: () =>
+    request<ApiResponse<Resource[]>>("/api/v1/databases/remote-hosts"),
+  addRemoteDbHost: (host: string, comment = "") =>
+    request<ApiResponse<Resource>>("/api/v1/databases/remote-hosts", { method: "POST", ...json({ host, comment }) }),
+  deleteRemoteDbHost: (id: string) =>
+    request<{ ok: boolean }>(`/api/v1/databases/remote-hosts/${enc(id)}`, { method: "DELETE" }),
+  getMailRouting: () =>
+    request<ApiResponse<{ domain: string; mode: "local" | "remote" | "auto" }[]>>("/api/v1/mail/routing"),
+  saveMailRouting: (domain: string, mode: "local" | "remote" | "auto") =>
+    request<{ ok: boolean }>("/api/v1/mail/routing", { method: "PUT", ...json({ domain, mode }) }),
+  getMailCatchAll: () =>
+    request<ApiResponse<{ domain: string; action: "discard" | "fail" | "forward"; forward_to: string; fail_message: string }[]>>("/api/v1/mail/catchall"),
+  saveMailCatchAll: (body: { domain: string; action: "discard" | "fail" | "forward"; forward_to: string; fail_message: string }) =>
+    request<{ ok: boolean }>("/api/v1/mail/catchall", { method: "PUT", ...json(body) }),
+  getMailSpam: () =>
+    request<ApiResponse<{ enabled: boolean; threshold: number; action: "tag" | "junk" | "delete"; whitelist: string[]; blacklist: string[] }>>("/api/v1/mail/spam"),
+  saveMailSpam: (body: { enabled: boolean; threshold: number; action: "tag" | "junk" | "delete"; whitelist: string[]; blacklist: string[] }) =>
+    request<{ ok: boolean }>("/api/v1/mail/spam", { method: "PUT", ...json(body) }),
+  mailDeliveryLog: () =>
+    request<ApiResponse<{ time: string; recipient: string; status: "delivered" | "deferred" | "bounced"; detail: string }[]>>("/api/v1/mail/delivery-log"),
 
   /* System / monitoring / security */
   systemMetrics: () => request<ApiResponse<SystemMetrics>>("/api/v1/system/metrics"),
@@ -893,9 +989,9 @@ export const api = {
       `/api/v1/websites/${enc(websiteId)}/wordpress`, { method: "POST", ...json(body) }),
   phpSettings: (websiteId: string, body: Record<string, unknown>) =>
     request<ApiResponse<Website>>(`/api/v1/websites/${enc(websiteId)}/php-settings`, { method: "POST", ...json(body) }),
-  websiteLogs: (websiteId: string, type: string) =>
+  websiteLogs: (websiteId: string, type: string, lines = 200) =>
     request<ApiResponse<{ domain: string; type: string; lines: string }>>(
-      `/api/v1/websites/${enc(websiteId)}/logs?type=${enc(type)}&lines=200`),
+      `/api/v1/websites/${enc(websiteId)}/logs?type=${enc(type)}&lines=${lines}`),
   websiteUsage: (websiteId: string) =>
     request<ApiResponse<{ domain: string; disk_mb: number; bandwidth_mb: number; requests: number; note: string }>>(
       `/api/v1/websites/${enc(websiteId)}/usage`),

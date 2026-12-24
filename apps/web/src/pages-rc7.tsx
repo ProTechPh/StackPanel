@@ -355,9 +355,11 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
   async function download(e: FileEntry) {
     if (demo) { toast.err(DEMO_TEXT); return; }
     try {
-      const blob = await api.downloadFile(websiteId, e.path);
+      const blob = e.is_dir
+        ? await api.downloadFolderZip(websiteId, e.path)
+        : await api.downloadFile(websiteId, e.path);
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob); a.download = e.name;
+      a.href = URL.createObjectURL(blob); a.download = e.is_dir ? `${e.name}.zip` : e.name;
       document.body.appendChild(a); a.click(); a.remove();
       window.setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     } catch (err) { toast.err(errText(err)); }
@@ -582,7 +584,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
 
   const menuItems = (e: FileEntry): { label: string; danger?: boolean; run: () => void }[] => [
     { label: e.is_dir ? "Open folder" : isText(e) ? "Edit" : isImage(e) ? "Preview" : "Open", run: () => void openEntry(e) },
-    ...(e.is_dir ? [] : [{ label: "Download", run: () => void download(e) }]),
+    { label: e.is_dir ? "Download as .zip" : "Download", run: () => void download(e) },
     { label: "Copy", run: () => copyCut("copy", [e]) },
     { label: "Cut", run: () => copyCut("cut", [e]) },
     { label: "Rename", run: () => { setPrompt({ kind: "rename", entry: e }); setPromptValue(e.name); } },
@@ -697,6 +699,10 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
               </button>
               <button className={toolbarBtn} disabled={selectedEntries.length !== 1}
                 onClick={() => { const e = selectedEntries[0]; setPrompt({ kind: "rename", entry: e }); setPromptValue(e.name); }}>Rename</button>
+              <button className={toolbarBtn} disabled={selectedEntries.length !== 1}
+                onClick={() => void download(selectedEntries[0])}>
+                {selectedEntries.length === 1 && selectedEntries[0].is_dir ? "Download .zip" : "Download"}
+              </button>
               <button className={toolbarBtn} disabled={!selectedEntries.length}
                 onClick={() => { setPrompt({ kind: "zip", entries: selectedEntries }); setPromptValue("archive.zip"); }}>Compress</button>
               <button className={toolbarBtn} disabled={selectedEntries.length !== 1 || !isZip(selectedEntries[0])}

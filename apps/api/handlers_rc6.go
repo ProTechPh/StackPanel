@@ -33,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -1863,7 +1864,10 @@ func (a *app) handleDockerStackActionRC6(action string) http.HandlerFunc {
 func (a *app) phpMyAdminInfo() map[string]any {
 	installed := false
 	status := "not_installed"
-	pmaURL := strings.TrimSuffix(getenv("STACK_PHPMYADMIN_URL"), "/")
+	pmaURL := strings.TrimSpace(getenv("STACK_PHPMYADMIN_URL"))
+	if strings.HasSuffix(pmaURL, "/phpmyadmin") {
+		pmaURL += "/"
+	}
 	if pmaURL != "" {
 		installed, status = true, "installed"
 	} else {
@@ -1884,9 +1888,9 @@ func (a *app) phpMyAdminInfo() map[string]any {
 			if a.store.Setting("panel_https") == "1" {
 				scheme = "https"
 			}
-			pmaURL = scheme + "://" + host + "/phpmyadmin"
+			pmaURL = scheme + "://" + host + "/phpmyadmin/"
 		} else {
-			pmaURL = "/phpmyadmin"
+			pmaURL = "/phpmyadmin/"
 		}
 	}
 	note := "Sign in with the database username + password."
@@ -1964,6 +1968,112 @@ func (a *app) pmaSignonSecret() string {
 	return secret
 }
 
+type pmaSSOCred struct {
+	User      string
+	Pass      string
+	Database  string
+	ExpiresAt time.Time
+}
+
+var (
+	pmaSSOMu    sync.Mutex
+	pmaSSOCreds = map[string]pmaSSOCred{}
+)
+
+const pmaSignonScriptPHP = `<?php
+// Managed by StackPanel — one-time phpMyAdmin auto-login bridge.
+declare(strict_types=1);
+$token = isset($_GET['stack_token']) ? trim((string)$_GET['stack_token']) : '';
+$db = isset($_GET['db']) ? trim((string)$_GET['db']) : '';
+if ($token === '') {
+    header('Location: /phpmyadmin/index.php');
+    exit;
+}
+$ctx = stream_context_create([
+    'http' => [
+        'method' => 'POST',
+        'header' => "Content-Type: application/json\r\n",
+        'content' => json_encode(['token' => $token]),
+        'timeout' => 5,
+        'ignore_errors' => true,
+    ],
+]);
+$raw = @file_get_contents('http://127.0.0.1:8090/api/v1/databases/phpmyadmin/verify', false, $ctx);
+$resp = is_string($raw) ? json_decode($raw, true) : null;
+$data = is_array($resp) && isset($resp['data']) && is_array($resp['data']) ? $resp['data'] : null;
+$user = is_array($data) && !empty($data['sso_username']) ? (string)$data['sso_username'] : '';
+$pass = is_array($data) && !empty($data['sso_password']) ? (string)$data['sso_password'] : '';
+if ($db === '' && is_array($data) && !empty($data['database'])) {
+    $db = (string)$data['database'];
+}
+if ($user === '' || $pass === '') {
+    header('Location: /phpmyadmin/index.php');
+    exit;
+}
+session_name('SignonSession');
+session_set_cookie_params([
+    'path' => '/phpmyadmin/',
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+session_start();
+// Host and port come from the panel's phpMyAdmin config defaults;
+// only the user and password go into the sign-on session.
+$_SESSION['PMA_single_signon_user'] = $user;
+$_SESSION['PMA_single_signon_password'] = $pass;
+session_write_close();
+setcookie('stackpanel_pma_sso', '1', [
+    'expires' => time() + 2700,
+    'path' => '/phpmyadmin/',
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+$target = '/phpmyadmin/index.php';
+if ($db !== '') {
+    $target .= '?route=/database/structure&db=' . rawurlencode($db);
+}
+header('Location: ' . $target);
+exit;
+`
+
+const pmaSignonConfPHP = `<?php
+// Managed by StackPanel — activates signon auth only when a StackPanel SSO
+// session cookie is present; direct /phpmyadmin/ visits still show cookie login.
+if (isset($_GET['stack_signon_clear'])) {
+    setcookie('stackpanel_pma_sso', '', [
+        'expires' => time() - 3600,
+        'path' => '/phpmyadmin/',
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+    unset($_COOKIE['stackpanel_pma_sso']);
+}
+if (!empty($_COOKIE['stackpanel_pma_sso']) && $_COOKIE['stackpanel_pma_sso'] === '1') {
+    $cfg['Servers'][1]['auth_type'] = 'signon';
+    $cfg['Servers'][1]['SignonSession'] = 'SignonSession';
+    $cfg['Servers'][1]['SignonURL'] = '/phpmyadmin/index.php?stack_signon_clear=1';
+    $cfg['Servers'][1]['LogoutURL'] = '/phpmyadmin/index.php?stack_signon_clear=1';
+}
+`
+
+func ensurePHPMASignonFiles() bool {
+	if _, err := os.Stat("/usr/share/phpmyadmin/index.php"); err != nil {
+		return false
+	}
+	if err := os.WriteFile("/usr/share/phpmyadmin/stack-signon.php", []byte(pmaSignonScriptPHP), 0o644); err != nil {
+		return false
+	}
+	// stackpanel-api.service uses UMask=0077, so explicitly chmod 0644 so php-fpm (www-data) can read them.
+	_ = os.Chmod("/usr/share/phpmyadmin/stack-signon.php", 0o644)
+	if _, err := os.Stat("/etc/phpmyadmin/conf.d"); err == nil {
+		if err := os.WriteFile("/etc/phpmyadmin/conf.d/stackpanel-sso.php", []byte(pmaSignonConfPHP), 0o644); err != nil {
+			return false
+		}
+		_ = os.Chmod("/etc/phpmyadmin/conf.d/stackpanel-sso.php", 0o644)
+	}
+	return true
+}
+
 func (a *app) handlePHPMyAdminToken(w http.ResponseWriter, r *http.Request) {
 	rec, ok := a.databaseForActor(w, r)
 	if !ok {
@@ -1983,8 +2093,9 @@ func (a *app) handlePHPMyAdminToken(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r.Context())
 	nonce := randomTokenHex(16)
 	exp := time.Now().Add(5 * time.Minute).Unix()
+	dbName := fieldStr(*rec, "name")
 	payload, _ := json.Marshal(map[string]any{
-		"db_id": rec.ID, "database": fieldStr(*rec, "name"),
+		"db_id": rec.ID, "database": dbName,
 		"username": fieldStr(*rec, "username"), "owner_id": actor.ID,
 		"exp": exp, "nonce": nonce,
 	})
@@ -1993,25 +2104,168 @@ func (a *app) handlePHPMyAdminToken(w http.ResponseWriter, r *http.Request) {
 	token := base64.RawURLEncoding.EncodeToString(payload) + "." +
 		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 	nonceHash := sha256.Sum256([]byte(nonce))
+	hashHex := hex.EncodeToString(nonceHash[:])
 	a.store.CreateResource("phpmyadmin_tokens", Resource{
 		OrganizationID: rec.OrganizationID, OwnerID: actor.ID,
-		Fields: map[string]any{"nonce_hash": hex.EncodeToString(nonceHash[:]),
+		Fields: map[string]any{"nonce_hash": hashHex,
 			"database_id": rec.ID, "expires_at": exp, "used": false}})
+
+	// Provision a short-lived ephemeral MariaDB user scoped strictly to this
+	// single database so phpMyAdmin can auto-login without storing the real DB password.
+	ssoReady := false
+	if a.prov != nil && validIdent(dbName) && ensurePHPMASignonFiles() {
+		ssoUser := "sp_sso_" + randomTokenHex(5)
+		ssoPass := "Sp" + randomTokenHex(12) + "!9"
+		sql := fmt.Sprintf(
+			"CREATE USER IF NOT EXISTS '%s'@'127.0.0.1' IDENTIFIED BY '%s';\n"+
+				"ALTER USER '%s'@'127.0.0.1' IDENTIFIED BY '%s';\n"+
+				"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'127.0.0.1';\n"+
+				"CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';\n"+
+				"ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';\n"+
+				"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';\n"+
+				"FLUSH PRIVILEGES;\n",
+			ssoUser, ssoPass, ssoUser, ssoPass, dbName, ssoUser,
+			ssoUser, ssoPass, ssoUser, ssoPass, dbName, ssoUser,
+		)
+		if _, err := a.runSQL(r.Context(), sql); err != nil {
+			a.log.Warn("phpmyadmin sso sql failed", "db", dbName, "err", err)
+		} else {
+			pmaSSOMu.Lock()
+			pmaSSOCreds[hashHex] = pmaSSOCred{
+				User: ssoUser, Pass: ssoPass, Database: dbName,
+				ExpiresAt: time.Now().Add(5 * time.Minute),
+			}
+			pmaSSOMu.Unlock()
+			ssoReady = true
+			// Clean up the ephemeral MariaDB user automatically after 45 minutes.
+			time.AfterFunc(45*time.Minute, func() {
+				dropSQL := fmt.Sprintf("DROP USER IF EXISTS '%s'@'127.0.0.1';\nDROP USER IF EXISTS '%s'@'localhost';\nFLUSH PRIVILEGES;\n", ssoUser, ssoUser)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, _ = a.runSQL(ctx, dropSQL)
+			})
+		}
+	}
+
 	base, _ := info["url"].(string)
+	if ssoReady && (strings.HasSuffix(base, "/phpmyadmin") || strings.HasSuffix(base, "/phpmyadmin/")) {
+		base = strings.TrimSuffix(base, "/") + "/stack-signon.php"
+	}
 	sep := "?"
 	if strings.Contains(base, "?") {
 		sep = "&"
 	}
 	tokenURL := base + sep + "stack_token=" + url.QueryEscape(token) +
-		"&db=" + url.QueryEscape(fieldStr(*rec, "name"))
+		"&db=" + url.QueryEscape(dbName)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "installed": true,
+		"ok": true, "installed": true, "sso": ssoReady,
 		"data": map[string]any{"url": tokenURL, "token": token,
-			"database": fieldStr(*rec, "name"), "username": fieldStr(*rec, "username"),
+			"database": dbName, "username": fieldStr(*rec, "username"),
 			"expires_at": time.Unix(exp, 0).UTC().Format(time.RFC3339)},
 		"url": tokenURL, "token": token,
 		"expires_at": time.Unix(exp, 0).UTC().Format(time.RFC3339),
-		"note":       "One-time sign-on link, valid 5 minutes. If phpMyAdmin asks, sign in with the database username + password (the panel never stores database passwords).",
+		"note":       "One-time sign-on link, valid 5 minutes.",
+	})
+}
+
+// handlePHPMyAdminAccountToken issues a 1-click SSO link that shows ALL
+// databases the signed-in account is allowed to access (all server databases
+// for super_admin; all owned databases for customer/reseller).
+func (a *app) handlePHPMyAdminAccountToken(w http.ResponseWriter, r *http.Request) {
+	info := a.phpMyAdminInfo()
+	if info["installed"] != true {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"ok": false, "installed": false, "status": "not_installed",
+			"url": info["url"], "instructions": info["instructions"],
+			"error": map[string]any{"code": "not_installed",
+				"message":    "phpMyAdmin is not installed on this server yet. " + info["instructions"].(string),
+				"request_id": requestIDFrom(r.Context())},
+		})
+		return
+	}
+	actor := userFrom(r.Context())
+	nonce := randomTokenHex(16)
+	exp := time.Now().Add(5 * time.Minute).Unix()
+	payload, _ := json.Marshal(map[string]any{
+		"db_id": "", "database": "", "username": actor.Email,
+		"owner_id": actor.ID, "exp": exp, "nonce": nonce,
+	})
+	mac := hmac.New(sha256.New, []byte(a.pmaSignonSecret()))
+	mac.Write(payload)
+	token := base64.RawURLEncoding.EncodeToString(payload) + "." +
+		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	nonceHash := sha256.Sum256([]byte(nonce))
+	hashHex := hex.EncodeToString(nonceHash[:])
+	a.store.CreateResource("phpmyadmin_tokens", Resource{
+		OrganizationID: actor.OrganizationID, OwnerID: actor.ID,
+		Fields: map[string]any{"nonce_hash": hashHex,
+			"database_id": "", "expires_at": exp, "used": false}})
+
+	ssoReady := false
+	if a.prov != nil && ensurePHPMASignonFiles() {
+		ssoUser := "sp_sso_" + randomTokenHex(5)
+		ssoPass := "Sp" + randomTokenHex(12) + "!9"
+		var sql strings.Builder
+		sql.WriteString(fmt.Sprintf(
+			"CREATE USER IF NOT EXISTS '%s'@'127.0.0.1' IDENTIFIED BY '%s';\n"+
+				"ALTER USER '%s'@'127.0.0.1' IDENTIFIED BY '%s';\n"+
+				"CREATE USER IF NOT EXISTS '%s'@'localhost' IDENTIFIED BY '%s';\n"+
+				"ALTER USER '%s'@'localhost' IDENTIFIED BY '%s';\n",
+			ssoUser, ssoPass, ssoUser, ssoPass, ssoUser, ssoPass, ssoUser, ssoPass,
+		))
+		if actor.Role == RoleSuperAdmin {
+			sql.WriteString(fmt.Sprintf(
+				"GRANT ALL PRIVILEGES ON *.* TO '%s'@'127.0.0.1' WITH GRANT OPTION;\n"+
+					"GRANT ALL PRIVILEGES ON *.* TO '%s'@'localhost' WITH GRANT OPTION;\n",
+				ssoUser, ssoUser,
+			))
+		} else {
+			for _, rec := range a.visibleResources(actor, "databases") {
+				dbName := fieldStr(rec, "name")
+				if validIdent(dbName) {
+					sql.WriteString(fmt.Sprintf(
+						"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'127.0.0.1';\n"+
+							"GRANT ALL PRIVILEGES ON `%s`.* TO '%s'@'localhost';\n",
+						dbName, ssoUser, dbName, ssoUser,
+					))
+				}
+			}
+		}
+		sql.WriteString("FLUSH PRIVILEGES;\n")
+		if _, err := a.runSQL(r.Context(), sql.String()); err != nil {
+			a.log.Warn("phpmyadmin account sso sql failed", "user", actor.Email, "err", err)
+		} else {
+			pmaSSOMu.Lock()
+			pmaSSOCreds[hashHex] = pmaSSOCred{
+				User: ssoUser, Pass: ssoPass, Database: "",
+				ExpiresAt: time.Now().Add(5 * time.Minute),
+			}
+			pmaSSOMu.Unlock()
+			ssoReady = true
+			time.AfterFunc(45*time.Minute, func() {
+				dropSQL := fmt.Sprintf("DROP USER IF EXISTS '%s'@'127.0.0.1';\nDROP USER IF EXISTS '%s'@'localhost';\nFLUSH PRIVILEGES;\n", ssoUser, ssoUser)
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				_, _ = a.runSQL(ctx, dropSQL)
+			})
+		}
+	}
+
+	base, _ := info["url"].(string)
+	if ssoReady && (strings.HasSuffix(base, "/phpmyadmin") || strings.HasSuffix(base, "/phpmyadmin/")) {
+		base = strings.TrimSuffix(base, "/") + "/stack-signon.php"
+	}
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	tokenURL := base + sep + "stack_token=" + url.QueryEscape(token)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "installed": true, "sso": ssoReady,
+		"data": map[string]any{"url": tokenURL, "token": token,
+			"expires_at": time.Unix(exp, 0).UTC().Format(time.RFC3339)},
+		"url": tokenURL, "token": token,
+		"expires_at": time.Unix(exp, 0).UTC().Format(time.RFC3339),
 	})
 }
 
@@ -2061,9 +2315,24 @@ func (a *app) handlePHPMyAdminVerify(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.store.UpdateResource("phpmyadmin_tokens", rec.ID, map[string]any{"used": true})
-			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
+			respData := map[string]any{
 				"database": claims["database"], "username": claims["username"],
-				"database_id": claims["db_id"], "owner_id": claims["owner_id"]}})
+				"database_id": claims["db_id"], "owner_id": claims["owner_id"],
+			}
+			// Pop ephemeral SSO credentials only for local bridge requests.
+			host, _, _ := net.SplitHostPort(r.RemoteAddr)
+			if host == "127.0.0.1" || host == "::1" || host == "" {
+				pmaSSOMu.Lock()
+				if cred, ok := pmaSSOCreds[hashHex]; ok {
+					delete(pmaSSOCreds, hashHex)
+					if time.Now().Before(cred.ExpiresAt) {
+						respData["sso_username"] = cred.User
+						respData["sso_password"] = cred.Pass
+					}
+				}
+				pmaSSOMu.Unlock()
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": respData})
 			return
 		}
 	}

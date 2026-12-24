@@ -93,7 +93,8 @@ func (p *Provisioner) serverNames(domain string, o SiteOpts) string {
 
 func (p *Provisioner) nginxVhostOpts(domain string, o SiteOpts) string {
 	doc := p.docRoot(domain)
-	logs := filepath.Join(p.siteDir(domain), "logs")
+	siteDir := p.siteDir(domain)
+	logs := filepath.Join(siteDir, "logs")
 	names := p.serverNames(domain, o)
 	if o.RedirectTo != "" {
 		code := o.RedirectCode
@@ -127,6 +128,7 @@ server {
     access_log %s/access.log;
     error_log %s/error.log;
     client_max_body_size %dm;
+    include %s/nginx-extras*.conf;
 
     location / {
         try_files $uri $uri/ /index.php?$query_string;
@@ -141,7 +143,7 @@ server {
     }
     location ~ /\.ht { deny all; }
 }
-`, names, doc, logs, logs, upload, sock)
+`, names, doc, logs, logs, upload, siteDir, sock)
 }
 
 func (p *Provisioner) phpPoolOpts(domain string, s PHPSettings) string {

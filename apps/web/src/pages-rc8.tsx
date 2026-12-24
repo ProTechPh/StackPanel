@@ -50,6 +50,11 @@ import { DomainModeField, FreeSubdomainsPanel } from "./free-subdomains";
 import { CgnatDnsBanner, PublicTunnelPanel } from "./tunnel";
 import { ExternalDNSProviderCard } from "./saas-and-dns";
 import { CgnatEmailBanner, SmtpRelayPanel } from "./smtp-relay";
+import {
+  EmailExtrasPanel, PhpIniEditorCard, RemoteDbAccessPanel, SiteControlsPanel,
+  SiteGitPanel, SiteMetricsPanel, SiteTerminalPanel, StagingAndMaintenanceCard,
+  WebsiteLogsPanel,
+} from "./site-tools";
 
 /* ===================================================================== */
 /* Submenu definitions (single source of truth for App.tsx sidebar)      */
@@ -64,7 +69,13 @@ export const SUBMENUS: Record<string, NavChild[]> = {
     c("add", "Add Website", "Create a website: domain, web root and vhost"),
     c("wordpress", "WordPress", "One-click WordPress installs"),
     c("ssl", "SSL Certificates", "Free Let's Encrypt HTTPS per website"),
-    c("php-settings", "PHP Settings", "Per-website PHP version and limits"),
+    c("php-settings", "PHP Settings & INI", "Per-website PHP version, limits, and .user.ini"),
+    c("logs", "Error & Access Logs", "Live tail and download Nginx & PHP logs"),
+    c("controls", "Security & Controls", "Directory Privacy, Error Pages, IP Blocker, Hotlink, Indexes"),
+    c("metrics", "Disk & Visitors", "Folder disk breakdown and traffic analytics"),
+    c("git", "Git Deploy", "Connect GitHub/GitLab repo with auto-deploy webhook"),
+    c("terminal", "Web Terminal", "Run PHP, Composer, WP-CLI, Git, and npm in-browser"),
+    c("staging", "Staging & Maintenance", "One-click staging clone and maintenance mode"),
   ],
   domains: [
     c("all", "All Domains", "Addon domains and every domain on the account"),
@@ -79,12 +90,16 @@ export const SUBMENUS: Record<string, NavChild[]> = {
     c("phpmyadmin", "phpMyAdmin", "Browser database manager, one-click login"),
     c("import-export", "Import / Export", "Download a SQL dump or import one"),
     c("users", "Users & Privileges", "Database users, passwords and privileges"),
+    c("remote", "Remote Access", "Whitelist external IPs for remote MariaDB connections"),
   ],
   email: [
     c("accounts", "Accounts", "Mailboxes on your domains"),
     c("relay", "SMTP Relay (CGNAT)", "Outbound Brevo / Resend / SES / Gmail relay + external inbox guide"),
     c("forwarders", "Forwarders", "Aliases that forward to another inbox"),
     c("autoresponders", "Autoresponders", "Automatic reply while you are away"),
+    c("routing", "Routing & Catch-All", "Local vs Remote MX routing and default catch-all address"),
+    c("spam", "Spam Filters", "SpamAssassin score threshold, whitelist and blacklist"),
+    c("delivery", "Track Delivery", "Recent delivered, deferred and bounced mail logs"),
     c("webmail", "Webmail", "Open WebMail in the browser"),
     c("queue", "Mail Queue", "Postfix queue — waiting and deferred mail"),
     c("deliverability", "Deliverability", "DKIM / SPF / DMARC records and checks"),
@@ -239,7 +254,12 @@ const openExternal = (raw: string): boolean => {
     } catch { return false; }
   }
   if (!target) return false;
-  return window.open(target, "_blank", "noreferrer") !== null;
+  // Note: passing "noreferrer" in windowFeatures makes browsers return null
+  // even when the tab succeeds, which falsely trips popup-blocked detection.
+  const win = window.open(target, "_blank");
+  if (!win) return false;
+  try { win.opener = null; } catch { /* ignore */ }
+  return true;
 };
 const fStr = (r: Resource, ...keys: string[]): string => {
   if (!r || typeof r !== "object") return "";
@@ -1127,6 +1147,9 @@ export function EmailSectionPage({ section, demo, role, websites, go }: {
   switch (section) {
     case "forwarders": return <div className="space-y-4">{cgnat}<EmailForwardersPage demo={demo} role={role} /></div>;
     case "autoresponders": return <div className="space-y-4">{cgnat}<EmailAutorespondersPage demo={demo} /></div>;
+    case "routing": return <div className="space-y-4">{cgnat}<EmailExtrasPanel tab="routing" /></div>;
+    case "spam": return <div className="space-y-4">{cgnat}<EmailExtrasPanel tab="spam" /></div>;
+    case "delivery": return <div className="space-y-4">{cgnat}<EmailExtrasPanel tab="delivery" /></div>;
     case "webmail": return <div className="space-y-4">{cgnat}<EmailWebmailPage demo={demo} /></div>;
     case "queue": return <div className="space-y-4">{cgnat}<EmailQueuePage demo={demo} /></div>;
     case "deliverability": return <div className="space-y-4">{cgnat}<EmailDeliverabilityPage demo={demo} websites={websites} go={go} /></div>;
@@ -3673,9 +3696,16 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
             </form>
           )}
         </section>
+        <PhpIniEditorCard websites={safeWebsites} />
       </div>
     );
   }
+  if (section === "logs") return <WebsiteLogsPanel websites={safeWebsites} />;
+  if (section === "controls") return <SiteControlsPanel websites={safeWebsites} />;
+  if (section === "metrics") return <SiteMetricsPanel websites={safeWebsites} />;
+  if (section === "git") return <SiteGitPanel websites={safeWebsites} />;
+  if (section === "terminal") return <SiteTerminalPanel websites={safeWebsites} />;
+  if (section === "staging") return <StagingAndMaintenanceCard websites={safeWebsites} onRefresh={() => { void refresh(); }} />;
 
   /* all + ssl share the site table; ssl focuses on certificates. */
   const sslOnly = section === "ssl";
@@ -4118,10 +4148,23 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
         if (!url) throw new Error("The server did not return a phpMyAdmin login link. It may not be installed — check the status above.");
         if (!openExternal(url)) throw new Error("Your browser blocked the phpMyAdmin tab, or the server returned an invalid link. Allow popups for this panel and try again.");
         setMsg({ kind: "ok", text: `phpMyAdmin opened for ${dbName(d)} in a new tab (one-time login link).` });
-      } else if (pma?.url) {
-        if (!openExternal(pma.url)) setMsg({ kind: "err", text: "Your browser blocked the phpMyAdmin tab, or the link is invalid. Allow popups for this panel and try again." });
+      } else {
+        let url = "";
+        try {
+          const r = unwrap(await apiRequest("/api/v1/databases/phpmyadmin-token", "POST", {}));
+          url = pick(r, "url", "login_url", "token_url", "phpmyadmin_url");
+        } catch {
+          url = pma?.url || "";
+        }
+        if (!url) {
+          await loadPma();
+          setMsg({ kind: "err", text: pma?.note || "phpMyAdmin URL is not available yet — see the status above." });
+        } else if (!openExternal(url)) {
+          setMsg({ kind: "err", text: "Your browser blocked the phpMyAdmin tab, or the link is invalid. Allow popups for this panel and try again." });
+        } else {
+          setMsg({ kind: "ok", text: "phpMyAdmin opened with all your databases in a new tab." });
+        }
       }
-      else { await loadPma(); setMsg({ kind: "err", text: pma?.note || "phpMyAdmin URL is not available yet — see the status above." }); }
     } catch (e) {
       setMsg({ kind: "err", text: isMissing(e)
         ? "This backend has no phpMyAdmin token endpoint yet (POST /databases/{id}/phpmyadmin-token)."
@@ -4129,6 +4172,14 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
     } finally { setBusy(""); }
   }
 
+  if (section === "remote") {
+    return (
+      <div className="space-y-4">
+        {stats}
+        <RemoteDbAccessPanel />
+      </div>
+    );
+  }
   if (section === "phpmyadmin") {
     return (
       <div className="space-y-4"><Banner msg={msg} />{demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}{stats}
