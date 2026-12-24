@@ -1,6 +1,10 @@
 <div align="center">
 
-<img src="assets/stackpanel-logo-full-transparent.png" alt="StackPanel — Web Control" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/stackpanel-logo-full-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/stackpanel-logo-full-light.svg">
+  <img src="assets/stackpanel-logo-full-dark.svg" alt="StackPanel — Web Control" width="420">
+</picture>
 
 # StackPanel
 
@@ -11,8 +15,8 @@
 Websites · Email · Databases · Docker · DNS · Security — everything in one clean, modern dashboard.  
 No licence fees. No lock-in. No phone-home. Your server, your data, your control.
 
-[![Website](https://img.shields.io/badge/Website-stackpanel.astrixstudio.tech-0E7C86?style=for-the-badge&logo=googlechrome&logoColor=white)](https://stackpanel.astrixstudio.tech)
-[![Install Free](https://img.shields.io/badge/Install-Free-D97742?style=for-the-badge&logo=linux&logoColor=white)](https://stackpanel.astrixstudio.tech/install)
+[![Website](https://img.shields.io/badge/Website-stackpanel.astrixstudio.tech-0A0A0A?style=for-the-badge&logo=googlechrome&logoColor=white)](https://stackpanel.astrixstudio.tech)
+[![Install Free](https://img.shields.io/badge/Install-Free-171717?style=for-the-badge&logo=linux&logoColor=white)](https://stackpanel.astrixstudio.tech/install)
 [![Documentation](https://img.shields.io/badge/Docs-stackpanel.astrixstudio.tech%2Fdocs-14532D?style=for-the-badge&logo=readthedocs&logoColor=white)](https://stackpanel.astrixstudio.tech/docs)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
 [![GitHub](https://img.shields.io/badge/GitHub-stackpanel%2Fstackpanel--repo-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/stackpanel/stackpanel-repo)
