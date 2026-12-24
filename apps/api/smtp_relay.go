@@ -208,7 +208,7 @@ func (a *app) handleTestSMTPRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	toAddr, err := mail.ParseAddress(strings.TrimSpace(body.To))
-	if err != nil {
+	if err != nil || strings.ContainsAny(toAddr.Address, "\r\n") {
 		writeError(w, r, http.StatusBadRequest, "invalid_email", "Enter a valid recipient email address")
 		return
 	}
@@ -222,27 +222,28 @@ func (a *app) handleTestSMTPRelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pass := strings.TrimSpace(a.store.Setting(settingSMTPRelayPass))
-	from := cfg.FromAddress
-	if from == "" {
-		if _, err := mail.ParseAddress(cfg.Username); err == nil {
-			from = cfg.Username
-		} else {
-			from = "noreply@stackpanel.local"
-		}
+	from := "noreply@stackpanel.local"
+	if parsedFrom, err := mail.ParseAddress(strings.TrimSpace(cfg.FromAddress)); err == nil && !strings.ContainsAny(parsedFrom.Address, "\r\n") {
+		from = parsedFrom.Address
+	} else if parsedUser, err := mail.ParseAddress(strings.TrimSpace(cfg.Username)); err == nil && !strings.ContainsAny(parsedUser.Address, "\r\n") {
+		from = parsedUser.Address
 	}
 
+	// Build headers and body with fixed plain-text content (no untrusted header injection).
+	cleanTo := strings.NewReplacer("\r", "", "\n", "").Replace(toAddr.Address)
+	cleanFrom := strings.NewReplacer("\r", "", "\n", "").Replace(from)
 	msg := strings.Join([]string{
-		"From: " + from,
-		"To: " + toAddr.Address,
+		"From: <" + cleanFrom + ">",
+		"To: <" + cleanTo + ">",
 		"Subject: StackPanel SMTP Relay Test",
-		"Date: " + time.Now().Format(time.RFC1123Z),
+		"Date: " + time.Now().UTC().Format(time.RFC1123Z),
 		"Content-Type: text/plain; charset=UTF-8",
 		"",
-		fmt.Sprintf("Your StackPanel outbound SMTP relay (%s:%d) is working!", cfg.Host, cfg.Port),
+		"Your StackPanel outbound SMTP relay is configured and working.",
 		"",
 	}, "\r\n")
 
-	if err := sendViaSMTPRelay(cfg.Host, cfg.Port, cfg.Username, pass, from, toAddr.Address, []byte(msg)); err != nil {
+	if err := sendViaSMTPRelay(cfg.Host, cfg.Port, cfg.Username, pass, cleanFrom, cleanTo, []byte(msg)); err != nil {
 		writeError(w, r, http.StatusBadGateway, "smtp_test_failed", "SMTP test failed: "+err.Error())
 		return
 	}

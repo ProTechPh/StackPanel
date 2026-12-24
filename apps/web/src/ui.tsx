@@ -442,10 +442,14 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
   const safeUrl = (u?: string): string => {
     const v = (u ?? "").trim();
     if (!v) return "";
-    if (v.startsWith("/") && !v.startsWith("//")) return v;
     try {
-      const parsed = new URL(v);
-      return parsed.protocol === "http:" || parsed.protocol === "https:" ? v : "";
+      const parsed = v.startsWith("/") && !v.startsWith("//")
+        ? new URL(v, window.location.origin)
+        : new URL(v);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+      return v.startsWith("/") && !v.startsWith("//")
+        ? `${parsed.pathname}${parsed.search}${parsed.hash}`
+        : parsed.href;
     } catch { return ""; }
   };
   const linkUrl = safeUrl(url);

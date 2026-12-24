@@ -55,7 +55,7 @@ func TestSiteToolsPHPINIAndControls(t *testing.T) {
 	if rr.Code != http.StatusCreated {
 		t.Fatalf("dir-privacy add: %d %s", rr.Code, rr.Body.String())
 	}
-	if strings.Contains(rr.Body.String(), "{SHA}") {
+	if strings.Contains(rr.Body.String(), "$2a$") || strings.Contains(rr.Body.String(), "$2b$") {
 		t.Fatalf("htpasswd hash leaked in response")
 	}
 

@@ -37,7 +37,7 @@ func TestSMTPRelayConfigEndpoints(t *testing.T) {
 		"host":         "smtp-relay.brevo.com",
 		"port":         587,
 		"username":     "user@example.com",
-		"password":     "xsmtpsib-secret-1234567890",
+		"password":     "unit-test-placeholder-value",
 		"from_address": "noreply@example.com",
 	})
 	req = httptest.NewRequest(http.MethodPut, "/api/v1/mail/relay", bytes.NewReader(good))

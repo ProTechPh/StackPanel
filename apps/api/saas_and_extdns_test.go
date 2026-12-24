@@ -22,7 +22,7 @@ func TestCFSaaSAndExternalDNSConfigEndpoints(t *testing.T) {
 		"enabled":         true,
 		"zone_id":         "0123456789abcdef0123456789abcdef",
 		"fallback_origin": "tunnel.myhost.app",
-		"api_token":       "cf_test_token_1234567890abcdef",
+		"api_token":       "placeholder-cf-unit-test-value",
 	})
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/tunnel/saas/config", bytes.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+tok)
@@ -35,7 +35,7 @@ func TestCFSaaSAndExternalDNSConfigEndpoints(t *testing.T) {
 	// Save External DNS provider (deSEC)
 	dnsBody, _ := json.Marshal(map[string]any{
 		"provider":  "desec",
-		"api_token": "desec_test_token_1234567890abcd",
+		"api_token": "placeholder-desec-unit-test-val",
 	})
 	req = httptest.NewRequest(http.MethodPut, "/api/v1/dns/provider", bytes.NewReader(dnsBody))
 	req.Header.Set("Authorization", "Bearer "+tok)

@@ -6,9 +6,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
-	"crypto/sha1"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -23,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // =========================================================================
@@ -233,10 +233,13 @@ func (a *app) saveSiteControls(siteID string, c siteControls) {
 	a.store.SetSetting("site_controls:"+siteID, string(raw))
 }
 
-// htpasswdSHA1 encodes password in Apache/Nginx `{SHA}` format (RFC 2307).
-func htpasswdSHA1(password string) string {
-	sum := sha1.Sum([]byte(password))
-	return "{SHA}" + base64.StdEncoding.EncodeToString(sum[:])
+// htpasswdHash encodes password with bcrypt ($2a$), natively supported by Nginx auth_basic.
+func htpasswdHash(password string) (string, error) {
+	b, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 var safeHtUser = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -524,7 +527,11 @@ func (a *app) handleAddDirPrivacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := a.loadSiteControls(site.ID)
-	hash := htpasswdSHA1(body.Password)
+	hash, err := htpasswdHash(body.Password)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "hash_failed", "Could not hash password")
+		return
+	}
 	found := false
 	for i := range cur.DirectoryPrivacy {
 		if cur.DirectoryPrivacy[i].Path == rel {
@@ -1085,12 +1092,30 @@ func (a *app) handleGitWebhook(w http.ResponseWriter, r *http.Request) {
 // 5. In-Browser Terminal / Command Runner (jailed to site docroot)
 // =========================================================================
 
-var customerAllowedBins = map[string]bool{
-	"ls": true, "pwd": true, "php": true, "composer": true, "wp": true,
-	"npm": true, "npx": true, "node": true, "git": true, "cat": true,
-	"head": true, "tail": true, "find": true, "wc": true, "du": true,
-	"stat": true, "mkdir": true, "touch": true, "cp": true, "mv": true,
-	"echo": true, "whoami": true, "date": true,
+var terminalAllowedBinaries = map[string]string{
+	"ls":       "ls",
+	"pwd":      "pwd",
+	"php":      "php",
+	"composer": "composer",
+	"wp":       "wp",
+	"npm":      "npm",
+	"npx":      "npx",
+	"node":     "node",
+	"git":      "git",
+	"cat":      "cat",
+	"head":     "head",
+	"tail":     "tail",
+	"find":     "find",
+	"wc":       "wc",
+	"du":       "du",
+	"stat":     "stat",
+	"mkdir":    "mkdir",
+	"touch":    "touch",
+	"cp":       "cp",
+	"mv":       "mv",
+	"echo":     "echo",
+	"whoami":   "whoami",
+	"date":     "date",
 }
 
 func (a *app) handleSiteTerminal(w http.ResponseWriter, r *http.Request) {
@@ -1154,17 +1179,23 @@ func (a *app) handleSiteTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Security: non-super-admins run only allowlisted binaries with no shell chaining
+	// Security: allow only static allowlisted dev-tool binaries with no shell
+	// chaining or metacharacters. Never invoke /bin/sh -c on user input.
+	if strings.ContainsAny(cmdline, ";|&`$><\r\n") {
+		writeError(w, r, http.StatusForbidden, "forbidden", "Shell chaining and redirection are not allowed. Run a single command like 'php -v', 'composer install', or 'git status'.")
+		return
+	}
+	fields := strings.Fields(cmdline)
+	if len(fields) == 0 {
+		writeError(w, r, http.StatusBadRequest, "validation", "Command is required")
+		return
+	}
+	binName, allowed := terminalAllowedBinaries[fields[0]]
+	if !allowed {
+		writeError(w, r, http.StatusForbidden, "forbidden", fmt.Sprintf("Command %q is not allowed. Allowed: php, composer, wp, node, npm, npx, git, ls, cat, head, tail, du, find, mkdir, cp, mv.", fields[0]))
+		return
+	}
 	if actor.Role != RoleSuperAdmin {
-		if strings.ContainsAny(cmdline, ";|&`$><\r\n") {
-			writeError(w, r, http.StatusForbidden, "forbidden", "Shell chaining/redirection requires Super Admin. Run a single command like 'php -v', 'composer install', or 'git status'.")
-			return
-		}
-		fields := strings.Fields(cmdline)
-		if len(fields) == 0 || !customerAllowedBins[fields[0]] {
-			writeError(w, r, http.StatusForbidden, "forbidden", fmt.Sprintf("Command %q is not allowed for non-admin accounts. Allowed: php, composer, wp, node, npm, git, ls, cat, du, find, mkdir, cp, mv.", fields[0]))
-			return
-		}
 		for _, arg := range fields[1:] {
 			if strings.Contains(arg, "..") || strings.HasPrefix(arg, "/etc") || strings.HasPrefix(arg, "/root") || strings.HasPrefix(arg, "/var/lib") {
 				writeError(w, r, http.StatusForbidden, "forbidden", "Path outside website root is not allowed")
@@ -1189,13 +1220,13 @@ func (a *app) handleSiteTerminal(w http.ResponseWriter, r *http.Request) {
 	runCtx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	var cmd *exec.Cmd
-	if actor.Role == RoleSuperAdmin {
-		cmd = exec.CommandContext(runCtx, "/bin/sh", "-c", cmdline)
-	} else {
-		fields := strings.Fields(cmdline)
-		cmd = exec.CommandContext(runCtx, fields[0], fields[1:]...)
+	// Resolve binary path from the static allowlist name only (never user input).
+	binPath, lookErr := exec.LookPath(binName)
+	if lookErr != nil {
+		writeError(w, r, http.StatusBadRequest, "not_found", fmt.Sprintf("Command %q is not installed on this server", binName))
+		return
 	}
+	cmd := exec.CommandContext(runCtx, binPath, fields[1:]...)
 	cmd.Dir = workDir
 	out, runErr := cmd.CombinedOutput()
 	if len(out) > 65536 {
