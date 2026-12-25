@@ -133,6 +133,7 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   monitoring: [
     c("service-monitor", "Service Monitor", "CPU, memory, disk, network and runtimes"),
+    c("analytics", "Analytics", "Real-time combined & per-website traffic analytics"),
     c("history", "History", "Metrics history charts and services"),
     c("alerts", "Alerts", "Alert rules, events and notifications"),
     c("uptime", "Uptime", "Website up/down checks"),
@@ -1985,22 +1986,60 @@ async function setStackBasicAuth(stack: string, jobId: string, username: string,
     : errText(last));
 }
 
-interface CatalogApp { id: string; name: string; description: string; category: string; icon: string; port: string; status: string }
+interface CatalogApp {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  icon: string;
+  port: string;
+  status: string;
+  installed: boolean;
+  installedCount: number;
+  installedStacks: string[];
+  nextSuggestedName: string;
+  runningOnHost: boolean;
+  hostNote: string;
+  installedInWebsites: number;
+}
 const DEMO_CATALOG: CatalogApp[] = [
-  ["wordpress", "WordPress", "WordPress + MariaDB, ready to publish.", "CMS"],
-  ["nextcloud", "Nextcloud", "Your own files, calendar and contacts cloud.", "Files"],
-  ["ghost", "Ghost", "Modern publishing platform for blogs.", "CMS"],
-  ["grafana", "Grafana", "Dashboards and graphs for your metrics.", "Monitoring"],
-  ["uptime-kuma", "Uptime Kuma", "Self-hosted uptime monitoring with status pages.", "Monitoring"],
-  ["prometheus", "Prometheus", "Metrics collection and alerting.", "Monitoring"],
-  ["matomo", "Matomo", "Privacy-friendly web analytics.", "Analytics"],
-  ["phpmyadmin", "phpMyAdmin", "Manage MariaDB/MySQL in the browser.", "Database"],
-  ["postgresql", "PostgreSQL", "PostgreSQL database server.", "Database"],
-  ["redis", "Redis", "In-memory cache and queue store.", "Cache"],
-  ["nginx", "Nginx", "Plain Nginx web server container.", "Web"],
-  ["mariadb", "MariaDB", "MariaDB database server.", "Database"],
-].map(([id, name, description, category]) => ({
-  id, name, description, category, icon: productIcon(name, "docker"), port: "", status: "ready",
+  ["wordpress", "WordPress", "WordPress + MariaDB in Docker, ready to publish.", "CMS", "80"],
+  ["mysql", "MySQL", "MySQL 8 database server in Docker.", "Database", "3306"],
+  ["postgresql", "PostgreSQL", "PostgreSQL 16 database server in Docker.", "Database", "5432"],
+  ["redis", "Redis", "Redis 7 cache/queue store with password auth.", "Cache", "6379"],
+  ["nginx", "Nginx", "Plain Nginx web server container.", "Web", "80"],
+  ["nextcloud", "Nextcloud", "Your own files, calendar and contacts cloud.", "Files", "80"],
+  ["ghost", "Ghost", "Modern publishing platform for blogs.", "CMS", "2368"],
+  ["matomo", "Matomo", "Privacy-friendly web analytics + MariaDB.", "Analytics", "80"],
+  ["phpmyadmin", "phpMyAdmin", "Manage MariaDB/MySQL in the browser (Docker).", "Database", "80"],
+  ["uptime-kuma", "Uptime Kuma", "Self-hosted uptime monitoring with status pages.", "Monitoring", "3001"],
+  ["n8n", "n8n", "Workflow automation (n8n) in Docker.", "Automation", "5678"],
+  ["vaultwarden", "Vaultwarden", "Self-hosted Bitwarden-compatible password vault.", "Security", "80"],
+  ["gitea", "Gitea", "Self-hosted Git server with pull requests, issues and CI.", "Developer", "3000"],
+  ["code-server", "Code-Server", "VS Code running in your browser for remote coding.", "Developer", "8080"],
+  ["mongodb", "MongoDB", "MongoDB 7 NoSQL document database in Docker.", "Database", "27017"],
+  ["minio", "MinIO", "S3-compatible object storage with web console.", "Storage", "9001"],
+  ["adminer", "Adminer", "Lightweight DB manager for MySQL, PostgreSQL and SQLite.", "Database", "8080"],
+  ["grafana", "Grafana", "Metrics dashboards, alerts and observability.", "Monitoring", "3000"],
+  ["umami", "Umami", "Lightweight, cookie-free web analytics + PostgreSQL.", "Analytics", "3000"],
+  ["open-webui", "Open WebUI", "Self-hosted ChatGPT-style interface for Ollama and OpenAI APIs.", "AI", "8080"],
+  ["flowise", "Flowise", "Drag-and-drop builder for LLM workflows and AI agents.", "AI", "3000"],
+  ["directus", "Directus", "Headless CMS and instant REST/GraphQL API platform.", "CMS", "8055"],
+  ["nocodb", "NocoDB", "Open-source Airtable alternative and smart database UI.", "Productivity", "8080"],
+  ["bookstack", "BookStack", "Organized team wiki and documentation platform + MariaDB.", "Wiki", "80"],
+  ["stirling-pdf", "Stirling-PDF", "All-in-one self-hosted PDF merge, split, OCR and convert tool.", "Utility", "8080"],
+  ["metabase", "Metabase", "Open-source BI dashboards and visual SQL analytics.", "Analytics", "3000"],
+].map(([id, name, description, category, port]) => ({
+  id, name, description, category, icon: iconOrProduct(id, name, "docker"), port, status: "ready",
+  installed: id === "uptime-kuma",
+  installedCount: id === "uptime-kuma" ? 1 : 0,
+  installedStacks: id === "uptime-kuma" ? ["uptime-kuma"] : [],
+  nextSuggestedName: id === "uptime-kuma" ? "uptime-kuma-2" : id,
+  runningOnHost: id === "nginx" || id === "mysql" || id === "phpmyadmin",
+  hostNote: id === "nginx" ? "Nginx is already built-in and running on this host server."
+    : id === "mysql" ? "MariaDB / MySQL is already built-in on this host (Databases module)."
+      : id === "phpmyadmin" ? "phpMyAdmin with 1-click SSO is already built-in on this host." : "",
+  installedInWebsites: 0,
 }));
 
 export function DockerSectionPage({ section, demo, go }: { section: string; demo: boolean; go: (p: string) => void }) {
@@ -2018,6 +2057,7 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("All");
   const [installFor, setInstallFor] = useState<CatalogApp | null>(null);
   /* rc23: HTTP/HTTPS choice + optional pasted username/password.
    * Default HTTPS when the panel itself is on a hostname. */
@@ -2032,13 +2072,23 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
     try {
       const list = listOf(await apiRequest("/api/v1/docker/catalog"), "apps", "catalog", "recipes").map((a) => {
         const name = pick(a, "name", "title", "label") || pick(a, "id");
+        const id = pick(a, "id", "slug", "app") || name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        const rawStacks = Array.isArray(a.installed_stacks)
+          ? a.installed_stacks.map((s) => String(s)).filter(Boolean) : [];
+        const installedCount = Number(a.installed_count ?? rawStacks.length) || 0;
         return {
-          id: pick(a, "id", "slug", "app") || name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-          name, description: pick(a, "description", "desc", "summary"),
+          id, name, description: pick(a, "description", "desc", "summary"),
           category: pick(a, "category", "group"),
           icon: iconOrProduct(pick(a, "icon", "logo"), `${name} ${pick(a, "image")}`, "docker"),
           port: pick(a, "port", "default_port", "host_port"),
           status: pick(a, "status", "state") || "ready",
+          installed: Boolean(a.installed) || installedCount > 0,
+          installedCount,
+          installedStacks: rawStacks,
+          nextSuggestedName: pick(a, "next_suggested_name") || id.replace(/[^a-z0-9-]/gi, "-").toLowerCase(),
+          runningOnHost: Boolean(a.running_on_host),
+          hostNote: pick(a, "host_note"),
+          installedInWebsites: Number(a.installed_in_websites ?? 0) || 0,
         };
       }).filter((a) => a.id && a.name);
       const deduped = [...new Map(list.map((a) => [a.id, a])).values()];
@@ -2112,8 +2162,12 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job?.id, job?.status, demo]);
 
-  const shown = apps.filter((a) => !query.trim()
-    || `${a.name} ${a.description} ${a.category}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const categories = ["All", ...Array.from(new Set(apps.map((a) => a.category).filter(Boolean)))];
+  const shown = apps.filter((a) => {
+    if (categoryFilter !== "All" && a.category !== categoryFilter) return false;
+    return !query.trim()
+      || `${a.name} ${a.description} ${a.category}`.toLowerCase().includes(query.trim().toLowerCase());
+  });
 
   async function startInstall(e: FormEvent) {
     e.preventDefault();
@@ -2199,34 +2253,80 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
           {!demo && <button className={btnGhost} disabled={loading} onClick={() => void load()}>{loading ? "Loading…" : "↻ Refresh"}</button>}
         </div>
         <div className="p-5">
+          {categories.length > 2 && (
+            <div className="mb-4 flex flex-wrap gap-1.5">
+              {categories.map((cat) => (
+                <button key={cat} type="button" onClick={() => setCategoryFilter(cat)}
+                  className={`rounded-full px-3 py-1 text-[12px] font-medium transition ${
+                    categoryFilter === cat
+                      ? "bg-slate-900 text-white dark:bg-white dark:text-black"
+                      : "bg-slate-900/[.04] text-slate-600 hover:bg-slate-900/[.08] dark:bg-white/[.05] dark:text-[#a1a1a1] dark:hover:bg-white/[.1] dark:hover:text-white"
+                  }`}>
+                  {cat}
+                </button>
+              ))}
+            </div>
+          )}
           {loading ? <p className={noteCls}>Loading app catalog…</p>
             : shown.length === 0 ? (
               <EmptyState icon="magnifier" title="No apps match" sub={`Nothing matches “${query.trim()}” in the catalog.`}
-                action={<button className={btnGhost} onClick={() => setQuery("")}>Clear search</button>} />
+                action={<button className={btnGhost} onClick={() => { setQuery(""); setCategoryFilter("All"); }}>Clear filters</button>} />
             ) : (
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {shown.map((app) => (
-                  <article key={app.id} className="flex flex-col rounded-2xl bg-sand-50 p-4 ring-1 ring-slate-900/[.05] transition hover:-translate-y-0.5 hover:ring-mint-500/40 dark:bg-white/[.03] dark:ring-white/10">
+                  <article key={app.id} className="flex flex-col rounded-2xl bg-sand-50 p-4 ring-1 ring-slate-900/[.06] transition hover:-translate-y-0.5 hover:ring-slate-900/20 dark:bg-white/[.03] dark:ring-white/10 dark:hover:ring-white/25">
                     <div className="flex items-start gap-3">
                       <StockIcon slug={app.icon} size={40} />
                       <div className="min-w-0 flex-1">
                         <h4 className="truncate text-[14.5px] font-extrabold tracking-tight">{app.name}</h4>
                         <div className="mt-0.5 flex flex-wrap gap-1">
-                          {app.category && <Badge tone="teal">{app.category}</Badge>}
+                          {app.category && <Badge>{app.category}</Badge>}
                           {app.port && <Badge>port {app.port}</Badge>}
-                          <Badge tone={statusTone(app.status)}>{app.status}</Badge>
+                          {app.installed ? (
+                            <Badge tone="good">{app.installedCount > 1 ? `Installed · ${app.installedCount}` : "Installed"}</Badge>
+                          ) : (
+                            <Badge tone={statusTone(app.status)}>{app.status}</Badge>
+                          )}
+                          {app.runningOnHost && <Badge tone="warn">Built-in on host</Badge>}
+                          {app.installedInWebsites > 0 && <Badge>In Websites ({app.installedInWebsites})</Badge>}
                         </div>
                       </div>
                     </div>
                     <p className={`mt-2.5 flex-1 ${noteCls}`}>{app.description || "One-click Docker stack."}</p>
-                    <button className={`${btnAccent} mt-3.5 w-full`} disabled={missing}
-                      title={missing ? "Disabled: this backend has no Docker catalog endpoint yet" : undefined}
-                      onClick={() => {
-                        setInstallFor(app); setJob(null); setError("");
-                        setForm({ name: app.id.replace(/[^a-z0-9-]/gi, "-").toLowerCase(), scheme: defaultScheme, username: "", password: "" });
-                      }}>
-                      {missing ? "Install unavailable (no catalog API)" : `Install ${app.name}`}
-                    </button>
+                    {app.installed && app.installedStacks.length > 0 && (
+                      <p className="mt-2 truncate font-mono text-[11px] text-emerald-700 dark:text-emerald-400" title={app.installedStacks.join(", ")}>
+                        Active stack{app.installedStacks.length > 1 ? "s" : ""}: {app.installedStacks.join(", ")}
+                      </p>
+                    )}
+                    {!app.installed && app.runningOnHost && (
+                      <p className="mt-2 text-[11.5px] text-amber-700 dark:text-amber-300/90">
+                        Already built-in on host — Docker version is optional/isolated.
+                      </p>
+                    )}
+                    {app.installed ? (
+                      <div className="mt-3.5 flex gap-2">
+                        <button type="button" className={`${btnPrimary} flex-1`} onClick={() => go("docker:stacks")}>
+                          Manage stack
+                        </button>
+                        <button type="button" className={btnGhost} disabled={missing}
+                          title={`Install another ${app.name} instance (${app.nextSuggestedName})`}
+                          onClick={() => {
+                            setInstallFor(app); setJob(null); setError("");
+                            setForm({ name: app.nextSuggestedName || `${app.id}-2`, scheme: defaultScheme, username: "", password: "" });
+                          }}>
+                          + Another
+                        </button>
+                      </div>
+                    ) : (
+                      <button className={`${btnAccent} mt-3.5 w-full`} disabled={missing}
+                        title={missing ? "Disabled: this backend has no Docker catalog endpoint yet" : undefined}
+                        onClick={() => {
+                          setInstallFor(app); setJob(null); setError("");
+                          setForm({ name: app.nextSuggestedName || app.id.replace(/[^a-z0-9-]/gi, "-").toLowerCase(), scheme: defaultScheme, username: "", password: "" });
+                        }}>
+                        {missing ? "Install unavailable (no catalog API)" : `Install ${app.name}`}
+                      </button>
+                    )}
                   </article>
                 ))}
               </div>
@@ -2237,7 +2337,7 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
       {installFor && (
         <Modal wide title={job ? `Installing ${installFor.name}` : `Install ${installFor.name}`}
           sub={installFor.description || "One-click Docker stack on this server."}
-          onClose={() => { setInstallFor(null); setJob(null); }}>
+          onClose={() => { setInstallFor(null); setJob(null); if (!demo) void load(); }}>
           {job ? (
             <div className="space-y-4">
               <InstallJobView job={job} demo={demo}
@@ -2245,7 +2345,7 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
               <div className="flex flex-wrap justify-end gap-2">
                 <button className={btnGhost} onClick={() => go("docker:install-progress")}>Install Progress page</button>
                 <button className={btnPrimary}
-                  onClick={() => { const done = jobDone(job); setInstallFor(null); setJob(null); if (done) go("docker:stacks"); }}>
+                  onClick={() => { const done = jobDone(job); setInstallFor(null); setJob(null); if (!demo) void load(); if (done) go("docker:stacks"); }}>
                   {jobDone(job) ? "Done — see stacks" : jobFailed(job) ? "Close" : "Close (keeps installing)"}
                 </button>
               </div>
@@ -2253,6 +2353,21 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
           ) : (
             <form onSubmit={startInstall} className="space-y-4">
               {error && <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-[13.5px] font-medium text-red-700 ring-1 ring-red-600/25 dark:text-red-300">{error}</p>}
+              {installFor.installed && (
+                <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-[13px] text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-200">
+                  <strong>Already installed in Docker:</strong> {installFor.installedStacks.join(", ")}. A unique instance name (<span className="font-mono">{form.name}</span>) was pre-filled so it won't overwrite your existing stack.
+                </div>
+              )}
+              {installFor.runningOnHost && installFor.hostNote && (
+                <div className="rounded-xl bg-amber-500/10 px-4 py-3 text-[13px] text-amber-800 ring-1 ring-amber-500/30 dark:text-amber-200">
+                  <strong>Built-in on host:</strong> {installFor.hostNote}
+                </div>
+              )}
+              {installFor.installedInWebsites > 0 && (
+                <div className="rounded-xl bg-slate-900/[.04] px-4 py-3 text-[13px] text-slate-700 ring-1 ring-slate-900/10 dark:bg-white/[.04] dark:text-[#ccc] dark:ring-white/10">
+                  Note: You already have {installFor.installedInWebsites} {installFor.name} site{installFor.installedInWebsites > 1 ? "s" : ""} under <strong>Websites / Applications</strong>. Installing here creates a separate Docker container.
+                </div>
+              )}
               <label className="block"><span className={labelCls}>Instance / stack name</span>
                 <input required autoFocus value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })}
                   className={inputCls} placeholder="my-app" pattern="[a-z0-9][a-z0-9_-]*" />
@@ -2261,11 +2376,11 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
               <fieldset>
                 <legend className={labelCls}>Access — HTTP or HTTPS</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
-                  <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl p-3.5 ring-1 ${form.scheme === "https" ? "bg-mint-500/[.07] ring-mint-500/50" : "bg-sand-50 ring-slate-900/[.06] dark:bg-white/[.03] dark:ring-white/10"}`}>
+                  <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl p-3.5 ring-1 ${form.scheme === "https" ? "bg-slate-900/[.05] ring-slate-900/40 dark:bg-white/[.08] dark:ring-white/40" : "bg-sand-50 ring-slate-900/[.06] dark:bg-white/[.03] dark:ring-white/10"}`}>
                     <input type="radio" name="docker-scheme" className="mt-0.5 h-4 w-4"
                       checked={form.scheme === "https"} onChange={() => setForm({ ...form, scheme: "https" })} />
                     <span>
-                      <span className="block text-[13.5px] font-extrabold">🔒 HTTPS (recommended)</span>
+                      <span className="block text-[13.5px] font-extrabold">HTTPS (recommended)</span>
                       <span className={`mt-0.5 block ${noteCls}`}>
                         Opens at <span className="font-mono">https://&lt;panel-hostname&gt;:&lt;port&gt;/</span> —
                         Let's Encrypt certificate for the hostname, or a clearly labelled self-signed
@@ -2273,7 +2388,7 @@ function DockerCatalogRc8({ demo, go }: { demo: boolean; go: (p: string) => void
                       </span>
                     </span>
                   </label>
-                  <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl p-3.5 ring-1 ${form.scheme === "http" ? "bg-mint-500/[.07] ring-mint-500/50" : "bg-sand-50 ring-slate-900/[.06] dark:bg-white/[.03] dark:ring-white/10"}`}>
+                  <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl p-3.5 ring-1 ${form.scheme === "http" ? "bg-slate-900/[.05] ring-slate-900/40 dark:bg-white/[.08] dark:ring-white/40" : "bg-sand-50 ring-slate-900/[.06] dark:bg-white/[.03] dark:ring-white/10"}`}>
                     <input type="radio" name="docker-scheme" className="mt-0.5 h-4 w-4"
                       checked={form.scheme === "http"} onChange={() => setForm({ ...form, scheme: "http" })} />
                     <span>
@@ -3307,14 +3422,661 @@ interface CreatedSite {
 let pendingCreatedSite: CreatedSite | null = null;
 export function clearPendingCreatedSite(): void { pendingCreatedSite = null; }
 
-export function WebsitesSectionPage({ section, demo, role, websites, refresh, go, goFiles }: {
+const FRAMEWORK_PRESETS_ADD = [
+  { id: "nextjs", label: "Next.js", runtime: "node", startPreset: "next-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "vite", label: "Vite / React / Vue", runtime: "static", startPreset: "static-dist", buildPreset: "npm-build", port: "0", tag: "SPA" },
+  { id: "nuxt", label: "Nuxt", runtime: "node", startPreset: "nuxt-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "astro", label: "Astro", runtime: "node", startPreset: "astro-start", buildPreset: "npm-build", port: "4321", tag: "SSR" },
+  { id: "sveltekit", label: "SvelteKit", runtime: "node", startPreset: "sveltekit-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "express", label: "Node / Express", runtime: "node", startPreset: "node-server", buildPreset: "npm-ci", port: "3000", tag: "API" },
+  { id: "nestjs", label: "NestJS", runtime: "node", startPreset: "nestjs-start", buildPreset: "npm-build", port: "3000", tag: "API" },
+  { id: "fastapi", label: "FastAPI", runtime: "python", startPreset: "fastapi-uvicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "django", label: "Django", runtime: "python", startPreset: "django-gunicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "flask", label: "Flask", runtime: "python", startPreset: "flask-gunicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "go", label: "Go", runtime: "go", startPreset: "go-app", buildPreset: "go-build", port: "8080", tag: "Binary" },
+  { id: "bun", label: "Bun", runtime: "bun", startPreset: "bun-start", buildPreset: "bun-build", port: "3000", tag: "TS/JS" },
+  { id: "ruby", label: "Ruby / Rails", runtime: "ruby", startPreset: "ruby-puma", buildPreset: "ruby-bundle", port: "3000", tag: "Puma" },
+  { id: "static", label: "Static HTML", runtime: "static", startPreset: "static-root", buildPreset: "none", port: "0", tag: "Nginx" },
+];
+const APP_START_BY_RT: Record<string, string[]> = {
+  node: ["next-start", "nuxt-start", "astro-start", "sveltekit-start", "nestjs-start", "node-server", "node-index", "node-app", "npm-start"],
+  python: ["fastapi-uvicorn", "django-gunicorn", "flask-gunicorn", "gunicorn-app", "uvicorn-main", "python-app"],
+  go: ["go-app", "go-run"],
+  bun: ["bun-start", "bun-index", "bun-server"],
+  ruby: ["ruby-puma", "ruby-app"],
+  static: ["static-dist", "static-out", "static-root"],
+};
+const APP_BUILD_PRESETS = ["none", "npm-build", "npm-install-build", "npm-ci", "npm-install", "bun-build", "pip-requirements", "go-build", "ruby-bundle"];
+
+function parseEnvTextAdd(raw: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    const clean = trimmed.startsWith("export ") ? trimmed.slice(7).trim() : trimmed;
+    const eq = clean.indexOf("=");
+    if (eq <= 0) continue;
+    const k = clean.slice(0, eq).trim();
+    let v = clean.slice(eq + 1).trim();
+    if ((v.startsWith("\"") && v.endsWith("\"")) || (v.startsWith("'") && v.endsWith("'"))) v = v.slice(1, -1);
+    if (k) out[k] = v;
+  }
+  return out;
+}
+
+function DeployBuildModal({ deployId, appName, domain, repoUrl, branch, onClose, onDone }: {
+  deployId: string; appName: string; domain: string; repoUrl: string; branch: string;
+  onClose: () => void; onDone?: () => void;
+}) {
+  const [status, setStatus] = useState("running");
+  const [log, setLog] = useState("Starting build environment…");
+  const [errMsg, setErrMsg] = useState("");
+  const [durationMs, setDurationMs] = useState(0);
+  const [logFilter, setLogFilter] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    const poll = async () => {
+      try {
+        const res = unwrap(await apiRequest(`/api/v1/deployments/${encodeURIComponent(deployId)}`));
+        const f = { ...asRec(res.fields), ...res };
+        if (!alive) return;
+        const st = pick(f, "status") || "running";
+        setStatus(st);
+        const tail = pick(f, "log_tail");
+        if (tail) setLog(tail);
+        const e = pick(f, "error");
+        if (e) setErrMsg(e);
+        const ms = pickNum(f, "duration_ms");
+        if (ms !== undefined) setDurationMs(ms);
+        if (st === "succeeded" || st === "failed" || st === "skipped") {
+          if (st === "succeeded") onDone?.();
+          return true;
+        }
+      } catch { /* retry next tick */ }
+      return false;
+    };
+    let timer = 0;
+    const tick = async () => {
+      const done = await poll();
+      if (!done && alive) timer = window.setTimeout(() => void tick(), 1000);
+    };
+    void tick();
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [deployId, onDone]);
+
+  const cleanLog = log.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*[a-zA-Z]`, "g"), "");
+  const lines = cleanLog.split("\n");
+  const shownLines = logFilter.trim()
+    ? lines.filter((l) => l.toLowerCase().includes(logFilter.trim().toLowerCase()))
+    : lines;
+  const secs = Math.max(1, Math.round(durationMs / 1000));
+  const isDone = status === "succeeded";
+  const isFailed = status === "failed";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs" onClick={onClose}>
+      <div className={`${card} w-full max-w-3xl overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+        {/* Deployment Details Header (Vercel style) */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-5 py-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h3 className="truncate text-[15px] font-semibold text-[var(--ds-gray-1000)]">{appName}</h3>
+              <Badge tone={isDone ? "green" : isFailed ? "red" : "amber"}>
+                {isDone ? "● Ready" : isFailed ? "● Failed" : "● Building…"}
+              </Badge>
+            </div>
+            <p className="mt-0.5 truncate font-mono text-[11.5px] text-[var(--ds-gray-700)]">
+              {repoUrl} · {branch} · {secs}s
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {isDone && domain && (
+              <a href={`http://${domain}`} target="_blank" rel="noopener noreferrer" className={btnPrimary}>
+                Visit ↗
+              </a>
+            )}
+            <button type="button" className={btnGhost} onClick={onClose}>Close</button>
+          </div>
+        </div>
+
+        {/* Summary Metadata Strip */}
+        <div className="grid grid-cols-2 gap-3 border-b border-[var(--ds-gray-alpha-400)] px-5 py-3 text-[12.5px] sm:grid-cols-4">
+          <div>
+            <span className="block text-[11px] text-[var(--ds-gray-700)]">Status</span>
+            <span className="font-medium text-[var(--ds-gray-1000)]">{isDone ? "Ready" : isFailed ? "Build Failed" : "Building"}</span>
+          </div>
+          <div>
+            <span className="block text-[11px] text-[var(--ds-gray-700)]">Duration</span>
+            <span className="font-mono text-[var(--ds-gray-1000)]">{secs}s</span>
+          </div>
+          <div>
+            <span className="block text-[11px] text-[var(--ds-gray-700)]">Domain</span>
+            <span className="block truncate font-mono text-[var(--ds-gray-1000)]">{domain || "—"}</span>
+          </div>
+          <div>
+            <span className="block text-[11px] text-[var(--ds-gray-700)]">Branch</span>
+            <span className="font-mono text-[var(--ds-gray-1000)]">{branch}</span>
+          </div>
+        </div>
+
+        {/* Build Logs Toolbar & Terminal */}
+        <div className="p-5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">Build Logs</span>
+              <span className="font-mono text-[11.5px] text-[var(--ds-gray-700)]">{lines.length} lines</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input value={logFilter} onChange={(e) => setLogFilter(e.target.value)}
+                placeholder="Find in logs…" className="h-7 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12px] text-[var(--ds-gray-1000)] outline-none" />
+              <button type="button" className={btnGhost} onClick={() => void navigator.clipboard?.writeText(log)}>Copy</button>
+            </div>
+          </div>
+          {errMsg && (
+            <p className="mb-2.5 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-400">{errMsg}</p>
+          )}
+          <pre className="nice-scroll max-h-[340px] min-h-[180px] overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a] p-4 font-mono text-[12px] leading-relaxed text-[#ededed]">
+            {shownLines.join("\n") || "(no matching log lines)"}
+          </pre>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
+  demo: boolean; go: (p: string) => void; onMsg: (m: Msg) => void; onSwitchPhp: () => void;
+}) {
+  const [framework, setFramework] = useState("nextjs");
+  const [detectedLabel, setDetectedLabel] = useState("");
+  const [detectedReason, setDetectedReason] = useState("");
+  const [detectedPhp, setDetectedPhp] = useState(false);
+  const [detectedEnvCount, setDetectedEnvCount] = useState(0);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [detecting, setDetecting] = useState(false);
+  const [name, setName] = useState("");
+  const [domain, setDomain] = useState("");
+  const [runtime, setRuntime] = useState("node");
+  const [port, setPort] = useState("3000");
+  const [startPreset, setStartPreset] = useState("next-start");
+  const [buildPreset, setBuildPreset] = useState("npm-build");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [branch, setBranch] = useState("main");
+  const [envRows, setEnvRows] = useState<{ key: string; value: string }[]>([{ key: "", value: "" }]);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteDraft, setPasteDraft] = useState("");
+  const [activeBuild, setActiveBuild] = useState<{ id: string; appName: string; domain: string; repoUrl: string; branch: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const mergeEnvEntries = (incoming: { key: string; value: string }[], onlyIfEmpty = false) => {
+    setEnvRows((prev) => {
+      const nonEmpty = prev.filter((r) => r.key.trim() || r.value.trim());
+      if (onlyIfEmpty && nonEmpty.length > 0) return prev;
+      const map = new Map(nonEmpty.map((r) => [r.key.trim(), r.value]));
+      for (const item of incoming) {
+        if (item.key.trim()) map.set(item.key.trim(), item.value);
+      }
+      const next = [...map.entries()].map(([key, value]) => ({ key, value }));
+      return next.length ? next : [{ key: "", value: "" }];
+    });
+  };
+
+  const pickFw = (fw: typeof FRAMEWORK_PRESETS_ADD[number]) => {
+    setFramework(fw.id);
+    setRuntime(fw.runtime);
+    setStartPreset(fw.startPreset);
+    setBuildPreset(fw.buildPreset);
+    setPort(fw.port);
+    setDetectedPhp(false);
+  };
+
+  async function detectFromGit() {
+    const raw = repoUrl.trim();
+    if (!raw) { onMsg({ kind: "err", text: "Paste a GitHub, GitLab, or Bitbucket repository URL first." }); return; }
+    if (demo) {
+      setDetectedLabel("Next.js");
+      setDetectedReason("Demo auto-detection (sign in on a live server to inspect real repos)");
+      setName(raw.replace(/\/$/, "").replace(/\.git$/, "").split("/").pop() || "my-app");
+      return;
+    }
+    setDetecting(true);
+    setDetectedPhp(false);
+    onMsg(null);
+    try {
+      const res = asRec(await apiRequest("/api/v1/apps/detect", "POST", { repo_url: raw, branch: branch.trim() }));
+      const d = asRec(res.data);
+      const rt = pick(d, "runtime") || "node";
+      const fw = pick(d, "framework") || "express";
+      const lbl = pick(d, "label") || fw;
+      const reason = pick(d, "reason");
+      const normUrl = pick(d, "repo_url") || raw;
+      const detBranch = pick(d, "branch") || "main";
+      const detName = pick(d, "name");
+      const sp = pick(d, "start_preset");
+      const bp = pick(d, "build_preset") || "none";
+      const detPort = pickNum(d, "port") ?? 0;
+      const envKeys = Array.isArray(d.env_keys) ? d.env_keys.map((k) => String(k)).filter(Boolean) : [];
+
+      setRepoUrl(normUrl);
+      setBranch(detBranch);
+      if (detName && !name.trim()) setName(detName);
+      setDetectedLabel(lbl);
+      setDetectedReason(reason);
+
+      if (rt === "php") {
+        setDetectedPhp(true);
+        onMsg({ kind: "err", text: `PHP project detected (${reason}). Switch to the PHP / CMS Website tab to host it properly.` });
+      } else {
+        setFramework(fw);
+        setRuntime(rt);
+        if (sp) setStartPreset(sp);
+        setBuildPreset(bp);
+        setPort(String(detPort));
+        if (envKeys.length > 0) {
+          mergeEnvEntries(envKeys.map((k) => ({ key: k, value: "" })), true);
+          setDetectedEnvCount(envKeys.length);
+        } else {
+          setDetectedEnvCount(0);
+        }
+        onMsg({ kind: "ok", text: `Auto-detected ${lbl} (${rt}) — build: ${bp}, start: ${sp || "static"}.` });
+      }
+    } catch (err) {
+      onMsg({ kind: "err", text: errText(err) });
+    } finally {
+      setDetecting(false);
+    }
+  }
+
+  const IGNORED_DIRS = ["node_modules", ".git", ".next", ".nuxt", "dist", "build", "venv", ".venv", "__pycache__", "vendor", ".cache", "target"];
+
+  async function inspectManifestMap(folderName: string, rootFiles: Map<string, () => Promise<string>>, skippedDirs: string[]) {
+    if (folderName && !name.trim()) setName(folderName.toLowerCase().replace(/[^a-z0-9-]+/g, "-"));
+    setDetectedPhp(false);
+    const skipNote = skippedDirs.length > 0
+      ? ` · Auto-skipped ${skippedDirs.join(", ")} (installed automatically on server)`
+      : "";
+
+    // Check .env.example if present at root
+    for (const envFile of [".env.example", ".env.sample", ".env.local.example", ".env.template"]) {
+      const reader = rootFiles.get(envFile);
+      if (reader) {
+        try {
+          const text = await reader();
+          const keys = Object.keys(parseEnvTextAdd(text)).filter((k) => k !== "PORT");
+          if (keys.length > 0) {
+            mergeEnvEntries(keys.map((k) => ({ key: k, value: "" })), true);
+            setDetectedEnvCount(keys.length);
+          }
+        } catch { /* ignore */ }
+        break;
+      }
+    }
+
+    if (rootFiles.has("package.json")) {
+      try {
+        const pkg = JSON.parse(await rootFiles.get("package.json")!()) as {
+          dependencies?: Record<string, string>; devDependencies?: Record<string, string>;
+        };
+        const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+        if (deps.next) { pickFw(FRAMEWORK_PRESETS_ADD[0]); setDetectedLabel("Next.js"); setDetectedReason(`Found next in package.json${skipNote}`); return; }
+        if (deps.nuxt) { pickFw(FRAMEWORK_PRESETS_ADD[2]); setDetectedLabel("Nuxt"); setDetectedReason(`Found nuxt in package.json${skipNote}`); return; }
+        if (deps.astro) { pickFw(FRAMEWORK_PRESETS_ADD[3]); setDetectedLabel("Astro"); setDetectedReason(`Found astro in package.json${skipNote}`); return; }
+        if (deps["@sveltejs/kit"]) { pickFw(FRAMEWORK_PRESETS_ADD[4]); setDetectedLabel("SvelteKit"); setDetectedReason(`Found @sveltejs/kit in package.json${skipNote}`); return; }
+        if (deps["@nestjs/core"]) { pickFw(FRAMEWORK_PRESETS_ADD[6]); setDetectedLabel("NestJS"); setDetectedReason(`Found @nestjs/core in package.json${skipNote}`); return; }
+        if (deps.vite || deps["react-scripts"]) { pickFw(FRAMEWORK_PRESETS_ADD[1]); setDetectedLabel("Vite / React / Vue"); setDetectedReason(`Found Vite/React in package.json${skipNote}`); return; }
+        if (rootFiles.has("bun.lockb") || rootFiles.has("bun.lock")) { pickFw(FRAMEWORK_PRESETS_ADD[11]); setDetectedLabel("Bun"); setDetectedReason(`Found bun.lock${skipNote}`); return; }
+        pickFw(FRAMEWORK_PRESETS_ADD[5]); setDetectedLabel("Node.js"); setDetectedReason(`Found package.json${skipNote}`); return;
+      } catch { /* fall through */ }
+    }
+    if (rootFiles.has("requirements.txt") || rootFiles.has("pyproject.toml") || rootFiles.has("manage.py")) {
+      let reqs = "";
+      if (rootFiles.has("requirements.txt")) reqs += (await rootFiles.get("requirements.txt")!().catch(() => "")).toLowerCase();
+      if (rootFiles.has("pyproject.toml")) reqs += "\n" + (await rootFiles.get("pyproject.toml")!().catch(() => "")).toLowerCase();
+      if (rootFiles.has("manage.py") || reqs.includes("django")) { pickFw(FRAMEWORK_PRESETS_ADD[8]); setDetectedLabel("Django"); setDetectedReason(`Found Django project files${skipNote}`); return; }
+      if (reqs.includes("fastapi") || reqs.includes("uvicorn")) { pickFw(FRAMEWORK_PRESETS_ADD[7]); setDetectedLabel("FastAPI"); setDetectedReason(`Found FastAPI / Uvicorn${skipNote}`); return; }
+      if (reqs.includes("flask")) { pickFw(FRAMEWORK_PRESETS_ADD[9]); setDetectedLabel("Flask"); setDetectedReason(`Found Flask${skipNote}`); return; }
+      pickFw(FRAMEWORK_PRESETS_ADD[7]); setDetectedLabel("Python"); setDetectedReason(`Found Python project files${skipNote}`); return;
+    }
+    if (rootFiles.has("go.mod")) { pickFw(FRAMEWORK_PRESETS_ADD[10]); setDetectedLabel("Go"); setDetectedReason(`Found go.mod${skipNote}`); return; }
+    if (rootFiles.has("gemfile")) { pickFw(FRAMEWORK_PRESETS_ADD[12]); setDetectedLabel("Ruby / Rails"); setDetectedReason(`Found Gemfile${skipNote}`); return; }
+    if (rootFiles.has("composer.json") || rootFiles.has("index.php") || rootFiles.has("wp-config-sample.php")) {
+      setDetectedLabel("PHP / CMS Website"); setDetectedReason(`Found PHP files${skipNote}`); setDetectedPhp(true); return;
+    }
+    pickFw(FRAMEWORK_PRESETS_ADD[13]); setDetectedLabel("Static HTML"); setDetectedReason(`Detected static files${skipNote}`);
+  }
+
+  async function detectFromLocalDirectory() {
+    type DirHandle = {
+      name: string;
+      values: () => AsyncIterable<{ kind: "file" | "directory"; name: string; getFile?: () => Promise<File> }>;
+    };
+    const win = window as Window & { showDirectoryPicker?: () => Promise<DirHandle> };
+    if (typeof win.showDirectoryPicker === "function") {
+      try {
+        const dir = await win.showDirectoryPicker();
+        const rootFiles = new Map<string, () => Promise<string>>();
+        const skipped: string[] = [];
+        for await (const entry of dir.values()) {
+          const lower = entry.name.toLowerCase();
+          if (entry.kind === "directory") {
+            if (IGNORED_DIRS.includes(lower)) skipped.push(`${entry.name}/`);
+          } else if (entry.kind === "file" && entry.getFile) {
+            const getFile = entry.getFile.bind(entry);
+            rootFiles.set(lower, async () => (await getFile()).text());
+          }
+        }
+        await inspectManifestMap(dir.name, rootFiles, skipped);
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+    // Fallback for browsers without showDirectoryPicker: prompt single manifest file
+    document.getElementById("sp-manifest-file-input")?.click();
+  }
+
+  async function detectFromManifestFile(files: FileList | null) {
+    if (!files?.length) return;
+    const f = files[0];
+    const rootFiles = new Map<string, () => Promise<string>>();
+    rootFiles.set(f.name.toLowerCase(), () => f.text());
+    await inspectManifestMap("", rootFiles, []);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    if (detectedPhp) { onSwitchPhp(); return; }
+    if (demo) { onMsg({ kind: "err", text: "Demo mode — sign in on a live server to create apps." }); return; }
+    const cleanDomain = domain.trim().toLowerCase()
+      .replace(/^https?:\/\//, "").replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/\.$/, "");
+    if (!/^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(cleanDomain)) {
+      onMsg({ kind: "err", text: "Enter a valid domain like app.example.com or pick a free subdomain." });
+      return;
+    }
+    const appName = name.trim() || cleanDomain.split(".")[0];
+    let normRepo = repoUrl.trim().replace(/\/$/, "");
+    if (normRepo && !normRepo.endsWith(".git")) normRepo += ".git";
+    const envMap: Record<string, string> = {};
+    for (const r of envRows) {
+      const k = r.key.trim();
+      if (k) envMap[k] = r.value;
+    }
+    setBusy(true);
+    onMsg(null);
+    try {
+      const created = asRec(await apiRequest("/api/v1/apps", "POST", {
+        name: appName,
+        domain: cleanDomain,
+        runtime,
+        framework,
+        port: runtime === "static" ? 0 : (Number(port) || 0),
+        start_preset: startPreset,
+        build_preset: buildPreset,
+        repo_url: normRepo,
+        branch: branch.trim() || "main",
+        env: envMap,
+      }));
+      const appId = pick(asRec(created.data), "id");
+      if (normRepo && appId) {
+        const dep = asRec(await apiRequest("/api/v1/deployments", "POST", {
+          app_id: appId,
+          repo_url: normRepo,
+          branch: branch.trim() || "main",
+          build_preset: buildPreset,
+          async: true,
+        }));
+        const depId = pick(asRec(dep.data), "id");
+        if (depId) {
+          setActiveBuild({ id: depId, appName, domain: cleanDomain, repoUrl: normRepo, branch: branch.trim() || "main" });
+          return;
+        }
+        onMsg({ kind: "ok", text: `${appName} (${cleanDomain}) created and deployed from Git!` });
+      } else {
+        onMsg({ kind: "ok", text: `${appName} (${cleanDomain}) created! Manage Env Vars, Git Deploy, and Logs in Apps & Deploy.` });
+      }
+      go("developer");
+    } catch (err) {
+      onMsg({ kind: "err", text: errText(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="grid gap-4 p-6 sm:grid-cols-2" onSubmit={handleSubmit}>
+      {/* Step 1: Vercel-style Import Git Repository + Auto-Detect */}
+      <div className="rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-4 sm:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="text-[14px] font-semibold text-[var(--ds-gray-1000)]">Import Git Repository</h4>
+            <p className={noteCls}>Paste a GitHub / GitLab / Bitbucket URL and StackPanel will automatically detect the framework, build command, and required environment variables.</p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <input value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)}
+            placeholder="https://github.com/username/my-project"
+            className={`${inputCls} min-w-[240px] flex-1 font-mono text-[13px]`} />
+          <button type="button" onClick={() => void detectFromGit()} disabled={detecting || !repoUrl.trim()}
+            className={btnPrimary}>
+            {detecting ? "Inspecting repo…" : "Auto-Detect & Import"}
+          </button>
+        </div>
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[var(--ds-gray-900)]">
+          <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => void detectFromLocalDirectory()}
+              className="underline underline-offset-2 hover:text-[var(--ds-gray-1000)]">
+              Inspect a local project folder (skips node_modules/.git)
+            </button>
+            <label className="cursor-pointer underline underline-offset-2 hover:text-[var(--ds-gray-1000)]">
+              or pick package.json / manifest
+              <input id="sp-manifest-file-input" type="file" className="hidden"
+                accept=".json,.txt,.toml,.mod,.php,.html,Gemfile"
+                onChange={(e) => void detectFromManifestFile(e.target.files)} />
+            </label>
+          </div>
+          <button type="button" className="text-[12px] text-[var(--ds-gray-900)] underline underline-offset-2 hover:text-[var(--ds-gray-1000)]"
+            onClick={() => setShowAdvanced((v) => !v)}>
+            {showAdvanced ? "Hide manual framework override" : "Pick or override framework manually"}
+          </button>
+        </div>
+
+        {/* Auto-detected badge */}
+        {detectedLabel && !detectedPhp && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-[12.5px] text-emerald-700 dark:text-emerald-300">
+            <span>
+              <strong>Auto-detected: {detectedLabel}</strong> ({runtime}) · build <code className="font-mono">{buildPreset}</code> · start <code className="font-mono">{startPreset}</code>
+              {detectedReason ? ` — ${detectedReason}` : ""}
+            </span>
+          </div>
+        )}
+        {detectedPhp && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-200">
+            <span><strong>PHP project detected!</strong> ({detectedReason}) — This repository should be hosted as a PHP Website, not a Node/Python app.</span>
+            <button type="button" onClick={onSwitchPhp} className={btnPrimary}>Switch to PHP / CMS Website →</button>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible Manual Framework / Build / Start Override */}
+      {showAdvanced && (
+        <div className="grid gap-3 rounded-lg border border-[var(--ds-gray-alpha-400)] p-4 sm:col-span-2 sm:grid-cols-3">
+          <div className="sm:col-span-3">
+            <span className={labelCls}>Framework Preset</span>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {FRAMEWORK_PRESETS_ADD.map((fw) => (
+                <button key={fw.id} type="button" onClick={() => pickFw(fw)}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition ${
+                    framework === fw.id
+                      ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                      : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] hover:border-[var(--ds-gray-500)] hover:text-[var(--ds-gray-1000)]"
+                  }`}>
+                  <span>{fw.label}</span>
+                  <span className="text-[10.5px] opacity-65">{fw.tag}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <label><span className={labelCls}>Runtime</span>
+            <select value={runtime} onChange={(e) => {
+              const rt = e.target.value;
+              setRuntime(rt);
+              setStartPreset((APP_START_BY_RT[rt] ?? [])[0] ?? "");
+              setPort(rt === "static" ? "0" : rt === "python" ? "8000" : rt === "go" ? "8080" : "3000");
+            }} className={inputCls}>
+              <option value="node">Node.js</option>
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+              <option value="bun">Bun</option>
+              <option value="ruby">Ruby</option>
+              <option value="static">Static / SPA (Nginx)</option>
+            </select>
+          </label>
+          <label><span className={labelCls}>Start preset</span>
+            <select value={startPreset} onChange={(e) => setStartPreset(e.target.value)} className={inputCls}>
+              {(APP_START_BY_RT[runtime] ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+          <label><span className={labelCls}>Build preset</span>
+            <select value={buildPreset} onChange={(e) => setBuildPreset(e.target.value)} className={inputCls}>
+              {APP_BUILD_PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </label>
+          <label><span className={labelCls}>Branch</span>
+            <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className={inputCls} />
+          </label>
+          <label><span className={labelCls}>{runtime === "static" ? "Port (Nginx static)" : "Port (0 = auto)"}</span>
+            <input type="number" min={0} max={65535} disabled={runtime === "static"} value={runtime === "static" ? "0" : port}
+              onChange={(e) => setPort(e.target.value)} className={inputCls} />
+          </label>
+        </div>
+      )}
+
+      {/* Step 2: Project Name, Domain, and Env Vars */}
+      <DomainModeField demo={demo} domain={domain} onDomainChange={setDomain} />
+
+      <label><span className={labelCls}>Project name</span>
+        <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="my-project" className={inputCls} />
+      </label>
+
+      <div className="space-y-2.5 sm:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className={labelCls}>
+            Environment Variables &amp; Credentials
+            {detectedEnvCount > 0 && <span className="ml-2 font-normal text-emerald-500">· Pre-filled {detectedEnvCount} key(s) from .env.example</span>}
+          </span>
+          <button type="button" onClick={() => setPasteOpen((v) => !v)}
+            className="text-[12px] text-[var(--ds-gray-900)] underline underline-offset-2 hover:text-[var(--ds-gray-1000)]">
+            {pasteOpen ? "Hide .env paste" : "Paste .env file"}
+          </button>
+        </div>
+
+        {pasteOpen && (
+          <div className="space-y-2 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-3">
+            <textarea rows={4} value={pasteDraft} onChange={(e) => setPasteDraft(e.target.value)}
+              placeholder={"APPWRITE_ENDPOINT=https://...\nAPPWRITE_API_KEY=...\nNODE_ENV=production"}
+              className={`${inputCls} font-mono text-[12.5px]`} />
+            <div className="flex justify-end gap-2">
+              <button type="button" className={btnGhost} onClick={() => { setPasteOpen(false); setPasteDraft(""); }}>Cancel</button>
+              <button type="button" className={btnPrimary} onClick={() => {
+                const parsed = Object.entries(parseEnvTextAdd(pasteDraft)).map(([key, value]) => ({ key, value }));
+                if (parsed.length) mergeEnvEntries(parsed, false);
+                setPasteDraft("");
+                setPasteOpen(false);
+              }}>Import into rows</button>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-2 text-[11.5px] font-medium text-[var(--ds-gray-700)]">
+            <span>Key</span>
+            <span>Value</span>
+            <span className="w-8" />
+          </div>
+          {envRows.map((row, idx) => (
+            <div key={idx} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] items-center gap-2">
+              <input
+                value={row.key}
+                placeholder="e.g. API_KEY"
+                className={`${inputCls} font-mono text-[12.5px]`}
+                onPaste={(e) => {
+                  const text = e.clipboardData.getData("text");
+                  if (text.includes("=") && (text.includes("\n") || !row.key)) {
+                    const parsed = Object.entries(parseEnvTextAdd(text)).map(([key, value]) => ({ key, value }));
+                    if (parsed.length) {
+                      e.preventDefault();
+                      mergeEnvEntries(parsed, false);
+                    }
+                  }
+                }}
+                onChange={(e) => {
+                  const val = e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "");
+                  setEnvRows((prev) => prev.map((r, i) => (i === idx ? { ...r, key: val } : r)));
+                }}
+              />
+              <input
+                value={row.value}
+                placeholder="Value or secret"
+                className={`${inputCls} font-mono text-[12.5px]`}
+                onChange={(e) => setEnvRows((prev) => prev.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))}
+              />
+              <button type="button" aria-label="Remove variable"
+                onClick={() => setEnvRows((prev) => prev.length > 1 ? prev.filter((_, i) => i !== idx) : [{ key: "", value: "" }])}
+                className="grid h-9 w-8 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] transition-colors hover:border-red-500/40 hover:text-red-400">
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <button type="button" onClick={() => setEnvRows((prev) => [...prev, { key: "", value: "" }])}
+          className={btnGhost}>
+          + Add Another
+        </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 pt-1 sm:col-span-2">
+        <button className={btnPrimary} disabled={busy || detectedPhp}>
+          {busy ? "Starting…" : repoUrl.trim() ? "Deploy Project" : "Create App"}
+        </button>
+        <button type="button" className={btnGhost} onClick={() => go("developer")}>Open Apps &amp; Env Manager →</button>
+      </div>
+      {activeBuild && (
+        <DeployBuildModal
+          deployId={activeBuild.id}
+          appName={activeBuild.appName}
+          domain={activeBuild.domain}
+          repoUrl={activeBuild.repoUrl}
+          branch={activeBuild.branch}
+          onClose={() => { setActiveBuild(null); go("websites:all"); }}
+        />
+      )}
+    </form>
+  );
+}
+
+export function WebsitesSectionPage({ section, demo, role, websites, refresh, go, goFiles, openProject }: {
   section: string; demo: boolean; role: PanelRole; websites: Website[];
   refresh: () => Promise<void>; go: (p: string) => void; goFiles: (websiteId: string) => void;
+  openProject?: (appId: string) => void;
 }) {
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, run } = useRunner(demo, setMsg);
   const owners = useOwners(demo, role === "super_admin");
   const [query, setQuery] = useState("");
+  const [addTab, setAddTab] = useState<"php" | "app">("php");
+  /* Apps (Next.js / Vite / Node / Python / Go / Static) are websites too — one unified list. */
+  const [appRows, setAppRows] = useState<Rec[]>([]);
+  const [appBusy, setAppBusy] = useState("");
+  const [appBuild, setAppBuild] = useState<{ id: string; appName: string; domain: string; repoUrl: string; branch: string } | null>(null);
+  const loadAppRows = useCallback(async () => {
+    if (demo) return;
+    try {
+      setAppRows(listOf(await apiRequest("/api/v1/apps"), "apps", "data"));
+    } catch { /* apps endpoint optional */ }
+  }, [demo]);
+  useEffect(() => { void loadAppRows(); }, [loadAppRows]);
   /* rc20 Add Website: PHP 8.5, optional IP, optional one-click app. */
   const [form, setForm] = useState({
     domain: "", php_version: "8.3", owner_id: "", ssl: true, ssl_email: "",
@@ -3409,19 +4171,30 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                 <StockIcon slug="laptop" size={20} />
               </span>
               <div className="min-w-0 flex-1">
-                <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">Add website</h3>
+                <h3 className="text-[16px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
+                  {addTab === "php" ? "Add website" : "Deploy app / framework"}
+                </h3>
                 <p className={noteCls}>
-                  Use your own domain or claim a free instant subdomain, pick PHP version, IP address
-                  and — optionally — a one-click application.
+                  {addTab === "php"
+                    ? "Use your own domain or claim a free instant subdomain, pick PHP version, IP address and — optionally — a one-click CMS."
+                    : "Deploy Next.js, Vite/React, Nuxt, Astro, Node, Python, Go, Bun, Ruby, or Static sites with Git auto-deploy and Environment Variables."}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-1.5 text-[11px] font-medium text-[var(--ds-gray-900)]">
-                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">1 · Domain &amp; PHP</span>
-                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">2 · IP &amp; SSL</span>
-                <span className="rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-0.5">3 · Application</span>
+              <div className="inline-flex rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-1 text-[12px] font-medium">
+                <button type="button" onClick={() => setAddTab("php")}
+                  className={`rounded-md px-3 py-1.5 transition ${addTab === "php" ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]" : "text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"}`}>
+                  PHP / CMS Website
+                </button>
+                <button type="button" onClick={() => setAddTab("app")}
+                  className={`rounded-md px-3 py-1.5 transition ${addTab === "app" ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]" : "text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"}`}>
+                  Next.js / Node / Python / Go / Static
+                </button>
               </div>
             </div>
           </div>
+          {addTab === "app" ? (
+            <AddFrameworkAppForm demo={demo} go={go} onMsg={setMsg} onSwitchPhp={() => setAddTab("php")} />
+          ) : (
           <form className="grid gap-4 p-6 sm:grid-cols-2" onSubmit={async (e) => {
             e.preventDefault();
             if (submitting) return;
@@ -3577,15 +4350,15 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                   return (
                     <button key={app.id} type="button" aria-pressed={selected}
                       onClick={() => setForm({ ...form, app: app.id })}
-                      className={`flex items-start gap-2.5 rounded-2xl p-3.5 text-left ring-1 transition hover:-translate-y-0.5 ${
+                      className={`flex items-start gap-2.5 rounded-lg p-3.5 text-left transition-colors ${
                         selected
-                          ? "bg-teal-500/[.09] ring-2 ring-mint-500 dark:bg-[#173a3a]"
-                          : "bg-white ring-slate-900/[.07] hover:ring-mint-500/40 dark:bg-white/[.03] dark:ring-white/10"}`}>
+                          ? "border border-[var(--ds-gray-1000)] bg-[var(--ds-gray-100)]"
+                          : "border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-gray-alpha-100)]"}`}>
                       <StockIcon slug={app.id === "none" ? "page" : productIcon(app.name)} size={34} />
                       <span className="min-w-0 flex-1">
-                        <b className="flex items-center gap-1.5 text-[13.5px] tracking-tight">
+                        <b className="flex items-center gap-1.5 text-[13.5px] font-semibold tracking-tight text-[var(--ds-gray-1000)]">
                           {app.name}
-                          {selected && <span className="text-teal-600 dark:text-mint-400" aria-hidden>✓</span>}
+                          {selected && <span className="text-[var(--ds-gray-1000)]" aria-hidden>✓</span>}
                         </b>
                         <span className={`mt-0.5 block ${noteCls}`}>{app.blurb}</span>
                       </span>
@@ -3631,6 +4404,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
               <button type="button" className={btnGhost} onClick={() => go("websites:all")}>Cancel</button>
             </div>
           </form>
+          )}
         </section>
         {installJob && (
           <CmsInstallModal appName={installAppName} domain={installDomain} job={installJob}
@@ -3709,6 +4483,12 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
 
   /* all + ssl share the site table; ssl focuses on certificates. */
   const sslOnly = section === "ssl";
+  const shownApps = sslOnly ? [] : appRows
+    .map((raw) => ({ ...asRec(raw.fields), ...raw } as Rec))
+    .filter((a) => !query.trim()
+      || `${pick(a, "name")} ${pick(a, "domain")} ${pick(a, "framework")} ${pick(a, "runtime")}`
+        .toLowerCase().includes(query.trim().toLowerCase()));
+  const totalSites = safeWebsites.length + appRows.length;
   return (
     <div className="space-y-4">
       <Banner msg={msg} />
@@ -3737,7 +4517,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
           onClose={() => setCreated(null)} />
       )}
       <StatStrip items={[
-        { label: "Websites", value: String(safeWebsites.length), sub: `${safeWebsites.filter((w) => w.status === "active").length} active`, icon: "laptop" },
+        { label: "Websites", value: String(totalSites), sub: `${safeWebsites.filter((w) => w.status === "active").length + appRows.length} active · ${appRows.length} app${appRows.length === 1 ? "" : "s"}`, icon: "laptop" },
         { label: "With SSL", value: `${safeWebsites.filter((w) => w.ssl).length} / ${safeWebsites.length}`, sub: "HTTPS certificates", icon: "letsencrypt" },
         { label: "WordPress", value: String(safeWebsites.filter((w) => w.wordpress).length), sub: "WP sites", icon: "wordpress" },
         { label: "Disk used", value: `${safeWebsites.reduce((n, w) => n + (w.disk_mb || 0), 0)} MB`, sub: "all websites", icon: "data-backup" },
@@ -3750,9 +4530,9 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
         </span>
       </div>
       <TableCard icon={sslOnly ? "letsencrypt" : "laptop"} title={sslOnly ? "SSL certificates" : "All sites"}
-        badge={<Badge tone="teal">{shown.length} of {safeWebsites.length}</Badge>}>
+        badge={<Badge tone="teal">{shown.length + shownApps.length} of {totalSites}</Badge>}>
         <table className="w-full min-w-[900px] text-left text-[13.5px]">
-          <THead cols={sslOnly ? ["Website", "SSL", "Status", "Actions"] : ["Website", "Type", "PHP", "SSL", "Disk", "Status", "Actions"]} />
+          <THead cols={sslOnly ? ["Website", "SSL", "Status", "Actions"] : ["Website", "Type", "PHP / Runtime", "SSL", "Disk", "Status", "Actions"]} />
           <tbody>
             {shown.length ? shown.map((w) => (
               <tr key={w.id} className={`${rowCls} ${w.id === created?.id ? "bg-emerald-500/[.08] outline outline-1 -outline-offset-1 outline-emerald-500/40" : ""}`}>
@@ -3760,7 +4540,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                   <span className="flex items-center gap-2">
                     <StockIcon slug={w.wordpress ? "wordpress" : "laptop"} size={24} />
                     <span className="min-w-0">
-                      <a className="hover:underline" href={`${w.ssl ? "https" : "http"}://${w.domain ?? ""}`} target="_blank" rel="noreferrer">{w.domain ?? "—"}</a>
+                      <button type="button" className="text-left hover:underline" onClick={() => openProject ? openProject(w.id) : goFiles(w.id)}>{w.domain ?? "—"}</button>
                       {w.id === created?.id && <span className="ml-2"><Badge tone="green">New</Badge></span>}
                       {w.aliases?.length ? <span className="block truncate text-[12px] font-normal text-slate-500 dark:text-slate-400">+ {w.aliases.join(", ")}</span> : null}
                     </span>
@@ -3775,6 +4555,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                   <button className={sslOnly ? btnAccent : btnGhost} onClick={() => { setSslFor(w); setSslEmail(`admin@${w.domain}`); }}>
                     {w.ssl ? "Renew SSL" : "Issue SSL"}</button>
                   {!sslOnly && <>
+                    {openProject && <button className={btnGhost} onClick={() => openProject(w.id)}>Open Project</button>}
                     <button className={btnGhost} onClick={() => goFiles(w.id)}>Files</button>
                     <button className={btnGhost} disabled={busy === `bk-${w.id}`}
                       onClick={() => void run(`bk-${w.id}`, () => api.createBackup(w.id), `Backup created for ${w.domain}.`)}>Backup</button>
@@ -3789,10 +4570,77 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                   </>}
                 </div></td>
               </tr>
-            )) : emptyRow(sslOnly ? 4 : 7, query ? `No website matches “${query.trim()}”.` : "No websites yet. Add your first website.")}
+            )) : (shownApps.length === 0 ? emptyRow(sslOnly ? 4 : 7, query ? `No website matches “${query.trim()}”.` : "No websites yet. Add your first website.") : null)}
+            {shownApps.map((a) => {
+              const id = pick(a, "id");
+              const name = pick(a, "name") || id;
+              const domain = pick(a, "domain");
+              const fw = pick(a, "framework") || pick(a, "runtime") || "app";
+              const sp = pick(a, "start_preset");
+              const status = pick(a, "status") || "active";
+              const repoUrl = pick(a, "repo_url");
+              const branch = pick(a, "branch") || "main";
+              const bp = pick(a, "build_preset") || "none";
+              return (
+                <tr key={`app-${id}`} className={rowCls}>
+                  <td className={`${tdCls} font-bold`}>
+                    <span className="flex items-center gap-2">
+                      <StockIcon slug="code" size={24} />
+                      <span className="min-w-0">
+                        <button type="button" className="text-left hover:underline"
+                          onClick={() => openProject ? openProject(id) : go("developer")}>{domain || name}</button>
+                        <span className="block truncate text-[12px] font-normal text-slate-500 dark:text-slate-400">{name}</span>
+                      </span>
+                    </span>
+                  </td>
+                  <td className={tdCls}><Badge>{fw}</Badge></td>
+                  <td className={`${tdCls} font-mono text-[12px] text-[var(--ds-gray-700)]`}>{sp || "—"}</td>
+                  <td className={tdCls}><Badge tone="slate">via proxy</Badge></td>
+                  <td className={tdCls}>—</td>
+                  <td className={tdCls}><Badge tone={status === "active" ? "green" : "amber"}>{status}</Badge></td>
+                  <td className={tdCls}><div className="flex flex-wrap gap-1.5">
+                    {repoUrl && (
+                      <button type="button" className={btnPrimary} disabled={appBusy === `dep-${id}`}
+                        onClick={async () => {
+                          setAppBusy(`dep-${id}`); setMsg(null);
+                          try {
+                            const dep = asRec(await apiRequest("/api/v1/deployments", "POST", { app_id: id, repo_url: repoUrl, branch, build_preset: bp, async: true }));
+                            const depId = pick(asRec(dep.data), "id");
+                            if (depId) setAppBuild({ id: depId, appName: name, domain, repoUrl, branch });
+                          } catch (e) { setMsg({ kind: "err", text: errText(e) }); }
+                          finally { setAppBusy(""); }
+                        }}>{appBusy === `dep-${id}` ? "Deploying…" : "Redeploy"}</button>
+                    )}
+                    <button type="button" className={btnGhost} onClick={() => openProject ? openProject(id) : go("developer")}>Open Project</button>
+                    <button type="button" className={btnDanger} disabled={appBusy === `del-${id}`}
+                      onClick={async () => {
+                        if (!window.confirm(`Delete ${domain || name}? Its service and proxy vhost are removed.`)) return;
+                        setAppBusy(`del-${id}`); setMsg(null);
+                        try {
+                          await apiRequest(`/api/v1/apps/${encodeURIComponent(id)}`, "DELETE");
+                          setMsg({ kind: "ok", text: `${domain || name} deleted.` });
+                          await loadAppRows();
+                        } catch (e) { setMsg({ kind: "err", text: errText(e) }); }
+                        finally { setAppBusy(""); }
+                      }}>Delete</button>
+                  </div></td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </TableCard>
+      {appBuild && (
+        <DeployBuildModal
+          deployId={appBuild.id}
+          appName={appBuild.appName}
+          domain={appBuild.domain}
+          repoUrl={appBuild.repoUrl}
+          branch={appBuild.branch}
+          onDone={() => void loadAppRows()}
+          onClose={() => { setAppBuild(null); void loadAppRows(); }}
+        />
+      )}
       {sslOnly && <p className={noteCls}>Let&apos;s Encrypt needs the domain&apos;s DNS A record pointing at this server and port 80 reachable. Certificates renew automatically once issued.</p>}
 
       {sslFor && (
@@ -3830,6 +4678,71 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
         </Modal>
       )}
     </div>
+  );
+}
+
+function CloudflareZonesCard({ demo, websites, onImport, busy }: {
+  demo: boolean;
+  websites: Website[];
+  onImport: (domain: string) => Promise<void>;
+  busy: string;
+}) {
+  const [zones, setZones] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [connected, setConnected] = useState(false);
+
+  useEffect(() => {
+    if (demo) return;
+    apiRequest("/api/v1/cloud/cloudflare/zones")
+      .then((r) => {
+        const d = unwrap(r);
+        setConnected(Boolean(d.connected));
+        if (Array.isArray(d.zones)) {
+          setZones(d.zones.map((z) => {
+            const m = asRec(z);
+            return { id: pick(m, "id"), name: pick(m, "name"), status: pick(m, "status") || "active" };
+          }).filter((z) => z.name));
+        }
+      })
+      .catch(() => {});
+  }, [demo]);
+
+  if (!connected || zones.length === 0) return null;
+  const existing = new Set(websites.map((w) => (w.domain || "").toLowerCase()));
+
+  return (
+    <section className={`${card} p-5`}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <StockIcon slug="cloud" size={22} />
+          <div>
+            <h3 className="text-[15px] font-extrabold tracking-tight">Connected Cloudflare Domains</h3>
+            <p className={noteCls}>Domains detected from your connected Cloudflare API token — import any domain into StackPanel in 1 click.</p>
+          </div>
+        </div>
+        <Badge tone="green">{zones.length} zone{zones.length === 1 ? "" : "s"}</Badge>
+      </div>
+      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        {zones.map((z) => {
+          const added = existing.has(z.name.toLowerCase());
+          return (
+            <div key={z.id || z.name} className="flex items-center justify-between gap-2 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3.5 py-2.5">
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] font-semibold text-[var(--ds-gray-1000)]">{z.name}</div>
+                <div className="text-[11.5px] text-[var(--ds-gray-700)]">Cloudflare · {z.status}</div>
+              </div>
+              {added ? (
+                <Badge tone="green">Added</Badge>
+              ) : (
+                <button type="button" className={btnPrimary} disabled={busy === `cf-${z.name}`}
+                  onClick={() => void onImport(z.name)}>
+                  {busy === `cf-${z.name}` ? "Adding…" : "Import"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -4009,6 +4922,11 @@ export function DomainsSectionPage({ section, demo, role = "super_admin", websit
           <button type="button" className={btnGhost} onClick={() => go("websites:add")}>Full website form →</button>
         </form>
       </section>
+      <CloudflareZonesCard demo={demo} websites={websites} busy={busy}
+        onImport={async (dom) => {
+          const res = await run(`cf-${dom}`, () => api.createDomain({ domain: dom, kind: "addon" }), `Domain ${dom} imported from Cloudflare.`);
+          if (res) await refresh().catch(() => undefined);
+        }} />
       {searchRow}
       <TableCard icon="globe" title="All domains" badge={<Badge tone="teal">{all.length} of {websites.length}</Badge>}>
         <table className="w-full min-w-[820px] text-left text-[13.5px]"><THead cols={["Domain", "Type", "Aliases / Target", "SSL", "Status"]} />
@@ -5143,6 +6061,9 @@ export function MonitoringSectionPage({ section, demo, websites }: { section: st
     load().finally(() => setLoading(false));
   }, [demo, load]);
 
+  if (section === "analytics") {
+    return <SiteMetricsPanel websites={websites} />;
+  }
   if (section === "alerts") {
     return (
       <div className="space-y-4"><Banner msg={msg} />{demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
@@ -5464,6 +6385,256 @@ export function SettingsSectionPage({ section, demo, role, websites, refresh, se
   );
 }
 
+function renderInlineMd(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const re = /(`[^`]+`|\*\*[^*]+\*\*|\*[^*]+\*)/g;
+  let last = 0;
+  let m: RegExpExecArray | null = re.exec(text);
+  let k = 0;
+  while (m !== null) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const tok = m[0];
+    if (tok.startsWith("`") && tok.endsWith("`")) {
+      parts.push(<code key={k++} className="rounded bg-[var(--ds-gray-200)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--ds-gray-1000)]">{tok.slice(1, -1)}</code>);
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      parts.push(<strong key={k++} className="font-semibold text-[var(--ds-gray-1000)]">{tok.slice(2, -2)}</strong>);
+    } else if (tok.startsWith("*") && tok.endsWith("*")) {
+      parts.push(<em key={k++}>{tok.slice(1, -1)}</em>);
+    }
+    last = m.index + tok.length;
+    m = re.exec(text);
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+function MarkdownView({ text }: { text: string }) {
+  const blocks: ReactNode[] = [];
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let i = 0;
+  let key = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (line.trimStart().startsWith("```")) {
+      const lang = line.trim().slice(3).trim();
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !lines[i].trimStart().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      const code = codeLines.join("\n");
+      blocks.push(
+        <div key={key++} className="my-2 overflow-hidden rounded-md border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a]">
+          <div className="flex items-center justify-between border-b border-white/10 px-3 py-1 text-[11px] text-[#888]">
+            <span className="font-mono">{lang || "code"}</span>
+            <button type="button" onClick={() => void navigator.clipboard?.writeText(code)}
+              className="text-[11px] text-[#a1a1a1] hover:text-white">Copy</button>
+          </div>
+          <pre className="nice-scroll overflow-x-auto p-3 font-mono text-[12px] leading-relaxed text-[#ededed]">{code}</pre>
+        </div>,
+      );
+      continue;
+    }
+    if (/^#{1,3}\s+/.test(line)) {
+      const lvl = line.match(/^(#+)/)?.[1].length ?? 3;
+      const content = line.replace(/^#{1,3}\s+/, "");
+      blocks.push(
+        <div key={key++} className={`${lvl === 1 ? "text-[14.5px]" : "text-[13.5px]"} mt-2.5 mb-1 font-semibold text-[var(--ds-gray-1000)]`}>
+          {renderInlineMd(content)}
+        </div>,
+      );
+      i++;
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*]\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ul key={key++} className="my-1.5 list-disc space-y-1 pl-5">
+          {items.map((it, idx) => <li key={idx}>{renderInlineMd(it)}</li>)}
+        </ul>,
+      );
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+\.\s+/, ""));
+        i++;
+      }
+      blocks.push(
+        <ol key={key++} className="my-1.5 list-decimal space-y-1 pl-5">
+          {items.map((it, idx) => <li key={idx}>{renderInlineMd(it)}</li>)}
+        </ol>,
+      );
+      continue;
+    }
+    if (!line.trim()) {
+      i++;
+      continue;
+    }
+    const para: string[] = [];
+    while (i < lines.length && lines[i].trim() && !lines[i].trimStart().startsWith("```")
+      && !/^#{1,3}\s+/.test(lines[i]) && !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i])) {
+      para.push(lines[i]);
+      i++;
+    }
+    blocks.push(<p key={key++} className="my-1.5 leading-relaxed">{renderInlineMd(para.join(" "))}</p>);
+  }
+  return <div className="space-y-0.5 text-[13px]">{blocks}</div>;
+}
+
+export function AiAssistantChat({ demo, compact = false, role = "super_admin", go }: {
+  demo: boolean; compact?: boolean; role?: PanelRole; go?: (p: string) => void;
+}) {
+  type ChatTurn = {
+    role: "user" | "assistant";
+    text: string;
+    actions?: { action: string; label?: string; params?: Record<string, unknown> }[];
+  };
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [actionBusy, setActionBusy] = useState("");
+  const [err, setErr] = useState("");
+
+  const starters = role === "super_admin"
+    ? [
+      "Check my server health, RAM, and disk usage",
+      "Review my hosted websites and SSL status",
+      "Why might Nginx return 502 Bad Gateway?",
+      "Suggest PHP-FPM settings for my server",
+    ]
+    : [
+      "Review my websites, apps, and hosting plan usage",
+      "How do I deploy a Next.js or Vite app from GitHub?",
+      "How do I connect my custom domain and enable SSL?",
+      "Help me troubleshoot a PHP or database connection error",
+    ];
+
+  async function send(text: string) {
+    const q = text.trim();
+    if (!q || sending) return;
+    if (demo) { setErr("AI chat needs a live server with an API key configured in Platform → AI & Cloud."); return; }
+    setErr("");
+    setInput("");
+    setTurns((prev) => [...prev, { role: "user", text: q }]);
+    setSending(true);
+    try {
+      const res = unwrap(await apiRequest("/api/v1/ai/chat", "POST", { message: q, include_context: true }));
+      const reply = pick(res, "reply", "message", "answer", "content") || "No response returned.";
+      const rawActions = Array.isArray(res.proposed_actions) ? res.proposed_actions
+        : Array.isArray(res.actions) ? res.actions : [];
+      const actions = rawActions.map((a) => {
+        const m = asRec(a);
+        return {
+          action: pick(m, "action", "type"),
+          label: pick(m, "label", "description") || pick(m, "action"),
+          params: asRec(m.params),
+        };
+      }).filter((a) => a.action);
+      setTurns((prev) => [...prev, { role: "assistant", text: reply, actions }]);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function runProposed(a: { action: string; label?: string; params?: Record<string, unknown> }) {
+    if (!window.confirm(`Run proposed action: ${a.label || a.action}?`)) return;
+    setActionBusy(a.action);
+    setErr("");
+    try {
+      const res = unwrap(await apiRequest("/api/v1/ai/actions", "POST", {
+        action: a.action, params: a.params ?? {}, confirm: true,
+      }));
+      const msg = pick(res, "message", "result") || `Action ${a.action} completed.`;
+      setTurns((prev) => [...prev, { role: "assistant", text: `✓ ${msg}` }]);
+    } catch (e) {
+      setErr(errText(e));
+    } finally {
+      setActionBusy("");
+    }
+  }
+
+  return (
+    <div className={compact ? "flex h-full flex-col" : `${card} overflow-hidden`}>
+      {!compact && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ds-gray-alpha-400)] px-5 py-3.5">
+          <div>
+            <h3 className="text-[15px] font-extrabold tracking-tight">AI Assistant Chat</h3>
+            <p className={noteCls}>Ask questions about your live server, logs, websites, or configs. No passwords or secrets are ever sent.</p>
+          </div>
+          {turns.length > 0 && (
+            <button type="button" className={btnGhost} onClick={() => { setTurns([]); setErr(""); }}>Clear chat</button>
+          )}
+        </div>
+      )}
+      <div className={`nice-scroll flex-1 space-y-3 overflow-y-auto p-5 ${compact ? "" : "max-h-[420px] min-h-[200px]"}`}>
+        {err && (
+          <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-[12.5px] text-red-400">
+            {err}
+            {go && err.toLowerCase().includes("not configured") && (
+              <button type="button" onClick={() => go("platform:ai-cloud")} className="ml-2 underline">Configure AI →</button>
+            )}
+          </div>
+        )}
+        {turns.length === 0 ? (
+          <div className="space-y-3">
+            <p className={noteCls}>Try asking something about your server:</p>
+            <div className="flex flex-wrap gap-2">
+              {starters.map((st) => (
+                <button key={st} type="button" onClick={() => void send(st)}
+                  className="rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-1.5 text-left text-[12.5px] text-[var(--ds-gray-900)] transition hover:border-[var(--ds-gray-500)] hover:text-[var(--ds-gray-1000)]">
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          turns.map((t, i) => (
+            <div key={i} className={`flex flex-col ${t.role === "user" ? "items-end" : "items-start"}`}>
+              <div className={`max-w-[90%] rounded-lg px-3.5 py-2.5 text-[13px] leading-relaxed ${
+                t.role === "user"
+                  ? "whitespace-pre-wrap bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                  : "border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)]"
+              }`}>
+                {t.role === "user" ? t.text : <MarkdownView text={t.text} />}
+              </div>
+              {t.actions && t.actions.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {t.actions.map((a, j) => (
+                    <button key={j} type="button" className={btnPrimary} disabled={actionBusy === a.action}
+                      onClick={() => void runProposed(a)}>
+                      {actionBusy === a.action ? "Running…" : `Confirm & Run: ${a.label || a.action}`}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))
+        )}
+        {sending && <p className={`${noteCls} animate-pulse`}>Thinking…</p>}
+      </div>
+      <form className="flex gap-2 border-t border-[var(--ds-gray-alpha-400)] p-4"
+        onSubmit={(e) => { e.preventDefault(); void send(input); }}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} disabled={sending}
+          placeholder="Ask about CPU, RAM, Nginx, SSL, PHP, or errors…"
+          className={`${inputCls} flex-1`} />
+        <button className={btnPrimary} disabled={sending || !input.trim()}>
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export function PlatformSectionPage({ section, demo, go }: { section: string; demo: boolean; go: (p: string) => void }) {
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, setBusy, run } = useRunner(demo, setMsg);
@@ -5472,7 +6643,11 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
   const [wsDomain, setWsDomain] = useState("");
   const [wsPreview, setWsPreview] = useState("");
   const [ai, setAi] = useState<Rec | null>(null);
+  const [aiForm, setAiForm] = useState({ base_url: "https://api.openai.com/v1", model: "gpt-4o-mini", api_key: "", enabled: true });
+  const [aiModels, setAiModels] = useState<string[]>([]);
   const [providers, setProviders] = useState<Rec[]>([]);
+  const [editingProvider, setEditingProvider] = useState("");
+  const [providerToken, setProviderToken] = useState("");
   const [roles, setRoles] = useState<Rec[]>([]);
   const [sso, setSso] = useState<Rec | null>(null);
   const [loading, setLoading] = useState(!demo);
@@ -5486,7 +6661,16 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
       }));
     }
     if (section === "ai-cloud" || section === "overview") {
-      jobs.push(apiRequest("/api/v1/ai/settings").then((r) => setAi(unwrap(r))));
+      jobs.push(apiRequest("/api/v1/ai/settings").then((r) => {
+        const d = unwrap(r);
+        setAi(d);
+        setAiForm((prev) => ({
+          ...prev,
+          base_url: pick(d, "base_url", "url") || prev.base_url,
+          model: pick(d, "model") || prev.model,
+          enabled: pickBool(d, "enabled", "configured") ?? prev.enabled,
+        }));
+      }));
       jobs.push(apiRequest("/api/v1/cloud/providers").then((r) => setProviders(listOf(r, "providers"))));
     }
     if (section === "rbac-sso" || section === "overview") {
@@ -5563,32 +6747,188 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
   }
 
   if (section === "ai-cloud") {
+    const aiPresets = [
+      { label: "OpenAI", base_url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+      { label: "OpenRouter", base_url: "https://openrouter.ai/api/v1", model: "openai/gpt-4o-mini" },
+      { label: "Gemini", base_url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash" },
+      { label: "Groq", base_url: "https://api.groq.com/openai/v1", model: "llama-3.1-8b-instant" },
+      { label: "Ollama (local)", base_url: "http://127.0.0.1:11434/v1", model: "llama3.2" },
+    ];
+    const aiConfigured = Boolean(ai && pickBool(ai, "configured", "api_key_set"));
     return (
       <div className="space-y-4"><Banner msg={msg} />{demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
         <div className="grid gap-4 lg:grid-cols-2">
-          {kv("AI assistant", [
-            ["Configured", ai ? String(pickBool(ai, "configured", "enabled") ?? "reported") : loading ? "loading…" : "unavailable"],
-            ["Base URL", ai ? pick(ai, "base_url", "url") : ""],
-            ["Model", ai ? pick(ai, "model") : ""],
-            ["API key", ai && pickBool(ai, "api_key_set", "configured") ? "saved server-side (never shown)" : "not set"],
-          ])}
+          {/* Interactive AI Assistant Configuration */}
           <section className={`${card} p-5`}>
-            <h3 className="mb-3 text-[15px] font-extrabold tracking-tight">Cloud providers</h3>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[15px] font-extrabold tracking-tight">AI assistant</h3>
+                <p className={noteCls}>Connect any OpenAI-compatible API key (OpenAI, OpenRouter, Gemini, Groq, or local Ollama).</p>
+              </div>
+              <Badge tone={aiConfigured ? "green" : "slate"}>{aiConfigured ? "configured" : "not configured"}</Badge>
+            </div>
+            <div className="mb-3 flex flex-wrap gap-1.5">
+              {aiPresets.map((pr) => (
+                <button key={pr.label} type="button"
+                  onClick={() => setAiForm((f) => ({ ...f, base_url: pr.base_url, model: pr.model }))}
+                  className={`rounded-md border px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    aiForm.base_url === pr.base_url
+                      ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                      : "border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"
+                  }`}>
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+            <form className="space-y-3" onSubmit={async (e) => {
+              e.preventDefault();
+              const payload: Rec = {
+                base_url: aiForm.base_url.trim(),
+                model: aiForm.model.trim(),
+                enabled: aiForm.enabled,
+              };
+              if (aiForm.api_key.trim()) payload.api_key = aiForm.api_key.trim();
+              const res = await run("ai-save", () => apiRequest("/api/v1/ai/settings", "PUT", payload), "AI assistant settings saved.");
+              if (res) {
+                setAiForm((f) => ({ ...f, api_key: "" }));
+                void load();
+              }
+            }}>
+              <label className="block"><span className={labelCls}>Base URL</span>
+                <input required value={aiForm.base_url} onChange={(e) => setAiForm({ ...aiForm, base_url: e.target.value })}
+                  placeholder="https://api.openai.com/v1" className={`${inputCls} font-mono text-[12.5px]`} />
+              </label>
+              <label className="block"><span className={labelCls}>Model</span>
+                <input required value={aiForm.model} onChange={(e) => setAiForm({ ...aiForm, model: e.target.value })}
+                  placeholder="gpt-4o-mini" className={`${inputCls} font-mono text-[12.5px]`} />
+              </label>
+              {aiModels.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11.5px] text-[var(--ds-gray-900)]">Available models on your key (click to select):</span>
+                  <div className="nice-scroll flex max-h-[110px] flex-wrap gap-1.5 overflow-y-auto">
+                    {aiModels.slice(0, 40).map((m) => (
+                      <button key={m} type="button" onClick={() => setAiForm((f) => ({ ...f, model: m }))}
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] transition ${
+                          aiForm.model === m
+                            ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                            : "border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"
+                        }`}>
+                        {m}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <label className="block"><span className={labelCls}>API key {aiConfigured ? "(saved — leave blank to keep)" : ""}</span>
+                <input type="password" autoComplete="off" value={aiForm.api_key}
+                  onChange={(e) => setAiForm({ ...aiForm, api_key: e.target.value })}
+                  placeholder={aiConfigured ? "••••••••••••••••" : "sk-..."} className={`${inputCls} font-mono text-[12.5px]`} />
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-[13px] text-[var(--ds-gray-900)]">
+                <input type="checkbox" checked={aiForm.enabled} onChange={(e) => setAiForm({ ...aiForm, enabled: e.target.checked })} className="h-4 w-4" />
+                Enable AI assistant
+              </label>
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button className={btnPrimary} disabled={busy === "ai-save"}>
+                  {busy === "ai-save" ? "Saving…" : "Save AI settings"}
+                </button>
+                {aiConfigured && (
+                  <button type="button" className={btnGhost} disabled={busy === "ai-test"}
+                    onClick={async () => {
+                      const r = await run("ai-test", () => apiRequest("/api/v1/ai/test", "POST", {}), "AI connection verified.");
+                      const rawM = asRec(r).models;
+                      if (Array.isArray(rawM)) {
+                        setAiModels(rawM.map((x) => String(x)).filter(Boolean));
+                      }
+                    }}>
+                    {busy === "ai-test" ? "Testing…" : "Test & Load models"}
+                  </button>
+                )}
+                {aiConfigured && (
+                  <button type="button" className={btnDanger} disabled={busy === "ai-clear"}
+                    onClick={async () => {
+                      if (!window.confirm("Remove the saved AI API key?")) return;
+                      if (await run("ai-clear", () => apiRequest("/api/v1/ai/settings", "PUT", { api_key: "", enabled: false }), "AI API key cleared.")) {
+                        void load();
+                      }
+                    }}>Clear key</button>
+                )}
+              </div>
+            </form>
+          </section>
+
+          {/* Interactive Cloud Providers Connect / Disconnect */}
+          <section className={`${card} p-5`}>
+            <h3 className="mb-1 text-[15px] font-extrabold tracking-tight">Cloud providers</h3>
+            <p className={`mb-3 ${noteCls}`}>Connect your API tokens to sync Cloudflare DNS or manage Hetzner, DigitalOcean, and Vultr servers. Tokens are encrypted at rest.</p>
             {providers.length ? (
-              <ul className="divide-y divide-slate-900/5 dark:divide-white/5">
-                {providers.map((p, i) => (
-                  <li key={i} className="flex flex-wrap items-center gap-2 py-2.5 text-[13.5px]">
-                    <StockIcon slug="cloud" size={24} />
-                    <span className="font-bold">{pick(p, "name", "provider", "id")}</span>
-                    <Badge tone={pickBool(p, "configured", "connected") ? "green" : "slate"}>
-                      {pickBool(p, "configured", "connected") ? "connected" : "not connected"}</Badge>
-                  </li>
-                ))}
+              <ul className="divide-y divide-[var(--ds-gray-alpha-200)]">
+                {providers.map((p, i) => {
+                  const id = pick(p, "id", "provider", "name").toLowerCase();
+                  const label = pick(p, "name", "provider", "id");
+                  const connected = Boolean(pickBool(p, "configured", "connected"));
+                  const isEditing = editingProvider === id;
+                  return (
+                    <li key={id || i} className="space-y-2.5 py-3 text-[13.5px]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StockIcon slug="cloud" size={22} />
+                        <span className="font-semibold capitalize">{label}</span>
+                        <Badge tone={connected ? "green" : "slate"}>{connected ? "connected" : "not connected"}</Badge>
+                        <div className="ml-auto flex gap-1.5">
+                          {connected && (
+                            <button type="button" className={btnGhost} disabled={busy === `test-cloud-${id}`}
+                              onClick={() => void run(`test-cloud-${id}`, () => apiRequest(`/api/v1/cloud/providers/${encodeURIComponent(id)}/test`, "POST", {}), `${label} verified.`)}>
+                              {busy === `test-cloud-${id}` ? "Testing…" : "Test"}
+                            </button>
+                          )}
+                          <button type="button" className={isEditing ? btnGhost : btnPrimary}
+                            onClick={() => {
+                              if (isEditing) { setEditingProvider(""); setProviderToken(""); }
+                              else { setEditingProvider(id); setProviderToken(""); }
+                            }}>
+                            {isEditing ? "Cancel" : connected ? "Update token" : "Connect"}
+                          </button>
+                          {connected && (
+                            <button type="button" className={btnDanger} disabled={busy === `del-cloud-${id}`}
+                              onClick={async () => {
+                                if (!window.confirm(`Disconnect ${label}? The saved API token will be deleted.`)) return;
+                                if (await run(`del-cloud-${id}`, () => apiRequest(`/api/v1/cloud/providers/${encodeURIComponent(id)}`, "DELETE"), `${label} disconnected.`)) {
+                                  setEditingProvider("");
+                                  void load();
+                                }
+                              }}>Disconnect</button>
+                          )}
+                        </div>
+                      </div>
+                      {isEditing && (
+                        <form className="flex flex-wrap gap-2 pl-7" onSubmit={async (e) => {
+                          e.preventDefault();
+                          const tok = providerToken.trim();
+                          if (tok.length < 10) { setMsg({ kind: "err", text: "Paste a valid API token (at least 10 characters)." }); return; }
+                          const ok = await run(`put-cloud-${id}`, () => apiRequest(`/api/v1/cloud/providers/${encodeURIComponent(id)}`, "PUT", { token: tok }), `${label} connected.`);
+                          if (ok) {
+                            setEditingProvider("");
+                            setProviderToken("");
+                            void load();
+                          }
+                        }}>
+                          <input required autoFocus type="password" autoComplete="off" value={providerToken}
+                            onChange={(e) => setProviderToken(e.target.value)}
+                            placeholder={`Paste your ${label} API token…`}
+                            className={`${inputCls} min-w-[200px] flex-1 font-mono text-[12.5px]`} />
+                          <button className={btnPrimary} disabled={busy === `put-cloud-${id}`}>
+                            {busy === `put-cloud-${id}` ? "Saving…" : "Save token"}
+                          </button>
+                        </form>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             ) : <p className={noteCls}>{demo ? "No providers in demo mode." : loading ? "Loading providers…" : "No cloud providers reported by this backend."}</p>}
-            <p className={`mt-3 ${noteCls}`}>Provider tokens are write-only and stored server-side. Creating cloud servers stays in Platform until provisioning is proven on a real account.</p>
           </section>
         </div>
+        <AiAssistantChat demo={demo} go={go} />
       </div>
     );
   }

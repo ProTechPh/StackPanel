@@ -14,9 +14,13 @@ package main
 // panel-wide. See docs/USER-DASHBOARD.md.
 
 import (
+	"bufio"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -457,11 +461,11 @@ func (a *app) handleMyDashboard(w http.ResponseWriter, r *http.Request) {
 			plan = p
 		}
 	}
-	var diskLimit, bandwidthLimit int64
-	var websitesLimit, databasesLimit, emailLimit int
+	var diskLimit, bandwidthLimit, requestsLimit int64
+	var websitesLimit, appsLimit, databasesLimit, emailLimit, backupsLimit int
 	if plan != nil {
-		diskLimit, bandwidthLimit = plan.DiskMB, plan.BandwidthMB
-		websitesLimit, databasesLimit, emailLimit = plan.MaxWebsites, plan.MaxDatabases, plan.MaxEmail
+		diskLimit, bandwidthLimit, requestsLimit = plan.DiskMB, plan.BandwidthMB, plan.MaxRequests30d
+		websitesLimit, appsLimit, databasesLimit, emailLimit, backupsLimit = plan.MaxWebsites, plan.MaxApps, plan.MaxDatabases, plan.MaxEmail, plan.MaxBackups
 	}
 
 	websites := []Website{}
@@ -474,25 +478,41 @@ func (a *app) handleMyDashboard(w http.ResponseWriter, r *http.Request) {
 	}
 	sort.Slice(websites, func(i, j int) bool { return websites[i].Domain < websites[j].Domain })
 
+	appsCount := a.countForOwners(scope, "apps")
 	cronJobs := a.countForOwners(scope, "cron_jobs")
 	if actor.Role == RoleSuperAdmin {
 		cronJobs += len(a.legacyCronEntries())
 	}
 
+	var bwVal any = nil
+	bwReported := false
+	var reqs30d int64
+	if a.prov != nil {
+		var bytes30d int64
+		reqs30d, bytes30d = a.traffic30dForActor(actor, websites)
+		bwVal = math.Round((float64(bytes30d)/(1024*1024))*100) / 100
+		bwReported = true
+	}
+
 	usage := map[string]any{
 		"disk_mb":            a.diskMBForOwners(scope),
 		"disk_limit_mb":      diskLimit,
-		"bandwidth_mb":       nil, // unreported: the panel does not measure bandwidth
-		"bandwidth_reported": false,
+		"bandwidth_mb":       bwVal,
+		"bandwidth_reported": bwReported,
 		"bandwidth_limit_mb": bandwidthLimit,
+		"requests_30d":       reqs30d,
+		"requests_limit_30d": requestsLimit,
 		"websites":           len(websites),
 		"websites_limit":     websitesLimit,
+		"apps":               appsCount,
+		"apps_limit":         appsLimit,
 		"databases":          a.countForOwners(scope, "databases"),
 		"databases_limit":    databasesLimit,
 		"email_accounts":     a.countForOwners(scope, "mailboxes"),
 		"email_limit":        emailLimit,
-		"ftp_accounts":       a.countForOwners(scope, "ftp_accounts"),
 		"backups":            a.countForOwners(scope, "backups"),
+		"backups_limit":      backupsLimit,
+		"ftp_accounts":       a.countForOwners(scope, "ftp_accounts"),
 		"domains":            domains,
 		"cron_jobs":          cronJobs,
 	}
@@ -545,4 +565,65 @@ func (a *app) handleMyDashboard(w http.ResponseWriter, r *http.Request) {
 		"customers":          a.dashboardCustomers(actor),
 		"impersonation":      a.impersonationInfo(r),
 	}})
+}
+
+// traffic30dForActor counts HTTP requests and response bytes from the last
+// 30 days across Nginx access logs for the actor's websites and apps.
+func (a *app) traffic30dForActor(actor *User, websites []Website) (requests int64, bytesOut int64) {
+	cutoff := time.Now().Add(-30 * 24 * time.Hour)
+	paths := map[string]bool{}
+	for _, s := range websites {
+		paths[filepath.Join("/var/log/nginx", s.Domain+"-access.log")] = true
+		paths[filepath.Join("/var/log/nginx", s.Domain+".access.log")] = true
+		if a.prov != nil {
+			paths[filepath.Join(a.prov.siteDir(s.Domain), "logs", "access.log")] = true
+		}
+	}
+	for _, res := range a.store.Resources("apps") {
+		if a.canAccessOwner(actor, res.OrganizationID, res.OwnerID) && a.prov != nil {
+			slug := fieldStr(res, "slug")
+			if slug != "" {
+				paths[filepath.Join(a.prov.appDir(slug), "logs", "access.log")] = true
+			}
+		}
+	}
+	for p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			continue
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 0, 64*1024), 512*1024)
+		for sc.Scan() {
+			line := sc.Text()
+			lb := strings.IndexByte(line, '[')
+			rb := strings.IndexByte(line, ']')
+			if lb < 0 || rb <= lb {
+				continue
+			}
+			ts, err := time.Parse("02/Jan/2006:15:04:05 -0700", line[lb+1:rb])
+			if err != nil || ts.Before(cutoff) {
+				continue
+			}
+			requests++
+			// Combined log: ... "METHOD /path HTTP/1.1" STATUS BYTES ...
+			q1 := strings.IndexByte(line[rb:], '"')
+			if q1 < 0 {
+				continue
+			}
+			rest := line[rb+q1+1:]
+			q2 := strings.IndexByte(rest, '"')
+			if q2 < 0 {
+				continue
+			}
+			fields := strings.Fields(rest[q2+1:])
+			if len(fields) >= 2 {
+				if n, err := strconv.ParseInt(fields[1], 10, 64); err == nil && n > 0 {
+					bytesOut += n
+				}
+			}
+		}
+		_ = f.Close()
+	}
+	return requests, bytesOut
 }

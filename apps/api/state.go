@@ -107,6 +107,50 @@ func storeFromState(st stateFile) *memoryStore {
 	}
 	if len(s.plans) == 0 {
 		s.plans = defaultPlans(firstOrgID(st.Orgs))
+		s.settings["reseller_plans_seeded"] = "1"
+	} else if s.settings["reseller_plans_seeded"] != "1" {
+		org := firstOrgID(st.Orgs)
+		defaults := defaultPlans(org)
+		byID := map[string]int{}
+		for i, p := range s.plans {
+			byID[p.ID] = i
+		}
+		for _, dp := range defaults {
+			if idx, ok := byID[dp.ID]; ok {
+				// Backfill newly introduced balanced quotas on legacy default plans.
+				if s.plans[idx].MaxApps == 0 && dp.MaxApps > 0 {
+					s.plans[idx].MaxApps = dp.MaxApps
+				}
+				if s.plans[idx].MaxRequests30d == 0 && dp.MaxRequests30d > 0 {
+					s.plans[idx].MaxRequests30d = dp.MaxRequests30d
+				}
+				if s.plans[idx].MaxBackups == 0 && dp.MaxBackups > 0 {
+					s.plans[idx].MaxBackups = dp.MaxBackups
+				}
+				if s.plans[idx].MaxCustomers == 0 && dp.MaxCustomers > 0 {
+					s.plans[idx].MaxCustomers = dp.MaxCustomers
+				}
+			} else if strings.HasPrefix(dp.ID, "plan_reseller_") {
+				s.plans = append(s.plans, dp)
+			}
+		}
+		s.settings["reseller_plans_seeded"] = "1"
+	}
+	// Ensure existing plans get default max_customers & finite auto_backup_limit if zero.
+	autoBackupDefaults := map[string]int{
+		"plan_starter": 2, "plan_growth": 5, "plan_business": 10,
+		"plan_reseller_starter": 7, "plan_reseller_pro": 15, "plan_unlimited": 14,
+	}
+	for i := range s.plans {
+		if s.plans[i].ID == "plan_reseller_starter" && s.plans[i].MaxCustomers == 0 {
+			s.plans[i].MaxCustomers = 10
+		}
+		if s.plans[i].ID == "plan_reseller_pro" && s.plans[i].MaxCustomers == 0 {
+			s.plans[i].MaxCustomers = 50
+		}
+		if def, ok := autoBackupDefaults[s.plans[i].ID]; ok && s.plans[i].AutoBackupLimit == 0 {
+			s.plans[i].AutoBackupLimit = def
+		}
 	}
 	if s.resources == nil {
 		s.resources = map[string][]Resource{}
@@ -239,14 +283,17 @@ func firstOrgID(orgs []Organization) string {
 }
 func defaultPlans(org string) []Plan {
 	now := time.Now().UTC()
-	mk := func(id, name string, disk, bw int64, web, db, mail int) Plan {
+	mk := func(id, name string, disk, bw, req30d int64, web, apps, db, mail, backups, autoBackups, customers int) Plan {
 		return Plan{ID: id, OrganizationID: org, Name: name, DiskMB: disk, BandwidthMB: bw,
-			MaxWebsites: web, MaxDatabases: db, MaxEmail: mail, CreatedAt: now, UpdatedAt: now}
+			MaxRequests30d: req30d, MaxWebsites: web, MaxApps: apps, MaxDatabases: db, MaxEmail: mail,
+			MaxBackups: backups, AutoBackupLimit: autoBackups, MaxCustomers: customers, CreatedAt: now, UpdatedAt: now}
 	}
 	return []Plan{
-		mk("plan_starter", "Starter", 5120, 51200, 1, 2, 5),
-		mk("plan_growth", "Growth", 25600, 256000, 10, 20, 50),
-		mk("plan_business", "Business", 102400, 1024000, 50, 100, 250),
-		mk("plan_unlimited", "Unlimited", 0, 0, 0, 0, 0),
+		mk("plan_starter", "Starter", 5120, 51200, 100000, 1, 2, 2, 5, 5, 2, 0),
+		mk("plan_growth", "Growth", 25600, 256000, 1000000, 10, 10, 20, 50, 25, 5, 0),
+		mk("plan_business", "Business", 102400, 1024000, 5000000, 50, 25, 100, 250, 100, 10, 0),
+		mk("plan_reseller_starter", "Reseller Starter", 51200, 512000, 2000000, 25, 15, 50, 100, 50, 7, 10),
+		mk("plan_reseller_pro", "Reseller Pro", 204800, 2048000, 10000000, 100, 50, 200, 500, 200, 15, 50),
+		mk("plan_unlimited", "Unlimited", 0, 0, 0, 0, 0, 0, 0, 0, 14, 0),
 	}
 }

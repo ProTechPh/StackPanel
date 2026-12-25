@@ -823,7 +823,7 @@ function SigningTab({ demo, run, busy }: TabProps) {
 
 /* ---------- 5. Versions & manual update check ---------- */
 
-function VersionsTab({ demo, run, busy }: TabProps) {
+function VersionsTab({ demo, run, busy, setMsg }: TabProps) {
   const [versions, setVersions] = useState<Row | null>(null);
   const [loadError, setLoadError] = useState("");
   const [filter, setFilter] = useState("");
@@ -837,6 +837,8 @@ function VersionsTab({ demo, run, busy }: TabProps) {
       setLoadError("");
     } catch (e) { setLoadError(errText(e)); }
   }, [demo]);
+  const [updateLog, setUpdateLog] = useState("");
+  const [updating, setUpdating] = useState(false);
   useEffect(() => { void load(); }, [load]);
 
   if (demo) return <DemoNote>On a real install this lists the panel, Go and OS versions plus every bundled dependency version, and offers a manual update check. The check only runs when you press the button — this page never checks automatically.</DemoNote>;
@@ -858,6 +860,30 @@ function VersionsTab({ demo, run, busy }: TabProps) {
       "Update check finished.");
     if (r) setUpdate(rowOf(r));
     else setUpdateError("The update check failed — see the message above. No update source may be configured on this panel.");
+  }
+
+  async function applyUpdate() {
+    const latest = (f(update ?? {}, "latest_version") || f(update ?? {}, "latest")).replace(/^v/i, "");
+    if (!window.confirm(`Update StackPanel to v${latest} now?\n\nA backup will be created automatically at /root/stackpanel-before-update-*.tgz and the panel service will briefly restart.`)) {
+      return;
+    }
+    setUpdating(true);
+    const r = await run("update-apply", () => req("/api/v1/system/update-apply", "POST", {}),
+      `Update to v${latest} started.`);
+    if (r) {
+      const poll = async () => {
+        try {
+          const lr = await req("/api/v1/system/update-log");
+          const txt = f(rowOf(lr), "log");
+          if (txt) setUpdateLog(txt);
+        } catch { /* service may be restarting */ }
+      };
+      void poll();
+      const id = window.setInterval(() => void poll(), 2000);
+      window.setTimeout(() => { window.clearInterval(id); setUpdating(false); }, 90_000);
+    } else {
+      setUpdating(false);
+    }
   }
 
   return (
@@ -932,11 +958,48 @@ function VersionsTab({ demo, run, busy }: TabProps) {
               <KeyValue label="Latest version">{(f(update, "latest_version") || f(update, "latest"))
                 ? `v${(f(update, "latest_version") || f(update, "latest")).replace(/^v/i, "")}`
                 : <span className="text-slate-500">not reported</span>}</KeyValue>
-              <GenericExtras row={update} known={["configured", "current", "current_version", "latest", "latest_version", "update_available", "note"]} />
+              {f(update, "url") && (
+                <KeyValue label="Release page">
+                  <a href={f(update, "url")} target="_blank" rel="noopener noreferrer"
+                    className="font-mono text-[12.5px] underline underline-offset-2 hover:opacity-80">
+                    {f(update, "url")} ↗
+                  </a>
+                </KeyValue>
+              )}
+              {f(update, "notes") && (
+                <KeyValue label="Release notes">
+                  <div className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-[var(--ds-gray-900)]">{f(update, "notes")}</div>
+                </KeyValue>
+              )}
+              <GenericExtras row={update} known={["configured", "current", "current_version", "latest", "latest_version", "update_available", "note", "url", "notes", "download_url", "asset_name", "update_command"]} />
             </dl>
+            {f(update, "update_command") && (
+              <div className="space-y-1.5 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[12px] font-medium text-[var(--ds-gray-900)]">Server CLI update command (with auto-backup + SHA256 verify)</span>
+                  <button type="button" className={btnGhost} onClick={() => {
+                    void navigator.clipboard?.writeText(f(update, "update_command"));
+                    setMsg({ kind: "ok", text: "Update command copied." });
+                  }}>Copy</button>
+                </div>
+                <pre className="overflow-x-auto font-mono text-[12px] text-[var(--ds-gray-1000)]">{f(update, "update_command")}</pre>
+              </div>
+            )}
+            {truthy(update, "update_available") && f(update, "download_url") && (
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <button type="button" className={btnPrimary} disabled={updating || busy === "update-apply"} onClick={() => void applyUpdate()}>
+                  {updating ? "Updating panel…" : `Update to v${(f(update, "latest_version") || f(update, "latest")).replace(/^v/i, "")} now`}
+                </button>
+                <span className={noteCls}>Automatically backs up to <code>/root/stackpanel-before-update-*.tgz</code> before upgrading.</span>
+              </div>
+            )}
+            {updateLog && (
+              <div className="space-y-1.5">
+                <span className={labelCls}>Live update log</span>
+                <pre className="nice-scroll max-h-[260px] overflow-auto whitespace-pre-wrap rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a] p-3.5 font-mono text-[12px] text-[#ededed]">{updateLog}</pre>
+              </div>
+            )}
             {f(update, "note") && <p className={noteCls}>{f(update, "note")}</p>}
-            {truthy(update, "update_available") && (
-              <p className={noteCls}>Back up the panel (config export below, plus your store) before upgrading, and follow the release notes for the new version — upgrading is a server-side step, not done from this page.</p>)}
           </div>
         )}
       </section>

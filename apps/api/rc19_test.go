@@ -63,6 +63,10 @@ func TestRC19CatalogPublicBindAndEnv(t *testing.T) {
 		"wordpress": true, "nginx": true, "nextcloud": true, "ghost": true,
 		"matomo": true, "phpmyadmin": true, "uptime-kuma": true,
 		"n8n": true, "vaultwarden": true,
+		"gitea": true, "code-server": true, "minio": true, "adminer": true,
+		"grafana": true, "umami": true, "open-webui": true, "flowise": true,
+		"directus": true, "nocodb": true, "bookstack": true,
+		"stirling-pdf": true, "metabase": true,
 	}
 	seen := map[string]bool{}
 	for _, app := range dockerCatalog() {

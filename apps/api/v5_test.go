@@ -228,11 +228,10 @@ func TestMarketplaceJoomlaAndComing(t *testing.T) {
 	if code != 200 || len(out["data"].([]any)) < 8 {
 		t.Fatalf("catalog: %d %v", code, out)
 	}
-	// Coming app: honest refusal, nothing installed.
-	// (Ghost became ready in v0.7.0; PrestaShop is still coming.)
-	code, out = do(t, h, "POST", "/api/v1/marketplace/prestashop/install", admin, `{"website_id":"web_1"}`)
-	if code != 400 {
-		t.Fatalf("prestashop coming: %d %v", code, out)
+	// Unknown app: honest 404, nothing installed.
+	code, out = do(t, h, "POST", "/api/v1/marketplace/nonexistent-cms/install", admin, `{"website_id":"web_1"}`)
+	if code != 404 {
+		t.Fatalf("unknown app: %d %v", code, out)
 	}
 	zipPath := filepath.Join(dir, "joomla.zip")
 	makeAppZip(t, zipPath, map[string]string{

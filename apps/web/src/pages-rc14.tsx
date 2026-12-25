@@ -576,7 +576,7 @@ export function CommandPalette({ open, onClose, demo, go, role = "super_admin", 
         <button type="button" tabIndex={-1}
           onMouseEnter={() => setActive(i)} onClick={() => choose(row)}
           className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
-            isActive ? "bg-teal-500/[.12] ring-1 ring-mint-500/40 dark:bg-[#173a3a]" : "hover:bg-sand-100 dark:hover:bg-white/[.05]"}`}>
+            isActive ? "bg-[var(--ds-gray-100)] ring-1 ring-[var(--ds-gray-500)]" : "hover:bg-[var(--ds-gray-alpha-100)]"}`}>
           <StockIcon slug={icon} size={26} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[13.5px] font-bold leading-tight">{title}</span>

@@ -488,22 +488,49 @@ export function ServiceMonitorPage({ demo, servers }: { demo: boolean; servers: 
   const [services, setServices] = useState<ServiceInfo[]>(demo ? demoServices : []);
   const [history, setHistory] = useState<MetricsSample[]>(demo ? demoHistory() : []);
   const [range, setRange] = useState<(typeof RANGES)[number]["id"]>("24h");
+  const [live, setLive] = useState(!demo);
   const [loading, setLoading] = useState(!demo);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(demo ? new Date() : null);
   const [msg, setMsg] = useState<Msg>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     const [m, s, h] = await Promise.allSettled([api.systemMetrics(), api.systemServices(), api.metricsHistory()]);
-    if (m.status === "fulfilled") setMetrics(m.value.data);
+    if (m.status === "fulfilled") {
+      const next = m.value.data;
+      setMetrics(next);
+      // Append live point to local rolling history so charts animate smoothly in real time
+      setHistory((prev) => {
+        const nIn = pickNum(next, ["network_in_mbps", "net_in_mbps", "rx_mbps"]);
+        const nOut = pickNum(next, ["network_out_mbps", "net_out_mbps", "tx_mbps"]);
+        const dIo = pickNum(next, ["disk_io_mbps", "io_mbps"]);
+        const pt: MetricsSample = {
+          at: new Date().toISOString(),
+          cpu: next.cpu_percent,
+          memory: next.memory_percent,
+          disk: next.disk_percent,
+          load1: next.load1,
+          ...(nIn !== undefined ? { network_in_mbps: nIn } : {}),
+          ...(nOut !== undefined ? { network_out_mbps: nOut } : {}),
+          ...(dIo !== undefined ? { disk_io_mbps: dIo } : {}),
+        };
+        const merged = [...prev, pt];
+        return merged.length > 240 ? merged.slice(merged.length - 240) : merged;
+      });
+    }
     if (s.status === "fulfilled") setServices(s.value.data ?? []);
-    if (h.status === "fulfilled") setHistory(h.value.data ?? []);
+    if (h.status === "fulfilled" && !silent) setHistory(h.value.data ?? []);
     const failed = [m, s, h].find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
     setMsg(failed ? { kind: "err", text: `Some monitor data is unavailable: ${errText(failed.reason)}` } : null);
     setUpdatedAt(new Date());
-    setLoading(false);
+    if (!silent) setLoading(false);
   }, []);
-  useEffect(() => { if (!demo) void load(); }, [demo, load]);
+  useEffect(() => { if (!demo) void load(false); }, [demo, load]);
+  useEffect(() => {
+    if (demo || !live) return;
+    const id = window.setInterval(() => { void load(true); }, 3000);
+    return () => window.clearInterval(id);
+  }, [demo, live, load]);
 
   const rangeHours = RANGES.find((r) => r.id === range)?.hours ?? 24;
   const samples = useMemo(() => {
@@ -555,7 +582,14 @@ export function ServiceMonitorPage({ demo, servers }: { demo: boolean; servers: 
             <select id="monitor-range" value={range} onChange={(e) => setRange(e.target.value as typeof range)}>
               {RANGES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
             </select>
-            <button className="dp-refresh" disabled={loading || demo} onClick={() => void load()}>
+            {!demo && (
+              <button type="button" className="dp-ghost" onClick={() => setLive((v) => !v)}
+                style={{ borderColor: live ? "rgba(70,167,88,0.45)" : undefined }}>
+                <span className={live ? "online-dot" : "offline-dot"} aria-hidden />
+                {live ? "Live (3s)" : "Paused"}
+              </button>
+            )}
+            <button className="dp-refresh" disabled={loading || demo} onClick={() => void load(false)}>
               {loading ? "Refreshing…" : "↻ Refresh"}
             </button>
           </span>

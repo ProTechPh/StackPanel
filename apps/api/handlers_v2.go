@@ -8,10 +8,12 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -218,8 +220,41 @@ func (a *app) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 			"size_bytes": size, "size_mb": size / (1024 * 1024), "status": "completed",
 			"destination": "local"},
 	})
-	job := a.job(web.OrganizationID, "backup.create", web.Domain, "succeeded", "Backup created: "+filepath.Base(path))
-	writeJSON(w, http.StatusCreated, map[string]any{"data": res, "job": job})
+	// Enforce plan's MaxBackups on manual backups by rolling-replacing the oldest manual backup(s).
+	replaced := []string{}
+	maxManual := 0
+	if owner, ok := a.store.UserByID(web.OwnerID); ok && owner.Role != RoleSuperAdmin && owner.PlanID != "" {
+		if plan, ok := a.store.Plan(owner.PlanID); ok && plan.MaxBackups > 0 {
+			maxManual = plan.MaxBackups
+			manual := []Resource{}
+			for _, b := range a.store.Resources("backups") {
+				if b.OwnerID == web.OwnerID && fieldStr(b, "schedule_id") == "" {
+					manual = append(manual, b)
+				}
+			}
+			sort.SliceStable(manual, func(i, j int) bool { return manual[i].CreatedAt.Before(manual[j].CreatedAt) })
+			for len(manual) > plan.MaxBackups {
+				old := manual[0]
+				manual = manual[1:]
+				if oldPath := fieldStr(old, "path"); oldPath != "" {
+					_ = os.Remove(oldPath)
+				}
+				a.store.DeleteResource("backups", old.ID)
+				name := fieldStr(old, "filename")
+				if name == "" {
+					name = old.ID
+				}
+				replaced = append(replaced, name)
+			}
+		}
+	}
+	msg := "Backup created: " + filepath.Base(path)
+	if len(replaced) > 0 {
+		msg = fmt.Sprintf("Backup created (%s). Replaced oldest manual backup (%s) to stay within your plan limit of %d.",
+			filepath.Base(path), strings.Join(replaced, ", "), maxManual)
+	}
+	job := a.job(web.OrganizationID, "backup.create", web.Domain, "succeeded", msg)
+	writeJSON(w, http.StatusCreated, map[string]any{"data": res, "job": job, "message": msg, "replaced": replaced})
 }
 
 func (a *app) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {

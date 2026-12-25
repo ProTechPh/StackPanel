@@ -72,15 +72,17 @@ type httpCounts struct {
 
 func procPath(envKey, def string) string { return envOr(envKey, def) }
 
-// parseNetDev sums rx/tx bytes over non-loopback interfaces.
+// parseNetDev sums rx/tx bytes over non-loopback interfaces; falls back to
+// loopback if non-loopback counters are zero (e.g. local WSL2/dev traffic).
 func parseNetDev(data string) (rx, tx uint64) {
+	var loRx, loTx uint64
 	for _, line := range strings.Split(data, "\n") {
 		name, rest, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
 		name = strings.TrimSpace(name)
-		if name == "" || name == "lo" {
+		if name == "" {
 			continue
 		}
 		f := strings.Fields(rest)
@@ -89,8 +91,16 @@ func parseNetDev(data string) (rx, tx uint64) {
 		}
 		r, _ := strconv.ParseUint(f[0], 10, 64)
 		t, _ := strconv.ParseUint(f[8], 10, 64)
+		if name == "lo" {
+			loRx += r
+			loTx += t
+			continue
+		}
 		rx += r
 		tx += t
+	}
+	if rx == 0 && tx == 0 {
+		return loRx, loTx
 	}
 	return rx, tx
 }
@@ -343,10 +353,10 @@ func enrichMetrics(m *SystemMetrics) {
 	}
 }
 
-// httpStatusCounts tails nginx logs (cached 30s). Caller holds metricsMu.
-// Nil when no log is readable — UI honestly shows "no data".
+// httpStatusCounts tails nginx logs (cached 3s for real-time monitor updates).
+// Caller holds metricsMu. Nil when no log is readable.
 func httpStatusCounts(now time.Time) *httpCounts {
-	if httpCache != nil && now.Sub(httpCacheAt) < 30*time.Second {
+	if httpCache != nil && now.Sub(httpCacheAt) < 3*time.Second {
 		return httpCache
 	}
 	var total httpCounts

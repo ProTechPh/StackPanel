@@ -76,9 +76,14 @@ type Plan struct {
 	Name           string    `json:"name"`
 	DiskMB         int64     `json:"disk_mb"`
 	BandwidthMB    int64     `json:"bandwidth_mb"`
+	MaxRequests30d int64     `json:"max_requests_30d"`
 	MaxWebsites    int       `json:"max_websites"`
+	MaxApps        int       `json:"max_apps"`
 	MaxDatabases   int       `json:"max_databases"`
 	MaxEmail       int       `json:"max_email"`
+	MaxBackups      int       `json:"max_backups"`
+	AutoBackupLimit int       `json:"auto_backup_limit"`
+	MaxCustomers    int       `json:"max_customers"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -90,6 +95,7 @@ type Website struct {
 	Kind           string    `json:"kind,omitempty"`     // primary, subdomain, addon, redirect
 	ParentID       string    `json:"parent_id,omitempty"`
 	Aliases        []string  `json:"aliases,omitempty"`
+	PreviewURL     string    `json:"preview_url,omitempty"`
 	RedirectTo     string    `json:"redirect_to,omitempty"`
 	RedirectCode   int       `json:"redirect_code,omitempty"`
 	WordPress      bool      `json:"wordpress,omitempty"`

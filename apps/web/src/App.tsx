@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
-  ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight,
-  LogOut, Menu, Moon, Plus, Search, Sun, X,
+  Activity, ArrowLeft, BarChart3, Bell, Calendar, ChevronDown, ChevronRight, ChevronUp, ChevronsLeft, ChevronsRight,
+  Clock, ExternalLink, FolderOpen, Globe, Info, KeyRound, LayoutGrid, List, LogOut, Menu, Moon,
+  Plus, Rocket, Search, Settings, Shield, Sparkles, Sun, Terminal, X,
 } from "lucide-react";
 import {
-  api, clearImpersonationStorage, demoBackups, demoCron,
+  api, apiRequest, clearImpersonationStorage, demoBackups, demoCron,
   demoMe, demoMetrics, demoOverview, demoServers,
   demoUserDashboard, demoWebsites, getDemoRole, getStoredImpersonator, getToken,
   hasStoredAdminToken, isDemoMode, returnFromImpersonation, setDemoRole, setToken,
@@ -26,7 +27,7 @@ import { AnnouncementsManager, UserDashboardPage } from "./pages-rc5";
 import { FirstLoginSecurityPrompt, clearFirstLoginDismissals } from "./pages-rc6";
 import { ErrorBoundary, PageShell, SearchInput, StatStrip } from "./ui";
 import {
-  ApplicationsSectionPage, DatabasesSectionPage,
+  AiAssistantChat, ApplicationsSectionPage, DatabasesSectionPage,
   DnsSectionPage, DockerSectionPage, DomainsSectionPage, EmailSectionPage,
   MonitoringSectionPage, PhpManagerPage, PlatformSectionPage,
   SecuritySectionPage, SectionShell, SettingsSectionPage, WebsitesSectionPage,
@@ -37,7 +38,8 @@ import {
   CommandPalette, CustomerInsights, DashboardPowerPanel,
   NotificationsBell, ShortcutsHelpModal,
 } from "./pages-rc14";
-import { DashboardRail, UserDashboardRail } from "./pages-rc15";
+import { UserDashboardRail } from "./pages-rc15";
+import { ProjectOverviewPage, type ProjectTab } from "./project-view";
 import { IpManagementPage } from "./pages-rc20";
 import { PanelLogin, WebmailLogin } from "./pages-rc21";
 import { NAV_ICON, StockIcon } from "./stock-icons";
@@ -63,8 +65,7 @@ const NAV: NavItem[] = [
   { id: "servers", label: "Servers", icon: "▦", group: "Server", blurb: "This VPS and registered remote servers" },
   { id: "monitoring", label: "Monitoring", icon: "∿", group: "Monitor", blurb: "Service monitor, history, alerts, uptime" },
   { id: "security", label: "Security", icon: "⛨", group: "Monitor", blurb: "2FA, Fail2ban, firewall and SSH keys" },
-  { id: "users", label: "Customers", icon: "♟", group: "Business", blurb: "Customer accounts and hosting plans" },
-  { id: "resellers", label: "Resellers", icon: "⬣", group: "Business", blurb: "Reseller accounts" },
+  { id: "users", label: "Accounts", icon: "♟", group: "Business", blurb: "Customer & reseller accounts and hosting plans" },
   { id: "support", label: "Support", icon: "✚", group: "Business", blurb: "Support tickets and replies" },
   { id: "plugins-remote", label: "Plugins & Remote", icon: "⊕", group: "Platform", blurb: "Plugins and remote agent jobs" },
   { id: "api", label: "API & Branding", icon: "{ }", group: "Platform", blurb: "API tokens, white-label, deliverability" },
@@ -98,6 +99,7 @@ const CUSTOMER_NAV: [string, string, string, string][] = [
   ["databases", "Databases", "Services", "MariaDB databases and users"],
   ["ftp", "FTP", "Services", "FTP accounts jailed to a website"],
   ["applications", "Applications", "Services", "One-click app catalogue"],
+  ["developer", "Apps & Deploy", "Services", "Next.js, Node, Python, Go, Bun, Static & Env Vars"],
   ["backups", "Backups", "Tools", "Create and restore website backups"],
   ["cron", "Cron", "Tools", "Scheduled commands"],
   ["support", "Support", "Account", "Support tickets and replies"],
@@ -115,6 +117,7 @@ const RESELLER_NAV: [string, string, string, string][] = [
   ["databases", "Databases", "Services", "MariaDB databases and users"],
   ["ftp", "FTP", "Services", "FTP accounts jailed to a website"],
   ["applications", "Applications", "Services", "One-click app catalogue"],
+  ["developer", "Apps & Deploy", "Services", "Next.js, Node, Python, Go, Bun, Static & Env Vars"],
   ["backups", "Backups", "Tools", "Create and restore website backups"],
   ["cron", "Cron", "Tools", "Scheduled commands"],
   ["support", "Support", "Account", "Support tickets and replies"],
@@ -294,7 +297,7 @@ const PAGE_LINKS: Record<string, [string, string][]> = {
   developer: [["Docker", "docker:stacks"], ["Cron", "cron"]],
   "cache-backups": [["Backups", "backups"], ["Websites", "websites"]],
   "plugins-remote": [["Platform & Security", "platform-v9"], ["Servers", "servers"]],
-  users: [["Resellers", "resellers"], ["Support", "support"]],
+  users: [["Support", "support"]],
   resellers: [["Customers", "users"], ["Support", "support"]],
   support: [["Customers", "users"], ["Security", "security"]],
   api: [["Security", "security"], ["Settings", "settings"]],
@@ -543,11 +546,15 @@ export default function App() {
   const [search, setSearch] = useState("");
   /* rc14: command palette (Ctrl+K) + shortcuts help (?) overlays. */
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   /* rc8 sidebar dropdowns: which parents are expanded. */
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [demoRole, setDemoRoleState] = useState<PanelRole>(getDemoRole);
   const [me, setMe] = useState<Account | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState(() => {
+    try { return sessionStorage.getItem("sp_selected_project") || ""; } catch { return ""; }
+  });
   const [meError, setMeError] = useState("");
   const [dashboard, setDashboard] = useState<UserDashboard | null>(null);
   const [dashLoading, setDashLoading] = useState(false);
@@ -619,6 +626,7 @@ export default function App() {
     };
     const [parent, child] = splitPage(alias[target] ?? target);
     if (!allowed.has(parent)) return "overview";
+    if (parent === "websites" && child === "project") return "websites:project";
     const kids = childrenFor(parent, role);
     if (!kids.length) return parent;
     return `${parent}:${kids.some((k) => k.id === child) ? child : defaultChild(parent, role)}`;
@@ -637,6 +645,40 @@ export default function App() {
       window.history.pushState(null, "", hash);
     }
   }, [resolvePage]);
+  const [projectTab, setProjectTab] = useState<ProjectTab>("overview");
+  const [projectMeta, setProjectMeta] = useState<{ name: string; domain: string; kind: "app" | "php"; framework: string } | null>(null);
+  const [attackAlerts, setAttackAlerts] = useState<{
+    project_id: string; domain: string; kind: "app" | "php"; severity: string;
+    requests_5m: number; blocked_429: number; blocked_403: number;
+    top_attacker_ip?: string; top_attacker_hits?: number; reason: string;
+  }[]>([]);
+  const [attackDismissed, setAttackDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!authed || demo) return;
+    let alive = true;
+    const poll = () => {
+      apiRequest<{ data?: { under_attack?: boolean; alerts?: typeof attackAlerts } }>("/api/v1/security/attack-status")
+        .then((r) => {
+          if (!alive) return;
+          const list = r.data?.alerts ?? [];
+          setAttackAlerts(list);
+          if (list.length > 0) setAttackDismissed(false);
+        })
+        .catch(() => null);
+    };
+    poll();
+    const t = window.setInterval(poll, 30000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [authed, demo]);
+
+  const openProjectView = useCallback((id: string) => {
+    if (!id) return;
+    setSelectedProjectId(id);
+    setProjectTab("overview");
+    try { sessionStorage.setItem("sp_selected_project", id); } catch { /* ignore */ }
+    safeGo(`websites:project#${id}`);
+  }, [safeGo]);
 
   /* Back/forward + pasted deep links: follow the hash. */
   useEffect(() => {
@@ -922,7 +964,58 @@ export default function App() {
         </div>
 
         <nav className="nice-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1">
-          {navGroups.map((group) => {
+          {page === "websites:project" ? (
+            <div className="mt-1 space-y-3">
+              <button type="button" onClick={() => { safeGo("websites:all"); setMenuOpen(false); }}
+                className="flex w-full items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-2 text-[12.5px] font-medium text-[var(--ds-gray-1000)] transition hover:bg-[var(--ds-gray-100)]">
+                <ArrowLeft size={14} className="shrink-0" />
+                <span className={`truncate ${collapsed ? "lg:hidden" : ""}`}>Back to All Sites</span>
+              </button>
+
+              {projectMeta && !collapsed && (
+                <div className="rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-2">
+                  <div className="truncate text-[13px] font-semibold text-[var(--ds-gray-1000)]">{projectMeta.name}</div>
+                  <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--ds-gray-700)]">{projectMeta.framework}</div>
+                </div>
+              )}
+
+              <div>
+                <div className={`px-2 pb-1.5 text-[11px] font-medium tracking-[.02em] text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>
+                  Project
+                </div>
+                <div className="space-y-0.5">
+                  {([
+                    { id: "overview" as ProjectTab, label: "Overview", icon: LayoutGrid, show: true },
+                    { id: "deployments" as ProjectTab, label: "Deployments", icon: Rocket, show: projectMeta?.kind !== "php" },
+                    { id: "analytics" as ProjectTab, label: "Analytics", icon: BarChart3, show: true },
+                    { id: "domains" as ProjectTab, label: "Domains", icon: Globe, show: true },
+                    { id: "routing" as ProjectTab, label: "Routing & Firewall", icon: Shield, show: true },
+                    { id: "crons" as ProjectTab, label: "Cron Jobs", icon: Clock, show: true },
+                    { id: "logs" as ProjectTab, label: "Logs", icon: Terminal, show: true },
+                    { id: "env" as ProjectTab, label: "Environment Variables", icon: KeyRound, show: projectMeta?.kind !== "php" },
+                    { id: "settings" as ProjectTab, label: "Settings", icon: Settings, show: true },
+                  ]).filter((it) => it.show).map((it) => {
+                    const IconComp = it.icon;
+                    const active = projectTab === it.id;
+                    return (
+                      <button key={it.id} type="button"
+                        onClick={() => { setProjectTab(it.id); setMenuOpen(false); }}
+                        className={`flex w-full items-center gap-2.5 rounded-md px-2.5 py-[7px] text-left text-[13px] transition-colors ${
+                          collapsed ? "lg:justify-center lg:px-0" : ""
+                        } ${
+                          active
+                            ? "bg-[var(--ds-gray-100)] font-medium text-[var(--ds-gray-1000)]"
+                            : "text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-alpha-100)] hover:text-[var(--ds-gray-1000)]"
+                        }`}>
+                        <IconComp size={15} strokeWidth={1.75} className="shrink-0" />
+                        <span className={`truncate ${collapsed ? "lg:hidden" : ""}`}>{it.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          ) : navGroups.map((group) => {
             const items = nav.filter((n) => n.group === group);
             if (!items.length) return null;
             return (
@@ -1061,6 +1154,34 @@ export default function App() {
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
 
       <div className="min-w-0 flex-1">
+        {attackAlerts.length > 0 && !attackDismissed && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-b border-red-500/40 bg-red-500/15 px-4 py-2.5 text-[13px] text-red-200 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <Shield size={15} className="shrink-0 text-red-400" />
+              <div className="min-w-0">
+                <strong className="font-semibold text-red-100">Attack / Traffic Spike Detected on {attackAlerts[0].domain}:</strong>{" "}
+                <span>{attackAlerts[0].reason}</span>
+                {attackAlerts.length > 1 && <span className="ml-1.5 font-mono text-[11.5px] text-red-300">(+{attackAlerts.length - 1} more)</span>}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button type="button"
+                onClick={() => {
+                  const first = attackAlerts[0];
+                  setSelectedProjectId(first.project_id);
+                  setProjectTab("routing");
+                  try { sessionStorage.setItem("sp_selected_project", first.project_id); } catch { /* ignore */ }
+                  safeGo(`websites:project#${first.project_id}`);
+                }}
+                className="rounded-md bg-red-500 px-3 py-1 text-[12px] font-medium text-white transition hover:bg-red-600">
+                Open Firewall &amp; Rate Limit →
+              </button>
+              <button type="button" onClick={() => setAttackDismissed(true)} className="rounded p-1 text-red-300 hover:text-white" aria-label="Dismiss alert">
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
         {impersonationActive && (
           <div role="status" className="flex flex-wrap items-center gap-2.5 border-b border-amber-500/30 bg-[var(--ds-amber-100)] px-4 py-2 text-[13px] font-medium text-[var(--ds-amber-900)] sm:px-6">
             <span className="min-w-0">
@@ -1107,6 +1228,11 @@ export default function App() {
               <Plus size={14} strokeWidth={2} />
               <span>{t("common.addWebsite")}</span>
             </button>
+            <button type="button" onClick={() => setAiDrawerOpen(true)} title="Open AI Assistant"
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] transition hover:bg-[var(--ds-gray-100)]">
+              <Sparkles size={13.5} strokeWidth={1.75} />
+              <span>AI</span>
+            </button>
             <button onClick={() => setDark(!dark)} aria-label={dark ? t("header.switchToLight") : t("header.switchToDark")}
               className="hidden h-8 items-center gap-1.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 text-[12.5px] font-medium text-[var(--ds-gray-1000)] transition hover:bg-[var(--ds-gray-100)] sm:inline-flex">
               {dark ? <Sun size={14} strokeWidth={1.75} /> : <Moon size={14} strokeWidth={1.75} />}
@@ -1125,7 +1251,7 @@ export default function App() {
 
         <main className="rise mx-auto w-full max-w-[1680px] px-4 py-5 sm:px-6" key={resolvePage(page)}>
           <ErrorBoundary key={resolvePage(page)} label={resolvePage(page)} onDashboard={() => safeGo("overview")}>
-          {parentId === "overview" && role === "super_admin" && <OverviewPage o={overview} servers={servers} demo={demo} go={safeGo} dark={dark} toggleTheme={() => setDark(!dark)} websites={websites} />}
+          {parentId === "overview" && role === "super_admin" && <OverviewPage o={overview} servers={servers} demo={demo} go={safeGo} goFiles={goFiles} openProject={openProjectView} dark={dark} toggleTheme={() => setDark(!dark)} websites={websites} />}
           {parentId === "overview" && role !== "super_admin" && (
             /* rc15: dashboard content in the middle, stats rail on the
                right (sticky on desktop, below the content on smaller
@@ -1146,10 +1272,15 @@ export default function App() {
           )}
           {parentId === "servers" && <PageShell icon={NAV_ICON.servers ?? "gear"} title={navLabel(current)} sub={pageMeta("servers").sub} features={pageMeta("servers").features} tip={pageMeta("servers").tip} actions={shellLinks("servers").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><ServersPage servers={servers} demo={demo} refresh={refreshServers} /></PageShell>}
-          {parentId === "websites" && subShell(childId === "wordpress"
-            ? <WordPressPage websites={websites} demo={demo} refresh={refreshWebsites} go={safeGo} />
-            : <WebsitesSectionPage section={childId} demo={demo} role={role} websites={websites}
-                refresh={refreshWebsites} go={safeGo} goFiles={goFiles} />)}
+          {parentId === "websites" && (page === "websites:project" && (section || selectedProjectId)
+            ? <ProjectOverviewPage appId={section || selectedProjectId} demo={demo} go={safeGo}
+                onBack={() => safeGo("websites:all")} activeTab={projectTab} onTabChange={setProjectTab}
+                onMetaChange={setProjectMeta} />
+            : subShell(childId === "wordpress"
+              ? <WordPressPage websites={websites} demo={demo} refresh={refreshWebsites} go={safeGo} />
+              : <WebsitesSectionPage section={childId} demo={demo} role={role} websites={websites}
+                  refresh={refreshWebsites} go={safeGo} goFiles={goFiles}
+                  openProject={openProjectView} />))}
           {parentId === "files" && <FileManagerPage websites={websites} demo={demo} initialWebsiteId={filesWebsiteId} go={safeGo} />}
           {parentId === "databases" && subShell(<DatabasesSectionPage section={childId} demo={demo} go={safeGo} />)}
           {parentId === "domains" && subShell(<DomainsSectionPage section={childId} demo={demo} role={role} websites={websites} refresh={refreshWebsites} go={safeGo} />)}
@@ -1197,8 +1328,7 @@ export default function App() {
                 onEmailChanged={(email) => setMe((prev) => (prev ? { ...prev, email } : prev))} go={safeGo} />)}
           {!REAL_PAGES.includes(parentId) && <PlaceholderPage item={current} />}
           <footer className="mt-8 border-t border-[var(--ds-gray-alpha-400)] pt-4 text-[12px] leading-relaxed text-[var(--ds-gray-700)]">
-            {brand.name} v{panelVersion} — {brand.milestone}.{demo ? " Showing demo data because the API is offline." : ""}<br />
-            Typography: Vercel Geist (OFL-1.1). Icons: Lucide (ISC).
+            {brand.name} v{panelVersion} — {brand.milestone}.{demo ? " Showing demo data because the API is offline." : ""}
           </footer>
           </ErrorBoundary>
         </main>
@@ -1207,15 +1337,88 @@ export default function App() {
         demo={demo} go={safeGo} role={role} dark={dark}
         onToggleTheme={() => setDark(!dark)}
         onShowShortcuts={() => setShortcutsOpen(true)} />
+      {aiDrawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-xs" onClick={() => setAiDrawerOpen(false)}>
+          <div className="flex h-full w-full max-w-[440px] flex-col border-l border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-400)] px-4 py-3.5">
+              <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-[var(--ds-gray-1000)]" />
+                <span className="text-[14px] font-semibold text-[var(--ds-gray-1000)]">AI Assistant</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {role === "super_admin" && (
+                  <button type="button" onClick={() => { setAiDrawerOpen(false); safeGo("platform:ai-cloud"); }}
+                    className="rounded-md border border-[var(--ds-gray-alpha-400)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]">
+                    Settings
+                  </button>
+                )}
+                <button type="button" onClick={() => setAiDrawerOpen(false)} aria-label="Close AI Assistant"
+                  className="grid h-7 w-7 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]">
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1">
+              <AiAssistantChat demo={demo} compact role={role} go={(p) => { setAiDrawerOpen(false); safeGo(p); }} />
+            </div>
+          </div>
+        </div>
+      )}
       <ShortcutsHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
 
-function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }: { o: Overview; servers: Server[]; demo: boolean; go: (p: string) => void; dark: boolean; toggleTheme: () => void; websites?: Website[] }) {
+function MiniRing({ pct }: { pct: number }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct || 0)));
+  const r = 6;
+  const c = 2 * Math.PI * r;
+  const dash = c - (clamped / 100) * c;
+  const stroke = clamped >= 85 ? "var(--ds-red-700)" : clamped >= 65 ? "var(--ds-amber-700)" : "var(--ds-gray-900)";
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" className="shrink-0 -rotate-90" aria-hidden>
+      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--ds-gray-alpha-400)" strokeWidth="2" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke={stroke} strokeWidth="2" strokeDasharray={c} strokeDashoffset={dash} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggleTheme, websites = [] }: {
+  o: Overview; servers: Server[]; demo: boolean; go: (p: string) => void;
+  goFiles: (websiteId: string) => void; openProject?: (appId: string) => void;
+  dark: boolean; toggleTheme: () => void; websites?: Website[];
+}) {
   const { t, formatNumber } = useI18n();
   const [metrics, setMetrics] = useState<SystemMetrics | null>(demo ? demoMetrics : null);
+  const [adminUsage, setAdminUsage] = useState<UserDashboard["usage"] | null>(demo ? demoUserDashboard("reseller").usage : null);
+  const [usageExpanded, setUsageExpanded] = useState(true);
   const [msg, setMsg] = useState<Msg>(null);
+  const [query, setQuery] = useState("");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [showTools, setShowTools] = useState(false);
+  const [dashApps, setDashApps] = useState<{ id: string; name: string; domain: string; framework: string; runtime: string; preset: string; status: string }[]>([]);
+
+  useEffect(() => {
+    if (demo) return;
+    let cancelled = false;
+    const loadApps = () => {
+      apiRequest<{ data?: Array<Record<string, unknown>> }>("/api/v1/apps")
+        .then((r) => {
+          if (cancelled || !Array.isArray(r.data)) return;
+          setDashApps(r.data.map((raw) => {
+            const f = { ...((raw.fields as Record<string, unknown>) ?? {}), ...raw } as Record<string, unknown>;
+            const sv = (k: string) => (typeof f[k] === "string" ? (f[k] as string) : "");
+            return { id: sv("id"), name: sv("name"), domain: sv("domain"), framework: sv("framework"), runtime: sv("runtime"), preset: sv("start_preset"), status: sv("status") || "active" };
+          }));
+        })
+        .catch(() => {});
+    };
+    loadApps();
+    const id = window.setInterval(loadApps, 30_000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, [demo]);
+
   useEffect(() => {
     if (demo) return;
     let cancelled = false;
@@ -1223,141 +1426,384 @@ function OverviewPage({ o, servers, demo, go, dark, toggleTheme, websites = [] }
       api.systemMetrics()
         .then((r) => { if (!cancelled) setMetrics(r.data); })
         .catch((e) => { if (!cancelled) setMsg({ kind: "err", text: `Live metrics unavailable: ${errText(e)}` }); });
+      api.meDashboard()
+        .then((r) => { if (!cancelled && r.data?.usage) setAdminUsage(r.data.usage); })
+        .catch(() => {});
     };
     load();
-    // Same 30s cadence as the stats rail, and the SAME metrics object
-    // is passed to the rail — header, rail and Server Health can no
-    // longer show different CPU values (v1.2.4).
     const id = window.setInterval(load, 30_000);
     return () => { cancelled = true; window.clearInterval(id); };
   }, [demo]);
 
   const liveServer = !demo && o.source === "real-local";
-  // rc6 domains-count check: never display fewer domains/websites than
-  // the actual websites list (backend overview totals can lag a create).
-  const computedDomains = new Set(websites.flatMap((w) => [w.domain, ...(w.aliases ?? [])]).filter(Boolean)).size;
-  const domainsTotal = Math.max(o.domains_total || 0, computedDomains);
-  const websitesTotal = Math.max(o.websites_total || 0, websites.length);
-  const cpu = metrics?.cpu_percent ?? o.avg_cpu_percent;
-  const mem = metrics?.memory_percent ?? o.avg_memory_percent;
-  const disk = metrics?.disk_percent ?? o.avg_disk_percent;
+  const websitesTotal = Math.max(o.websites_total || 0, websites.length) + dashApps.length;
+  const cpu = Math.round(metrics?.cpu_percent ?? o.avg_cpu_percent ?? 0);
+  const mem = Math.round(metrics?.memory_percent ?? o.avg_memory_percent ?? 0);
+  const disk = Math.round(metrics?.disk_percent ?? o.avg_disk_percent ?? 0);
 
-  // rc3: one compact stats strip, then the 7-per-row feature tiles
-  // immediately — no long hero/resource sections pushing tiles down.
-  // rc15 (Salman): tiles stay in the middle, right-side stats rail
-  // (storage, health, email, counts, SSL, Docker, quick actions)
-  // sticky on desktop, stacked below the tiles on tablet/mobile.
+  const filteredApps = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return dashApps;
+    return dashApps.filter((a) => `${a.name} ${a.domain} ${a.framework} ${a.runtime}`.toLowerCase().includes(q));
+  }, [dashApps, query]);
+
+  const filteredSites = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return websites;
+    return websites.filter((w) =>
+      w.domain.toLowerCase().includes(q)
+      || (w.wordpress ? "wordpress" : "").includes(q)
+      || (w.php_version || "").toLowerCase().includes(q),
+    );
+  }, [websites, query]);
+
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[minmax(0,1fr)_330px]">
-    <div className="min-w-0 space-y-4">
+    <div className="space-y-5">
       <Banner msg={msg} />
-      <div className={`${card} flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3.5`}>
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
-            <StockIcon slug="server-stack" size={18} />
-          </span>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="truncate text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
-                {metrics?.hostname ?? servers[0]?.hostname ?? "This server"}
-              </span>
-              {liveServer ? <Badge tone="green">● Live</Badge> : <Badge tone="amber">{demo ? "Demo data" : "API data"}</Badge>}
-            </div>
-            <div className="truncate font-mono text-[11.5px] text-[var(--ds-gray-900)]">
-              {metrics ? `${metrics.os} · ${metrics.ip} · up ${fmtUptime(metrics.uptime_seconds)}` : `${o.servers_online} of ${o.servers_total} servers online`}
-            </div>
-          </div>
+
+      {/* Top Vercel-style search + view toggle + Add New bar */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-[220px] flex-1">
+          <Search size={15} strokeWidth={1.75} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--ds-gray-700)]" />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search Websites…"
+            aria-label="Search websites"
+            className="h-10 w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] pl-9 pr-9 text-[13.5px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] transition-colors hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]"
+          />
+          <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ds-gray-700)]">/</kbd>
         </div>
-        <div className="grid min-w-[min(300px,100%)] flex-1 grid-cols-3 gap-4">
-          <Meter label="CPU avg" value={cpu} />
-          <Meter label="Memory" value={mem} />
-          <Meter label="Disk" value={disk} />
+
+        <div className="flex h-10 overflow-hidden rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+          <button type="button" onClick={() => setViewMode("grid")} aria-label="Grid view" aria-pressed={viewMode === "grid"}
+            className={`grid w-10 place-items-center transition-colors ${viewMode === "grid" ? "bg-[var(--ds-gray-200)] text-[var(--ds-gray-1000)]" : "text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]"}`}>
+            <LayoutGrid size={15} strokeWidth={1.75} />
+          </button>
+          <button type="button" onClick={() => setViewMode("list")} aria-label="List view" aria-pressed={viewMode === "list"}
+            className={`grid w-10 place-items-center border-l border-[var(--ds-gray-alpha-400)] transition-colors ${viewMode === "list" ? "bg-[var(--ds-gray-200)] text-[var(--ds-gray-1000)]" : "text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]"}`}>
+            <List size={15} strokeWidth={1.75} />
+          </button>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <button className={btnPrimary} onClick={() => go("websites:add")}><Plus size={14} strokeWidth={2} /> {t("common.addWebsite")}</button>
-          <button className={btnGhost} onClick={() => go("files")}>{t("nav.files")}</button>
-          <button className={btnGhost} onClick={() => go("monitoring:service-monitor")}>Service Monitor</button>
-        </div>
+
+        <button type="button" onClick={() => setShowTools((v) => !v)} className={`${btnGhost} !h-10`}>
+          {showTools ? "Hide Modules" : "All Modules"}
+        </button>
+
+        <button type="button" onClick={() => go("websites:add")} className={`${btnPrimary} !h-10`}>
+          <Plus size={15} strokeWidth={2} /> {t("common.addWebsite")}
+        </button>
       </div>
 
-      <StatStrip items={[
-        { label: t("nav.websites"), value: formatNumber(websitesTotal), sub: `${formatNumber(domainsTotal)} ${t("nav.domains")}`, icon: "laptop" },
-        { label: t("nav.databases"), value: formatNumber(o.databases_total), sub: "MariaDB", icon: "database" },
-        { label: t("dash.mailboxes"), value: formatNumber(o.mailboxes_total), sub: t("nav.email"), icon: "mailbox" },
-        { label: t("nav.backups"), value: formatNumber(o.backups_total), sub: `${formatNumber(o.containers_total)} Docker`, icon: "data-backup" },
-      ]} />
-
-      <DashboardTiles go={go} dark={dark} toggleTheme={toggleTheme} />
-
-      {/* rc14: onboarding + security/server scores + activity +
-          website health/clone/cache, below the 7-per-line tiles. */}
-      <DashboardPowerPanel demo={demo} go={go} websites={websites} />
-
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-2">
-        <section className={`${card} min-w-0 overflow-hidden p-4`}>
-          <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("dash.recentJobs")}</h2>
-            <Badge tone={liveServer ? "green" : "slate"}>{liveServer ? "live" : demo ? "demo" : "api"}</Badge>
-          </div>
-          {o.recent_jobs?.length ? (
-            <ul className="divide-y divide-[var(--ds-gray-alpha-400)]">
-              {o.recent_jobs.slice(0, 6).map((j: Job) => (
-                <li key={j.id} className="flex items-center justify-between gap-3 py-2">
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-[var(--ds-gray-1000)]">{j.type}</div>
-                    <div className="truncate text-[12px] text-[var(--ds-gray-900)]">{j.target}{j.message ? ` · ${j.message}` : ""}</div>
+      {/* 2-Column Vercel Dashboard Layout: Left Usage/Alerts/Recent Rail + Right Websites Grid */}
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[310px_minmax(0,1fr)]">
+        {/* LEFT RAIL: Usage + Alerts + Recent Activity */}
+        <aside className="space-y-5">
+          {/* Usage Card (Vercel Last 30 days expandable rings) */}
+          <div>
+            <h2 className="mb-2.5 text-[13.5px] font-medium text-[var(--ds-gray-1000)]">Usage</h2>
+            <div className="relative rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] pb-3">
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-gray-alpha-400)] px-4 py-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ds-gray-1000)]">
+                    <Calendar size={13} className="shrink-0 text-[var(--ds-gray-700)]" />
+                    <span>Last 30 days</span>
+                    <span className={`h-1.5 w-1.5 rounded-full ${liveServer ? "bg-emerald-500" : "bg-amber-500"}`} title={metrics?.hostname ?? "Server"} />
                   </div>
-                  <Badge tone={statusTone(j.status)}>{j.status}</Badge>
-                </li>
-              ))}
-            </ul>
-          ) : <p className="text-[13px] text-[var(--ds-gray-900)]">No jobs yet. Creating a website or backup will appear here.</p>}
-        </section>
-
-        <section className={`${card} min-w-0 overflow-hidden p-4`}>
-          <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-[14px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">{t("dash.serverHealth")}</h2>
-            <button onClick={() => go("servers")} className="text-[12.5px] font-medium text-[var(--ds-blue-700)] hover:underline dark:text-[var(--ds-blue-900)]">{t("dash.allServers")} →</button>
-          </div>
-          {servers.length ? (
-            <ul className="divide-y divide-[var(--ds-gray-alpha-400)]">
-              {servers.map((srv) => {
-                /* v1.2.4 CPU unified: the local server row reads the
-                 * SAME refreshed metrics object as the header strip and
-                 * stats rail. The servers list is fetched once at login,
-                 * so its cpu_percent is a stale login-time sample that
-                 * drifts away from the other two within 30 seconds. */
-                const local = metrics && (srv.id === "srv_local" || srv.hostname === metrics.hostname);
+                  <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--ds-gray-700)]">
+                    {metrics ? `${metrics.hostname} · up ${fmtUptime(metrics.uptime_seconds)}` : `${servers[0]?.hostname ?? "Server"} · ${o.servers_online}/${o.servers_total} online`}
+                  </p>
+                </div>
+                <button type="button" onClick={() => go("users")}
+                  className="shrink-0 rounded-md bg-[var(--ds-gray-1000)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85">
+                  Plans
+                </button>
+              </div>
+              {(() => {
+                const fmtK = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}K` : String(n);
+                const fmtMB = (mb: number) => mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 1 : 2)} GB` : `${mb.toFixed(mb > 0 && mb < 10 ? 2 : 0)} MB`;
+                const reqs = adminUsage?.requests_30d ?? 0;
+                const bw = adminUsage?.bandwidth_mb ?? 0;
+                const allRows: { label: string; tip: string; value: string; limit?: string; pct: number; page: string }[] = [
+                  { label: "HTTP Requests", tip: "Total HTTP requests across all sites & apps in the last 30 days.", value: fmtK(reqs), limit: "∞", pct: reqs > 0 ? Math.min(100, Math.max(8, (reqs / 1_000_000) * 100)) : 0, page: "websites:visitors" },
+                  { label: "Data Transfer", tip: "Outbound HTTP traffic across all sites & apps (30d).", value: fmtMB(bw), limit: "∞", pct: bw > 0 ? Math.min(100, Math.max(6, (bw / 102400) * 100)) : 0, page: "websites:visitors" },
+                  { label: "Disk Storage", tip: "Server disk usage across all hosted files and databases.", value: metrics ? `${metrics.disk_used_gb.toFixed(1)} GB` : `${disk}%`, limit: metrics ? `${metrics.disk_total_gb.toFixed(0)} GB` : "100%", pct: disk, page: "monitoring:service-monitor" },
+                  { label: "CPU Usage", tip: "Current server CPU utilization.", value: `${cpu}%`, limit: "100%", pct: cpu, page: "monitoring:service-monitor" },
+                  { label: "Memory", tip: "Current server RAM usage.", value: metrics ? `${(metrics.memory_used_mb / 1024).toFixed(1)} GB` : `${mem}%`, limit: metrics ? `${(metrics.memory_total_mb / 1024).toFixed(0)} GB` : "100%", pct: mem, page: "monitoring:service-monitor" },
+                  { label: "Websites", tip: "Hosted PHP & CMS websites.", value: formatNumber(websitesTotal), limit: "∞", pct: websitesTotal > 0 ? 15 : 0, page: "websites" },
+                  { label: "Apps (Next.js / Node)", tip: "Multi-language Git-deployed apps.", value: formatNumber(adminUsage?.apps ?? 0), limit: "∞", pct: (adminUsage?.apps ?? 0) > 0 ? 15 : 0, page: "developer" },
+                  { label: "Databases", tip: "Active MariaDB databases.", value: formatNumber(o.databases_total), limit: "∞", pct: o.databases_total > 0 ? 15 : 0, page: "databases" },
+                  { label: "Mailboxes", tip: "Configured email accounts.", value: formatNumber(o.mailboxes_total), limit: "∞", pct: o.mailboxes_total > 0 ? 15 : 0, page: "email" },
+                  { label: "Docker Containers", tip: "Running & stopped Docker containers.", value: formatNumber(o.containers_total), limit: "∞", pct: o.containers_total > 0 ? 15 : 0, page: "docker" },
+                ];
+                const shownRows = usageExpanded ? allRows : allRows.slice(0, 4);
                 return (
-                <li key={srv.id} className="grid items-center gap-3 py-2.5 sm:grid-cols-[1.2fr_1fr_1fr_1fr]">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-medium text-[var(--ds-gray-1000)]">{srv.name}</span>
-                      <Badge tone={statusTone(srv.status)}>● {srv.status}</Badge>
-                    </div>
-                    <div className="truncate font-mono text-[11.5px] text-[var(--ds-gray-900)]">{srv.hostname} · {srv.os}</div>
+                  <div className="px-4 py-1.5 text-[13px]">
+                    {shownRows.map((row) => (
+                      <div key={row.label} className="flex items-center justify-between gap-2 py-2">
+                        <button type="button" onClick={() => go(row.page)}
+                          className="flex min-w-0 items-center gap-2.5 text-left text-[var(--ds-gray-900)] transition-colors hover:text-[var(--ds-gray-1000)]">
+                          <MiniRing pct={row.pct} />
+                          <span className="truncate">{row.label}</span>
+                          <span title={row.tip} className="shrink-0 text-[var(--ds-gray-700)]"><Info size={12} /></span>
+                        </button>
+                        <span className="shrink-0 font-mono text-[12px] tabular-nums text-[var(--ds-gray-1000)]">
+                          {row.value} {row.limit && <span className="text-[var(--ds-gray-700)]">/ {row.limit}</span>}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                  <Meter label="CPU avg" value={local ? metrics.cpu_percent : srv.cpu_percent} />
-                  <Meter label="Memory" value={local ? metrics.memory_percent : srv.memory_percent} />
-                  <Meter label="Disk" value={local ? metrics.disk_percent : srv.disk_percent} />
-                </li>
                 );
-              })}
-            </ul>
-          ) : <p className="text-[13px] text-[var(--ds-gray-900)]">No server data returned by the API yet.</p>}
-          {metrics && (
-            <p className="mt-2 border-t border-[var(--ds-gray-alpha-400)] pt-2.5 font-mono text-[11.5px] tabular-nums text-[var(--ds-gray-900)]">
-              Memory {(metrics.memory_used_mb / 1024).toFixed(1)} / {(metrics.memory_total_mb / 1024).toFixed(1)} GB ·
-              Disk {metrics.disk_used_gb.toFixed(1)} / {metrics.disk_total_gb.toFixed(1)} GB ({metrics.disk_free_gb.toFixed(1)} free) ·
-              Load {metrics.load1.toFixed(2)} / {metrics.load5.toFixed(2)} / {metrics.load15.toFixed(2)}
-            </p>
+              })()}
+              <button type="button" onClick={() => setUsageExpanded((v) => !v)}
+                aria-label={usageExpanded ? "Collapse usage metrics" : "Expand all usage metrics"}
+                className="absolute -bottom-3.5 left-1/2 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] shadow-sm transition-colors hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+                {usageExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Alerts Card */}
+          <div>
+            <h2 className="mb-2.5 text-[13.5px] font-medium text-[var(--ds-gray-1000)]">Alerts</h2>
+            <div className="rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-5 text-center">
+              <div className="mx-auto mb-2.5 grid h-9 w-9 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-[var(--ds-gray-900)]">
+                <Bell size={15} strokeWidth={1.75} />
+              </div>
+              <p className="text-[12.5px] leading-relaxed text-[var(--ds-gray-900)]">
+                Monitor service health, SSL renewals, and disk spikes in real time.
+              </p>
+              <button type="button" onClick={() => go("monitoring:alerts")} className={`${btnGhost} mt-3 !py-1.5 !text-[12.5px]`}>
+                Configure Alerts
+              </button>
+            </div>
+          </div>
+
+          {/* Recent Activity (Vercel Recent Previews style) */}
+          <div>
+            <h2 className="mb-2.5 text-[13.5px] font-medium text-[var(--ds-gray-1000)]">{t("dash.recentJobs")}</h2>
+            <div className="divide-y divide-[var(--ds-gray-alpha-400)] overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+              {o.recent_jobs?.length ? o.recent_jobs.slice(0, 6).map((j: Job) => (
+                <div key={j.id} className="space-y-1.5 px-3.5 py-3 transition-colors hover:bg-[var(--ds-background-200)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[13px] font-medium text-[var(--ds-gray-1000)]">{j.target || j.type}</span>
+                    <Badge tone={statusTone(j.status)}>{j.status}</Badge>
+                  </div>
+                  <p className="truncate font-mono text-[11.5px] text-[var(--ds-gray-700)]">
+                    {j.type}{j.message ? ` · ${j.message}` : ""}
+                  </p>
+                </div>
+              )) : (
+                <div className="px-4 py-6 text-center text-[12.5px] text-[var(--ds-gray-700)]">
+                  No recent jobs yet.
+                </div>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* RIGHT MAIN COLUMN: Websites (Projects) Grid */}
+        <div className="min-w-0 space-y-6">
+          <div>
+            <div className="mb-2.5 flex items-center justify-between">
+              <h2 className="text-[13.5px] font-medium text-[var(--ds-gray-1000)]">
+                Websites <span className="ml-1.5 font-mono text-[12px] text-[var(--ds-gray-700)]">({websitesTotal})</span>
+              </h2>
+              <button type="button" onClick={() => go("websites:all")} className="text-[12.5px] text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]">
+                Manage all →
+              </button>
+            </div>
+
+            {filteredSites.length === 0 && filteredApps.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-10 text-center">
+                <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-[var(--ds-gray-900)]">
+                  <Globe size={18} strokeWidth={1.75} />
+                </div>
+                <p className="text-[14px] font-medium text-[var(--ds-gray-1000)]">
+                  {query ? `No websites matching "${query}"` : "No websites deployed yet"}
+                </p>
+                <p className="mt-1 text-[13px] text-[var(--ds-gray-700)]">
+                  {query ? "Try a different search term." : "Create your first website or free subdomain in seconds."}
+                </p>
+                {!query && (
+                  <button type="button" onClick={() => go("websites:add")} className={`${btnPrimary} mt-4`}>
+                    <Plus size={14} strokeWidth={2} /> Add Website
+                  </button>
+                )}
+              </div>
+            ) : viewMode === "grid" ? (
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
+                {filteredSites.map((w) => {
+                  const href = `${w.ssl ? "https" : "http"}://${w.domain}`;
+                  return (
+                    <div key={w.id}
+                      className="group flex flex-col justify-between rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-4 transition-colors hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-background-200)]">
+                      {/* Card Header */}
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)]">
+                            <Globe size={16} strokeWidth={1.75} />
+                          </span>
+                          <div className="min-w-0">
+                            <button type="button" onClick={() => openProject ? openProject(w.id) : goFiles(w.id)}
+                              className="block max-w-full truncate text-left text-[14px] font-semibold tracking-[-0.015em] text-[var(--ds-gray-1000)] hover:underline">
+                              {w.domain}
+                            </button>
+                            <a href={href} target="_blank" rel="noreferrer"
+                              className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
+                              <span className="truncate">{w.domain}</span>
+                              <ExternalLink size={11} strokeWidth={1.75} className="shrink-0 opacity-60" />
+                            </a>
+                          </div>
+                        </div>
+                        <span
+                          title={w.status === "active" ? "Active" : w.status}
+                          className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border ${w.status === "active" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500" : "border-amber-500/30 bg-amber-500/10 text-amber-500"}`}>
+                          <Activity size={13} strokeWidth={2} />
+                        </span>
+                      </div>
+
+                      {/* Middle Runtime Pill */}
+                      <div className="mt-4 inline-flex w-fit max-w-full items-center gap-2 rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--ds-gray-900)]">
+                        <span>PHP {w.php_version || "8.5"}</span>
+                        <span className="text-[var(--ds-gray-500)]">·</span>
+                        <span className={w.ssl ? "text-emerald-500" : "text-[var(--ds-gray-700)]"}>
+                          {w.ssl ? "SSL Active" : "HTTP"}
+                        </span>
+                        {w.wordpress && (
+                          <>
+                            <span className="text-[var(--ds-gray-500)]">·</span>
+                            <span>WordPress</span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Bottom Footer & Quick Actions */}
+                      <div className="mt-4 flex items-center justify-between border-t border-[var(--ds-gray-alpha-200)] pt-3 text-[12px] text-[var(--ds-gray-700)]">
+                        <span className="font-mono tabular-nums">{w.disk_mb ?? 0} MB · {w.kind || "primary"}</span>
+                        <div className="flex items-center gap-1">
+                          <a href={href} target="_blank" rel="noreferrer" title={`Open ${w.domain} in a new tab`}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-gray-100)]">
+                            Visit <ExternalLink size={11} strokeWidth={1.75} />
+                          </a>
+                          <button type="button" onClick={() => openProject ? openProject(w.id) : goFiles(w.id)} title="Open Project"
+                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-200)] hover:text-[var(--ds-gray-1000)]">
+                            Open →
+                          </button>
+                          <button type="button" onClick={() => goFiles(w.id)} title="File Manager"
+                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-200)] hover:text-[var(--ds-gray-1000)]">
+                            <FolderOpen size={12} strokeWidth={1.75} /> Files
+                          </button>
+                          <button type="button" onClick={() => go("websites:terminal")} title="Web Terminal"
+                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-200)] hover:text-[var(--ds-gray-1000)]">
+                            <Terminal size={12} strokeWidth={1.75} /> CLI
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {filteredApps.map((a) => (
+                  <div key={`app-${a.id}`}
+                    className="group flex flex-col justify-between rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-4 transition-colors hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-background-200)]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)]">
+                          <Terminal size={16} strokeWidth={1.75} />
+                        </span>
+                        <div className="min-w-0">
+                          <button type="button" onClick={() => openProject ? openProject(a.id) : go("websites:all")}
+                            className="block max-w-full truncate text-left text-[14px] font-semibold tracking-[-0.015em] text-[var(--ds-gray-1000)] hover:underline">
+                            {a.domain || a.name}
+                          </button>
+                          <span className="inline-flex max-w-full items-center gap-1 truncate text-[12.5px] text-[var(--ds-gray-700)]">{a.name}</span>
+                        </div>
+                      </div>
+                      <span title={a.status}
+                        className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border ${a.status === "active" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-500" : "border-amber-500/30 bg-amber-500/10 text-amber-500"}`}>
+                        <Activity size={13} strokeWidth={2} />
+                      </span>
+                    </div>
+                    <div className="mt-4 inline-flex w-fit max-w-full items-center gap-2 rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-1 font-mono text-[11.5px] text-[var(--ds-gray-900)]">
+                      <span>{a.framework || a.runtime || "app"}</span>
+                      {a.preset && (<><span className="text-[var(--ds-gray-500)]">·</span><span>{a.preset}</span></>)}
+                    </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-[var(--ds-gray-alpha-200)] pt-3 text-[12px] text-[var(--ds-gray-700)]">
+                      <span className="font-mono">app</span>
+                      <div className="flex items-center gap-1.5">
+                        {a.domain && (
+                          <a href={`http://${a.domain}`} target="_blank" rel="noreferrer" title={`Open ${a.domain} in a new tab`}
+                            className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-gray-100)]">
+                            Visit <ExternalLink size={11} strokeWidth={1.75} />
+                          </a>
+                        )}
+                        <button type="button" onClick={() => openProject ? openProject(a.id) : go("websites:all")}
+                          className="inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-200)] hover:text-[var(--ds-gray-1000)]">
+                          Open →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--ds-gray-alpha-400)] overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+                {filteredSites.map((w) => (
+                  <div key={w.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--ds-background-200)]">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+                        <Globe size={15} strokeWidth={1.75} />
+                      </span>
+                      <div className="min-w-0">
+                        <button type="button" onClick={() => goFiles(w.id)} className="block truncate text-[13.5px] font-semibold text-[var(--ds-gray-1000)] hover:underline">
+                          {w.domain}
+                        </button>
+                        <span className="font-mono text-[11.5px] text-[var(--ds-gray-700)]">
+                          PHP {w.php_version || "8.5"} · {w.ssl ? "SSL Active" : "HTTP"} · {w.disk_mb ?? 0} MB
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={statusTone(w.status)}>{w.status}</Badge>
+                      <a href={`${w.ssl ? "https" : "http"}://${w.domain}`} target="_blank" rel="noreferrer" className={`${btnGhost} !py-1 !text-[12px]`}>Visit ↗</a>
+                      <button type="button" onClick={() => goFiles(w.id)} className={`${btnGhost} !py-1 !text-[12px]`}>Files</button>
+                      <button type="button" onClick={() => go("websites:logs")} className={`${btnGhost} !py-1 !text-[12px]`}>Logs</button>
+                    </div>
+                  </div>
+                ))}
+                {filteredApps.map((a) => (
+                  <div key={`app-${a.id}`} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--ds-background-200)]">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
+                        <Terminal size={15} strokeWidth={1.75} />
+                      </span>
+                      <div className="min-w-0">
+                        <button type="button" onClick={() => openProject ? openProject(a.id) : go("websites:all")} className="block truncate text-[13.5px] font-semibold text-[var(--ds-gray-1000)] hover:underline">{a.domain || a.name}</button>
+                        <span className="font-mono text-[11.5px] text-[var(--ds-gray-700)]">{a.framework || a.runtime} · {a.preset}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={statusTone(a.status)}>{a.status}</Badge>
+                      {a.domain && (
+                        <a href={`http://${a.domain}`} target="_blank" rel="noreferrer" className={`${btnGhost} !py-1 !text-[12px]`}>Visit ↗</a>
+                      )}
+                      <button type="button" onClick={() => openProject ? openProject(a.id) : go("websites:all")} className={`${btnGhost} !py-1 !text-[12px]`}>Open</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Expandable All Modules & Power Panel */}
+          {showTools && (
+            <div className="space-y-4 border-t border-[var(--ds-gray-alpha-400)] pt-5">
+              <DashboardTiles go={go} dark={dark} toggleTheme={toggleTheme} />
+              <DashboardPowerPanel demo={demo} go={go} websites={websites} />
+            </div>
           )}
-        </section>
+        </div>
       </div>
-    </div>
-    <div className="nice-scroll min-w-0 xl:sticky xl:top-[76px] xl:max-h-[calc(100dvh-92px)] xl:overflow-y-auto xl:pb-1 xl:pr-1">
-      <DashboardRail demo={demo} go={go} overview={o} servers={servers} websites={websites} metrics={metrics} />
-    </div>
     </div>
   );
 }

@@ -102,6 +102,18 @@ func (a *app) quotaCheck(ownerID, kind string) error {
 				return fmt.Errorf("plan %q allows %d website(s); this account already has %d. Upgrade the plan or delete a website", plan.Name, plan.MaxWebsites, n)
 			}
 		}
+	case "apps":
+		if plan.MaxApps > 0 {
+			n := 0
+			for _, res := range a.store.Resources("apps") {
+				if res.OwnerID == ownerID {
+					n++
+				}
+			}
+			if n >= plan.MaxApps {
+				return fmt.Errorf("plan %q allows %d app(s); this account already has %d. Upgrade the plan or delete an app", plan.Name, plan.MaxApps, n)
+			}
+		}
 	case "databases":
 		if plan.MaxDatabases > 0 {
 			n := 0
@@ -234,13 +246,33 @@ func (a *app) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusForbidden, "forbidden", "Resellers can only create customer accounts")
 		return
 	}
+	if actor.Role == RoleReseller && actor.PlanID != "" {
+		if rPlan, ok := a.store.Plan(actor.PlanID); ok && rPlan.MaxCustomers > 0 {
+			owned := 0
+			for _, u := range a.store.Users() {
+				if u.ParentID == actor.ID {
+					owned++
+				}
+			}
+			if owned >= rPlan.MaxCustomers {
+				writeError(w, r, http.StatusForbidden, "quota_exceeded",
+					fmt.Sprintf("plan %q allows %d customer account(s); you already have %d. Upgrade your reseller plan or delete an account", rPlan.Name, rPlan.MaxCustomers, owned))
+				return
+			}
+		}
+	}
 	if _, exists := a.store.UserByEmail(body.Email); exists {
 		writeError(w, r, http.StatusConflict, "conflict", "An account with this email already exists")
 		return
 	}
 	if body.PlanID != "" {
-		if _, ok := a.store.Plan(body.PlanID); !ok {
+		cPlan, ok := a.store.Plan(body.PlanID)
+		if !ok {
 			writeError(w, r, http.StatusBadRequest, "validation", "plan_id does not exist")
+			return
+		}
+		if err := a.resellerCanAssignPlan(actor, cPlan); err != nil {
+			writeError(w, r, http.StatusForbidden, "plan_limit", err.Error())
 			return
 		}
 	} else {
@@ -303,11 +335,18 @@ func (a *app) handlePatchAccount(w http.ResponseWriter, r *http.Request) {
 	if v, ok := patch["name"].(string); ok && v != "" {
 		clean["name"] = v
 	}
-	if actor.Role != RoleCustomer {
+	if actor.Role == RoleSuperAdmin || (actor.Role == RoleReseller && target.ID != actor.ID) {
 		if v, ok := patch["plan_id"].(string); ok {
-			if _, exists := a.store.Plan(v); !exists && v != "" {
-				writeError(w, r, http.StatusBadRequest, "validation", "plan_id does not exist")
-				return
+			if v != "" {
+				cPlan, exists := a.store.Plan(v)
+				if !exists {
+					writeError(w, r, http.StatusBadRequest, "validation", "plan_id does not exist")
+					return
+				}
+				if err := a.resellerCanAssignPlan(actor, cPlan); err != nil {
+					writeError(w, r, http.StatusForbidden, "plan_limit", err.Error())
+					return
+				}
 			}
 			clean["plan_id"] = v
 		}
@@ -357,12 +396,77 @@ func (a *app) handleAccountStatus(status string) http.HandlerFunc {
 			_, _ = a.store.UpdateWebsite(site.ID, map[string]any{"status": map[bool]string{true: "suspended", false: "active"}[status == "suspended"]})
 			count++
 		}
+		// Cascade suspension/activation to deployed Apps owned by affected accounts too.
+		appCount := 0
+		suspending := status == "suspended"
+		for _, appRes := range a.store.Resources("apps") {
+			if !affected[appRes.OwnerID] {
+				continue
+			}
+			if a.prov != nil {
+				env, _ := decryptAppEnv(appRes)
+				spec := appSpecFromFields(
+					fieldStr(appRes, "slug"),
+					fieldStr(appRes, "name"),
+					fieldStr(appRes, "domain"),
+					fieldStr(appRes, "runtime"),
+					int(fieldInt(appRes, "port")),
+					fieldStr(appRes, "start_preset"),
+					env,
+				)
+				spec.ExtraDomains = fieldStrSlice(appRes, "extra_domains")
+				spec.OutputDir = fieldStr(appRes, "output_dir")
+				spec.RootDir = fieldStr(appRes, "root_dir")
+				spec.Redirects = redirectsFromField(appRes.Fields["redirects"])
+				spec.BlockedIPs = fieldStrSlice(appRes, "blocked_ips")
+				spec.RateLimit = fieldStr(appRes, "rate_limit")
+				spec.CPUPercent = int(fieldInt(appRes, "cpu_percent"))
+				spec.MemoryMB = int(fieldInt(appRes, "memory_mb"))
+				spec.TasksMax = int(fieldInt(appRes, "tasks_max"))
+				if suspending {
+					spec.MaintenanceMode = true
+					spec.MaintenanceMsg = "This account is currently suspended."
+				} else {
+					spec.MaintenanceMode, _ = appRes.Fields["maintenance_mode"].(bool)
+					spec.MaintenanceMsg = fieldStr(appRes, "maintenance_msg")
+				}
+				_ = a.prov.ProvisionApp(r.Context(), spec)
+			}
+			a.store.UpdateResource("apps", appRes.ID, map[string]any{
+				"status": map[bool]string{true: "suspended", false: "active"}[suspending],
+			})
+			appCount++
+		}
 		a.job(actor.OrganizationID, "account."+status, target.Email, "succeeded",
-			fmt.Sprintf("Account %s; %d website(s) updated", status, count))
+			fmt.Sprintf("Account %s; %d website(s) and %d app(s) updated", status, count, appCount))
 		updated, _ := a.store.UserByID(target.ID)
 		writeJSON(w, http.StatusOK, map[string]any{"data": publicUser(updated),
-			"message": fmt.Sprintf("Account %s; %d website(s) %s", status, count, status)})
+			"message": fmt.Sprintf("Account %s; %d website(s) and %d app(s) %s", status, count, appCount, status)})
 	}
+}
+
+// resellerCanAssignPlan prevents a reseller from assigning a customer plan
+// whose quotas exceed the reseller's own hosting plan.
+func (a *app) resellerCanAssignPlan(actor *User, targetPlan *Plan) error {
+	if actor == nil || actor.Role != RoleReseller || actor.PlanID == "" || targetPlan == nil {
+		return nil
+	}
+	rPlan, ok := a.store.Plan(actor.PlanID)
+	if !ok {
+		return nil
+	}
+	exceeds := func(rLimit, cLimit int64) bool {
+		if rLimit <= 0 {
+			return false // reseller itself is unlimited on this axis
+		}
+		return cLimit <= 0 || cLimit > rLimit
+	}
+	if exceeds(int64(rPlan.MaxWebsites), int64(targetPlan.MaxWebsites)) ||
+		exceeds(int64(rPlan.MaxApps), int64(targetPlan.MaxApps)) ||
+		exceeds(rPlan.DiskMB, targetPlan.DiskMB) {
+		return fmt.Errorf("plan %q exceeds your reseller plan %q limits", targetPlan.Name, rPlan.Name)
+	}
+	return nil
 }
 
 func (a *app) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
@@ -379,6 +483,20 @@ func (a *app) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		if site.OwnerID == target.ID {
 			writeError(w, r, http.StatusConflict, "conflict", "Account still owns websites — delete or reassign them first")
 			return
+		}
+	}
+	for _, appRes := range a.store.Resources("apps") {
+		if appRes.OwnerID == target.ID {
+			writeError(w, r, http.StatusConflict, "conflict", "Account still owns apps — delete them first")
+			return
+		}
+	}
+	if target.Role == RoleReseller {
+		for _, u := range a.store.Users() {
+			if u.ParentID == target.ID {
+				writeError(w, r, http.StatusConflict, "conflict", "Reseller still has customer accounts — delete or reassign them first")
+				return
+			}
 		}
 	}
 	a.sessions.deleteUser(target.ID)
@@ -425,24 +543,33 @@ func (a *app) handleListPlans(w http.ResponseWriter, r *http.Request) {
 func (a *app) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r.Context())
 	var body struct {
-		Name         string `json:"name"`
-		DiskMB       int64  `json:"disk_mb"`
-		BandwidthMB  int64  `json:"bandwidth_mb"`
-		MaxWebsites  int    `json:"max_websites"`
-		MaxDatabases int    `json:"max_databases"`
-		MaxEmail     int    `json:"max_email"`
+		Name           string `json:"name"`
+		DiskMB         int64  `json:"disk_mb"`
+		BandwidthMB    int64  `json:"bandwidth_mb"`
+		MaxRequests30d int64  `json:"max_requests_30d"`
+		MaxWebsites    int    `json:"max_websites"`
+		MaxApps        int    `json:"max_apps"`
+		MaxDatabases   int    `json:"max_databases"`
+		MaxEmail       int    `json:"max_email"`
+		MaxBackups      int    `json:"max_backups"`
+		AutoBackupLimit int    `json:"auto_backup_limit"`
+		MaxCustomers    int    `json:"max_customers"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
 	if strings.TrimSpace(body.Name) == "" || body.DiskMB < 0 || body.BandwidthMB < 0 ||
-		body.MaxWebsites < 0 || body.MaxDatabases < 0 || body.MaxEmail < 0 {
-		writeError(w, r, http.StatusBadRequest, "validation", "name is required and quotas cannot be negative (0 = unlimited)")
+		body.MaxRequests30d < 0 || body.MaxWebsites < 0 || body.MaxApps < 0 ||
+		body.MaxDatabases < 0 || body.MaxEmail < 0 || body.MaxBackups < 0 ||
+		body.AutoBackupLimit < 0 || body.AutoBackupLimit > 30 || body.MaxCustomers < 0 {
+		writeError(w, r, http.StatusBadRequest, "validation", "name is required, quotas cannot be negative, and auto_backup_limit must be 0-30 (never unlimited)")
 		return
 	}
 	plan := a.store.CreatePlan(Plan{OrganizationID: actor.OrganizationID, Name: body.Name,
-		DiskMB: body.DiskMB, BandwidthMB: body.BandwidthMB, MaxWebsites: body.MaxWebsites,
-		MaxDatabases: body.MaxDatabases, MaxEmail: body.MaxEmail})
+		DiskMB: body.DiskMB, BandwidthMB: body.BandwidthMB, MaxRequests30d: body.MaxRequests30d,
+		MaxWebsites: body.MaxWebsites, MaxApps: body.MaxApps, MaxDatabases: body.MaxDatabases,
+		MaxEmail: body.MaxEmail, MaxBackups: body.MaxBackups, AutoBackupLimit: body.AutoBackupLimit,
+		MaxCustomers: body.MaxCustomers})
 	writeJSON(w, http.StatusCreated, map[string]any{"data": plan})
 }
 
@@ -455,14 +582,19 @@ func (a *app) handlePatchPlan(w http.ResponseWriter, r *http.Request) {
 	if v, ok := patch["name"].(string); ok {
 		clean["name"] = v
 	}
-	for _, k := range []string{"disk_mb", "bandwidth_mb"} {
+	for _, k := range []string{"disk_mb", "bandwidth_mb", "max_requests_30d"} {
 		if v, ok := patch[k].(float64); ok {
 			clean[k] = int64(v)
 		}
 	}
-	for _, k := range []string{"max_websites", "max_databases", "max_email"} {
+	for _, k := range []string{"max_websites", "max_apps", "max_databases", "max_email", "max_backups", "auto_backup_limit", "max_customers"} {
 		if v, ok := patch[k].(float64); ok {
-			clean[k] = int(v)
+			iv := int(v)
+			if k == "auto_backup_limit" && (iv < 0 || iv > 30) {
+				writeError(w, r, http.StatusBadRequest, "validation", "auto_backup_limit must be between 0 (disabled) and 30 (never unlimited)")
+				return
+			}
+			clean[k] = iv
 		}
 	}
 	plan, found := a.store.UpdatePlan(r.PathValue("id"), clean)

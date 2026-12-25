@@ -193,10 +193,18 @@ type startPreset struct {
 }
 
 var startPresets = []startPreset{
+	{"next-start", "node", "npx next start -p PORT"},
+	{"nuxt-start", "node", "node .output/server/index.mjs"},
+	{"astro-start", "node", "node dist/server/entry.mjs"},
+	{"sveltekit-start", "node", "node build/index.js"},
+	{"nestjs-start", "node", "node dist/main.js"},
 	{"node-server", "node", "node server.js"},
 	{"node-index", "node", "node index.js"},
 	{"node-app", "node", "node app.js"},
 	{"npm-start", "node", "npm start"},
+	{"fastapi-uvicorn", "python", "uvicorn main:app --host 127.0.0.1 --port PORT"},
+	{"django-gunicorn", "python", "gunicorn config.wsgi:application"},
+	{"flask-gunicorn", "python", "gunicorn wsgi:app"},
 	{"gunicorn-app", "python", "gunicorn app:app"},
 	{"uvicorn-main", "python", "uvicorn main:app"},
 	{"python-app", "python", "python app.py"},
@@ -206,10 +214,14 @@ var startPresets = []startPreset{
 	{"go-run", "go", "go run ."},
 	{"bun-start", "bun", "bun run start"},
 	{"bun-index", "bun", "bun index.ts"},
+	{"bun-server", "bun", "bun server.ts"},
+	{"static-dist", "static", "nginx static (dist/)"},
+	{"static-out", "static", "nginx static (out/)"},
+	{"static-root", "static", "nginx static (root)"},
 }
 
 // appRuntimes is the allowlist of app runtimes (start presets above).
-var appRuntimes = []string{"node", "python", "ruby", "go", "bun"}
+var appRuntimes = []string{"node", "python", "ruby", "go", "bun", "static"}
 
 func validAppRuntime(runtime string) bool {
 	for _, r := range appRuntimes {
@@ -269,13 +281,21 @@ func validateAppEnv(env map[string]string) error {
 
 // AppSpec is everything needed to (re)write an app's unit + vhost.
 type AppSpec struct {
-	Slug        string
-	Name        string
-	Domain      string
-	Runtime     string // node | python | ruby | go | bun
-	Port        int
-	StartPreset string // preset id
-	Env         map[string]string
+	Slug            string
+	Name            string
+	Domain          string
+	ExtraDomains    []string
+	Runtime         string // node | python | ruby | go | bun | static
+	Port            int
+	StartPreset     string // preset id
+	OutputDir       string // optional static output directory override (e.g. dist, out, build)
+	RootDir         string // optional monorepo subdirectory (e.g. apps/web)
+	Env             map[string]string
+	MaintenanceMode bool
+	MaintenanceMsg  string
+	Redirects       []projectRedirect
+	BlockedIPs      []string
+	RateLimit       string // off | relaxed | normal | strict
 	// v0.7.0 resource limits (0 = default)
 	CPUPercent int // systemd CPUQuota %
 	MemoryMB   int // systemd MemoryMax
@@ -299,6 +319,16 @@ func (p *Provisioner) execStart(spec AppSpec) (string, error) {
 	cfg := p.v6()
 	dir := p.appDir(spec.Slug)
 	switch spec.StartPreset {
+	case "next-start":
+		return absBin(cfg.NodeBin) + " ./node_modules/.bin/next start -H 127.0.0.1 -p " + strconv.Itoa(spec.Port), nil
+	case "nuxt-start":
+		return absBin(cfg.NodeBin) + " .output/server/index.mjs", nil
+	case "astro-start":
+		return absBin(cfg.NodeBin) + " dist/server/entry.mjs", nil
+	case "sveltekit-start":
+		return absBin(cfg.NodeBin) + " build/index.js", nil
+	case "nestjs-start":
+		return absBin(cfg.NodeBin) + " dist/main.js", nil
 	case "node-server":
 		return absBin(cfg.NodeBin) + " server.js", nil
 	case "node-index":
@@ -307,6 +337,15 @@ func (p *Provisioner) execStart(spec AppSpec) (string, error) {
 		return absBin(cfg.NodeBin) + " app.js", nil
 	case "npm-start":
 		return absBin(cfg.NpmBin) + " start", nil
+	case "fastapi-uvicorn":
+		return filepath.Join(dir, "venv", "bin", "uvicorn") +
+			" main:app --host 127.0.0.1 --port " + strconv.Itoa(spec.Port), nil
+	case "django-gunicorn":
+		return filepath.Join(dir, "venv", "bin", "gunicorn") +
+			" --bind 127.0.0.1:" + strconv.Itoa(spec.Port) + " --workers 2 config.wsgi:application", nil
+	case "flask-gunicorn":
+		return filepath.Join(dir, "venv", "bin", "gunicorn") +
+			" --bind 127.0.0.1:" + strconv.Itoa(spec.Port) + " --workers 2 wsgi:app", nil
 	case "gunicorn-app":
 		return filepath.Join(dir, "venv", "bin", "gunicorn") +
 			" --bind 127.0.0.1:" + strconv.Itoa(spec.Port) + " --workers 2 app:app", nil
@@ -330,6 +369,10 @@ func (p *Provisioner) execStart(spec AppSpec) (string, error) {
 		return absBin(cfg.BunBin) + " run start", nil
 	case "bun-index":
 		return absBin(cfg.BunBin) + " index.ts", nil
+	case "bun-server":
+		return absBin(cfg.BunBin) + " server.ts", nil
+	case "static-dist", "static-out", "static-root":
+		return "", nil
 	}
 	return "", fmt.Errorf("unknown start preset %q", spec.StartPreset)
 }
@@ -391,14 +434,103 @@ func (p *Provisioner) appUnit(spec AppSpec) (string, error) {
 
 func (p *Provisioner) appVhost(spec AppSpec) string {
 	logs := filepath.Join(p.appDir(spec.Slug), "logs")
+	seen := map[string]bool{}
+	var names []string
+	addName := func(d string) {
+		d = strings.ToLower(strings.TrimSpace(d))
+		if d != "" && !seen[d] {
+			seen[d] = true
+			names = append(names, d)
+		}
+	}
+	addName(spec.Domain)
+	if !strings.HasPrefix(strings.ToLower(spec.Domain), "www.") {
+		addName("www." + spec.Domain)
+	}
+	for _, d := range spec.ExtraDomains {
+		addName(d)
+	}
+	serverNames := strings.Join(names, " ")
+	logFmt := ""
+	if _, err := os.Stat("/etc/nginx/conf.d/stackpanel-analytics.conf"); err == nil {
+		logFmt = " stackpanel_combined"
+	}
+	maintBlock := ""
+	if spec.MaintenanceMode {
+		appDir := p.appDir(spec.Slug)
+		_ = os.MkdirAll(appDir, 0o755)
+		_ = os.Chmod(appDir, 0o755)
+		msg := strings.TrimSpace(spec.MaintenanceMsg)
+		if msg == "" {
+			msg = "We are currently performing scheduled maintenance. Please check back shortly."
+		}
+		maintHTML := fmt.Sprintf(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance — %s</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0a0a0a;color:#ededed;padding:24px}.card{max-width:480px;background:#111;border:1px solid #262626;border-radius:12px;padding:32px;text-align:center}h1{margin:0 0 12px;font-size:20px;font-weight:600}p{margin:0;color:#a1a1a1;line-height:1.6;font-size:14px}</style></head><body><div class="card"><h1>Maintenance in progress</h1><p>%s</p></div></body></html>`,
+			htmlEscape(spec.Domain), htmlEscape(msg))
+		maintFile := filepath.Join(appDir, "maintenance.html")
+		_ = os.WriteFile(maintFile, []byte(maintHTML), 0o644)
+		_ = os.Chmod(maintFile, 0o644)
+		maintBlock = fmt.Sprintf(`
+    error_page 503 /__stack_maintenance.html;
+    location = /__stack_maintenance.html { alias %s; internal; }
+    if ($uri != /__stack_maintenance.html) { return 503; }
+`, maintFile)
+	}
+	var rulesBlock strings.Builder
+	for _, ip := range spec.BlockedIPs {
+		if validIPOrCIDR(ip) {
+			fmt.Fprintf(&rulesBlock, "\n    deny %s;", strings.TrimSpace(ip))
+		}
+	}
+	for _, rd := range spec.Redirects {
+		code := rd.Code
+		if code != 301 && code != 302 {
+			code = 301
+		}
+		if rd.From != "" && rd.To != "" {
+			fmt.Fprintf(&rulesBlock, "\n    location = %s { return %d %s; }", rd.From, code, rd.To)
+		}
+	}
+	extraBlock := maintBlock + rulesBlock.String() + nginxRateLimitSnippet(spec.RateLimit)
+	if spec.Runtime == "static" {
+		root := filepath.Join(p.appDir(spec.Slug), "current")
+		if rd := sanitizeRelativeDir(spec.RootDir); rd != "" {
+			root = filepath.Join(root, rd)
+		}
+		if od := sanitizeRelativeDir(spec.OutputDir); od != "" {
+			root = filepath.Join(root, od)
+		} else {
+			switch spec.StartPreset {
+			case "static-dist":
+				root = filepath.Join(root, "dist")
+			case "static-out":
+				root = filepath.Join(root, "out")
+			}
+		}
+		return fmt.Sprintf(`# Managed by StackPanel — do not edit manually. Static/SPA app vhost.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name %s;
+    root %s;
+    index index.html index.htm;
+    access_log %s/access.log%s;
+    error_log %s/error.log;
+    client_max_body_size 100m;%s
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+`, serverNames, root, logs, logFmt, logs, extraBlock)
+	}
 	return fmt.Sprintf(`# Managed by StackPanel — do not edit manually. Reverse proxy to the %s app.
 server {
     listen 80;
     listen [::]:80;
-    server_name %s www.%s;
-    access_log %s/access.log;
+    server_name %s;
+    access_log %s/access.log%s;
     error_log %s/error.log;
-    client_max_body_size 100m;
+    client_max_body_size 100m;%s
 
     location / {
         proxy_pass http://127.0.0.1:%d;
@@ -412,7 +544,7 @@ server {
         proxy_read_timeout 120s;
     }
 }
-`, spec.Runtime, spec.Domain, spec.Domain, logs, logs, spec.Port)
+`, spec.Runtime, serverNames, logs, logFmt, logs, extraBlock, spec.Port)
 }
 
 // ProvisionApp creates the app directory layout, systemd unit and nginx
@@ -427,7 +559,7 @@ func (p *Provisioner) ProvisionApp(ctx context.Context, spec AppSpec) error {
 	if !validDomain(spec.Domain) {
 		return fmt.Errorf("invalid domain %q", spec.Domain)
 	}
-	if spec.Port < 1024 || spec.Port > 65535 {
+	if spec.Runtime != "static" && (spec.Port < 1024 || spec.Port > 65535) {
 		return fmt.Errorf("port must be between 1024 and 65535")
 	}
 	if _, err := resolveStartPreset(spec.Runtime, spec.StartPreset); err != nil {
@@ -460,13 +592,15 @@ func (p *Provisioner) ProvisionApp(ctx context.Context, spec AppSpec) error {
 			}
 		}
 	}
-	unit, err := p.appUnit(spec)
-	if err != nil {
-		return err
-	}
-	// Unit is 0640: it contains the app's env values.
-	if err := writeFileAtomic(p.appUnitPath(spec.Slug), []byte(unit), 0o640); err != nil {
-		return err
+	if spec.Runtime != "static" {
+		unit, err := p.appUnit(spec)
+		if err != nil {
+			return err
+		}
+		// Unit is 0640: it contains the app's env values.
+		if err := writeFileAtomic(p.appUnitPath(spec.Slug), []byte(unit), 0o640); err != nil {
+			return err
+		}
 	}
 	avail := filepath.Join(p.cfg.NginxAvailable, p.appVhostName(spec.Slug))
 	enabled := filepath.Join(p.cfg.NginxEnabled, p.appVhostName(spec.Slug))
@@ -488,7 +622,7 @@ func (p *Provisioner) ProvisionApp(ctx context.Context, spec AppSpec) error {
 		return fmt.Errorf("nginx config test failed, app vhost rolled back: %w", err)
 	}
 	p.chownWeb(dir)
-	if !p.cfg.SkipServiceOps {
+	if !p.cfg.SkipServiceOps && spec.Runtime != "static" {
 		if _, err := p.run(ctx, "", p.cfg.SystemctlBin, "daemon-reload"); err != nil {
 			return err
 		}
@@ -573,7 +707,9 @@ const deployKeyNote = "Private repositories: this release clones over HTTPS with
 
 var buildPresets = map[string]bool{
 	"none": true, "npm-ci": true, "npm-install": true,
-	"pip-requirements": true, "composer-install": true,
+	"npm-build": true, "npm-install-build": true, "bun-build": true,
+	"pip-requirements": true, "go-build": true, "ruby-bundle": true,
+	"composer-install": true,
 }
 
 func validBuildPreset(s string) bool { return buildPresets[s] }
@@ -607,15 +743,102 @@ func validateBranch(b string) error {
 	return nil
 }
 
+// sanitizeRepoURL validates and reconstructs a canonical HTTPS Git URL from an
+// allowlisted host (github.com, gitlab.com, bitbucket.org) so no flag/host
+// injection can reach git clone.
+func sanitizeRepoURL(raw string) (string, error) {
+	if err := validateRepoURL(raw); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	var host string
+	switch u.Host {
+	case "github.com":
+		host = "github.com"
+	case "gitlab.com":
+		host = "gitlab.com"
+	case "bitbucket.org":
+		host = "bitbucket.org"
+	default:
+		return "", fmt.Errorf("repo_url host must be github.com, gitlab.com or bitbucket.org")
+	}
+	return "https://" + host + u.Path, nil
+}
+
+func sanitizeBranch(raw string) (string, error) {
+	if err := validateBranch(raw); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == '/' {
+			b.WriteByte(c)
+		}
+	}
+	out := b.String()
+	if out != raw {
+		return "", fmt.Errorf("invalid branch name %q", raw)
+	}
+	return out, nil
+}
+
+func (p *Provisioner) validateDeployBaseDir(baseDir string) (string, error) {
+	clean, err := filepath.Abs(filepath.Clean(baseDir))
+	if err != nil {
+		return "", fmt.Errorf("invalid deploy base directory: %w", err)
+	}
+	for _, root := range []string{p.v6().AppRoot, p.cfg.WebRoot} {
+		if root == "" {
+			continue
+		}
+		absRoot, err := filepath.Abs(filepath.Clean(root))
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(clean, absRoot+string(os.PathSeparator)) {
+			return clean, nil
+		}
+	}
+	return "", fmt.Errorf("deploy directory %q is outside allowed app/web roots", clean)
+}
+
 // buildPresetArgv resolves a build preset to arg arrays run inside the
 // release directory. pip-requirements uses (and first creates) the app venv.
 func (p *Provisioner) buildPresetCommands(preset, baseDir, releaseDir string) [][]string {
 	cfg := p.v6()
+	cleanBase, err := p.validateDeployBaseDir(baseDir)
+	if err != nil {
+		return nil
+	}
+	cleanRel, err := filepath.Abs(filepath.Clean(releaseDir))
+	if err != nil || !strings.HasPrefix(cleanRel, cleanBase+string(os.PathSeparator)) {
+		return nil
+	}
 	switch preset {
 	case "npm-ci":
 		return [][]string{{cfg.NpmBin, "ci"}}
 	case "npm-install":
 		return [][]string{{cfg.NpmBin, "install", "--omit=dev"}}
+	case "npm-build":
+		installCmd := []string{cfg.NpmBin, "ci"}
+		if _, err := os.Stat(filepath.Join(cleanRel, "package-lock.json")); err != nil {
+			installCmd = []string{cfg.NpmBin, "install"}
+		}
+		return [][]string{installCmd, {cfg.NpmBin, "run", "build"}}
+	case "npm-install-build":
+		return [][]string{{cfg.NpmBin, "install"}, {cfg.NpmBin, "run", "build"}}
+	case "bun-build":
+		return [][]string{{cfg.BunBin, "install"}, {cfg.BunBin, "run", "build"}}
+	case "go-build":
+		return [][]string{{cfg.GoBin, "build", "-o", "app", "."}}
+	case "ruby-bundle":
+		return [][]string{{cfg.BundleBin, "install", "--deployment"}}
 	case "pip-requirements":
 		venv := filepath.Join(baseDir, "venv")
 		pip := filepath.Join(venv, "bin", "pip")
@@ -668,51 +891,116 @@ func pointCurrent(baseDir, release string) error {
 // the previous release and a log tail. On build failure the release is
 // kept for inspection but `current` is not moved.
 func (p *Provisioner) DeployGit(ctx context.Context, baseDir, repoURL, branch, buildPreset string) (release, previous, logTail string, err error) {
-	if err := validateRepoURL(repoURL); err != nil {
+	return p.DeployGitWithEnv(ctx, baseDir, repoURL, branch, buildPreset, nil)
+}
+
+// DeployGitWithEnv clones repo@branch into baseDir/releases/<timestamp>, runs
+// the build preset with optional app env vars injected (so NEXT_PUBLIC_* /
+// VITE_* work at build time), and repoints `current`.
+func (p *Provisioner) DeployGitWithEnv(ctx context.Context, baseDir, repoURL, branch, buildPreset string, appEnv map[string]string) (release, previous, logTail string, err error) {
+	return p.DeployGitLive(ctx, baseDir, repoURL, branch, buildPreset, appEnv, nil)
+}
+
+// DeployGitLive clones repo@branch into baseDir/releases/<timestamp>, sets
+// per-app writable HOME/cache dirs (safe under systemd ProtectHome=true),
+// runs the build preset with appEnv injected, invokes onLog after each step
+// for live Build Logs UI, and atomically repoints `current`.
+func (p *Provisioner) DeployGitLive(ctx context.Context, baseDir, repoURL, branch, buildPreset string, appEnv map[string]string, onLog func(string)) (release, previous, logTail string, err error) {
+	safeRepo, err := sanitizeRepoURL(repoURL)
+	if err != nil {
 		return "", "", "", err
 	}
 	if err := validateBranch(branch); err != nil {
 		return "", "", "", err
 	}
 	if !validBuildPreset(buildPreset) {
-		return "", "", "", fmt.Errorf("build_preset must be one of: none, npm-ci, npm-install, pip-requirements, composer-install")
+		return "", "", "", fmt.Errorf("build_preset must be one of: none, npm-ci, npm-install, npm-build, npm-install-build, bun-build, pip-requirements, go-build, ruby-bundle, composer-install")
 	}
+	cleanBase, err := p.validateDeployBaseDir(baseDir)
+	if err != nil {
+		return "", "", "", err
+	}
+	baseDir = cleanBase
+	repoURL = safeRepo
 	cfg := p.v6()
 	if !binAvailable(cfg.GitBin) {
 		return "", "", "", fmt.Errorf("git is not installed on this server (STACK_GIT_BIN=%s) — install git to use deployments", cfg.GitBin)
 	}
 	releasesDir := filepath.Join(baseDir, "releases")
-	if err := os.MkdirAll(releasesDir, 0o755); err != nil {
-		return "", "", "", err
+	homeDir := filepath.Join(baseDir, ".home")
+	npmCacheDir := filepath.Join(baseDir, ".npm-cache")
+	xdgCacheDir := filepath.Join(baseDir, ".cache")
+	goCacheDir := filepath.Join(baseDir, ".go-cache")
+	for _, d := range []string{releasesDir, homeDir, npmCacheDir, xdgCacheDir, goCacheDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return "", "", "", err
+		}
 	}
 	release = time.Now().UTC().Format("20060102-150405") + "-" + strings.TrimPrefix(newID("r"), "r_")[:8]
 	releaseDir := filepath.Join(releasesDir, release)
 	var log strings.Builder
-	fmt.Fprintf(&log, "$ git clone --depth 1 --branch %s %s\n", branch, repoURL)
-	out, cloneErr := p.runV6(ctx, baseDir, []string{"GIT_TERMINAL_PROMPT=0"}, "",
+	emit := func(line string) {
+		ts := time.Now().UTC().Format("15:04:05")
+		fmt.Fprintf(&log, "[%s] %s\n", ts, line)
+		if onLog != nil {
+			onLog(tailLinesText(log.String(), 200))
+		}
+	}
+	emit(fmt.Sprintf("$ git clone --depth 1 --branch %s %s", branch, repoURL))
+	out, cloneErr := p.runV6(ctx, baseDir, []string{"GIT_TERMINAL_PROMPT=0", "HOME=" + homeDir}, "",
 		cfg.GitBin, "clone", "--depth", "1", "--branch", branch, repoURL, releaseDir)
-	log.WriteString(out)
+	if strings.TrimSpace(out) != "" {
+		log.WriteString(out)
+		if !strings.HasSuffix(out, "\n") {
+			log.WriteByte('\n')
+		}
+		if onLog != nil {
+			onLog(tailLinesText(log.String(), 200))
+		}
+	}
 	if cloneErr != nil {
 		_ = os.RemoveAll(releaseDir)
-		return "", currentRelease(baseDir), tailLinesText(log.String(), 100),
+		return "", currentRelease(baseDir), tailLinesText(log.String(), 200),
 			fmt.Errorf("git clone failed (is the repository public and the branch correct?): %w", cloneErr)
 	}
+	buildEnv := []string{
+		"CI=true",
+		"HOME=" + homeDir,
+		"npm_config_cache=" + npmCacheDir,
+		"XDG_CACHE_HOME=" + xdgCacheDir,
+		"GOCACHE=" + goCacheDir,
+		"GOPATH=" + filepath.Join(baseDir, ".go"),
+	}
+	for k, v := range appEnv {
+		if envKeyRe.MatchString(k) {
+			buildEnv = append(buildEnv, k+"="+v)
+		}
+	}
 	for _, argv := range p.buildPresetCommands(buildPreset, baseDir, releaseDir) {
-		fmt.Fprintf(&log, "$ %s\n", strings.Join(argv, " "))
-		out, buildErr := p.runV6(ctx, releaseDir, []string{"CI=true"}, "", argv[0], argv[1:]...)
-		log.WriteString(out)
+		emit("$ " + strings.Join(argv, " "))
+		out, buildErr := p.runV6(ctx, releaseDir, buildEnv, "", argv[0], argv[1:]...)
+		if strings.TrimSpace(out) != "" {
+			log.WriteString(out)
+			if !strings.HasSuffix(out, "\n") {
+				log.WriteByte('\n')
+			}
+			if onLog != nil {
+				onLog(tailLinesText(log.String(), 200))
+			}
+		}
 		if buildErr != nil {
-			return release, currentRelease(baseDir), tailLinesText(log.String(), 100),
+			emit("ERROR: build step failed")
+			return release, currentRelease(baseDir), tailLinesText(log.String(), 200),
 				fmt.Errorf("build preset %s failed, current release unchanged: %w", buildPreset, buildErr)
 		}
 	}
 	previous = currentRelease(baseDir)
 	if err := pointCurrent(baseDir, release); err != nil {
-		return release, previous, tailLinesText(log.String(), 100), err
+		return release, previous, tailLinesText(log.String(), 200), err
 	}
 	p.chownWeb(baseDir)
-	fmt.Fprintf(&log, "Deployed release %s (previous: %s)\n", release, previous)
-	return release, previous, tailLinesText(log.String(), 100), nil
+	emit(fmt.Sprintf("Deployed release %s (previous: %s)", release, previous))
+	return release, previous, tailLinesText(log.String(), 200), nil
 }
 
 // ListReleases returns release directory names, oldest first.

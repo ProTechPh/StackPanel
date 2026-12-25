@@ -20,6 +20,7 @@ import {
   createContext, useCallback, useContext, useEffect, useMemo, useRef,
   useState, type ReactNode,
 } from "react";
+import { Globe } from "lucide-react";
 
 export interface LanguageInfo {
   code: string;
@@ -243,13 +244,7 @@ export function useI18n(): I18n {
 /* ---------------- top-bar language selector ---------------- */
 
 function GlobeIcon() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-[18px] w-[18px] shrink-0" fill="none"
-      stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z" />
-    </svg>
-  );
+  return <Globe size={16} strokeWidth={1.6} className="shrink-0" aria-hidden />;
 }
 
 /** Globe dropdown: searchable, native + English name + code per row. */
@@ -313,7 +308,7 @@ export function LanguageSelector({ compact = false }: { compact?: boolean }) {
                       onClick={() => { setLanguage(l.code); setOpen(false); }}
                       className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
                         active
-                          ? "bg-teal-500/[.12] ring-1 ring-mint-500/40 dark:bg-[#173a3a]"
+                          ? "bg-[var(--ds-gray-100)] ring-1 ring-[var(--ds-gray-500)]"
                           : "hover:bg-sand-100 dark:hover:bg-white/[.05]"}`}>
                       <span className="min-w-0 flex-1">
                         <span className={`block truncate text-[13.5px] leading-tight ${active ? "font-extrabold" : "font-bold"}`}>

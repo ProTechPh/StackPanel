@@ -84,10 +84,13 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   const [plans, setPlans] = useState<Plan[]>(demo ? demoPlans : []);
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, run } = useRunner(demo, setMsg);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: roleFilter === "reseller" ? "reseller" : "customer", plan_id: "plan_starter" });
-  const [planForm, setPlanForm] = useState({ name: "", disk_gb: "5", bw_gb: "50", websites: "1", databases: "2", email: "5" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: roleFilter === "reseller" ? "reseller" : "customer", plan_id: roleFilter === "reseller" ? "plan_reseller_starter" : "plan_starter" });
+  const [planForm, setPlanForm] = useState({ name: "", disk_gb: "5", bw_gb: "50", req_30d: "100000", websites: "1", apps: "2", databases: "2", email: "5", backups: "5", auto_backups: "1", customers: "0" });
+  const [editPlan, setEditPlan] = useState<Plan | null>(null);
+  const [editPlanForm, setEditPlanForm] = useState({ name: "", disk_gb: "0", bw_gb: "0", req_30d: "0", websites: "0", apps: "0", databases: "0", email: "0", backups: "0", auto_backups: "1", customers: "0" });
   const [secret, setSecret] = useState("");
   const [query, setQuery] = useState("");
+  const [roleTab, setRoleTab] = useState<string>(roleFilter || "all");
   const [loginAsBusy, setLoginAsBusy] = useState("");
   // rc5: plans are super_admin-only on the backend (POST/PATCH/DELETE
   // /plans) and a reseller may create customers only — hide those controls.
@@ -127,7 +130,8 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   useEffect(() => { void load(); }, [load]);
 
   const planName = (id?: string) => plans.find((p) => p.id === id)?.name ?? "—";
-  const shown = (roleFilter ? accounts.filter((a) => a.role === roleFilter) : accounts)
+  const activeRoleFilter = actorIsReseller ? "customer" : roleTab;
+  const shown = (activeRoleFilter !== "all" ? accounts.filter((a) => a.role === activeRoleFilter) : accounts)
     .filter((a) => !query.trim() || `${a.name} ${a.email} ${a.role} ${a.status}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   async function create(e: FormEvent) {
@@ -172,7 +176,15 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
             <input type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputCls} placeholder="Blank = generate" autoComplete="off" /></label>
           <label><span className={labelCls}>Role</span>
             <select value={actorIsReseller ? "customer" : form.role} disabled={actorIsReseller}
-              onChange={(e) => setForm({ ...form, role: e.target.value })} className={inputCls}>
+              onChange={(e) => {
+                const nextRole = e.target.value;
+                const suggestedPlan = nextRole === "reseller" && plans.some((p) => p.id === "plan_reseller_starter")
+                  ? "plan_reseller_starter"
+                  : nextRole === "customer" && plans.some((p) => p.id === "plan_starter")
+                    ? "plan_starter"
+                    : form.plan_id;
+                setForm({ ...form, role: nextRole, plan_id: suggestedPlan });
+              }} className={inputCls}>
               <option value="customer">Customer</option>
               {!actorIsReseller && <option value="reseller">Reseller</option>}
             </select></label>
@@ -186,8 +198,27 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
 
       <section className={`${card} overflow-hidden`}>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">
-          <StockIcon slug={roleFilter === "reseller" ? "reseller" : "customers"} size={24} />
-          <h2 className="text-[15px] font-extrabold tracking-tight">{roleFilter === "reseller" ? "Reseller accounts" : "All accounts"}</h2>
+          <StockIcon slug={roleTab === "reseller" ? "reseller" : "customers"} size={24} />
+          <h2 className="text-[15px] font-extrabold tracking-tight">{actorIsReseller ? "Your customers" : "Accounts"}</h2>
+          {!actorIsReseller && (
+            <div className="flex flex-wrap gap-1">
+              {([
+                ["all", `All (${accounts.length})`],
+                ["customer", `Customers (${accounts.filter((a) => a.role === "customer").length})`],
+                ["reseller", `Resellers (${accounts.filter((a) => a.role === "reseller").length})`],
+                ["super_admin", `Admins (${accounts.filter((a) => a.role === "super_admin").length})`],
+              ] as const).map(([key, lbl]) => (
+                <button key={key} type="button" onClick={() => setRoleTab(key)}
+                  className={`rounded-full px-2.5 py-1 text-[11.5px] font-medium transition ${
+                    roleTab === key
+                      ? "bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                      : "border border-[var(--ds-gray-alpha-400)] text-[var(--ds-gray-900)] hover:text-[var(--ds-gray-1000)]"
+                  }`}>
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          )}
           <span className="ml-auto"><SearchInput value={query} onChange={setQuery} placeholder="Search name, email, role…" /></span>
         </div>
         <div className="overflow-x-auto">
@@ -199,7 +230,27 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                   <td className={tdCls}><div className="font-semibold">{a.name}</div>
                     <div className="text-[12px] text-slate-500 dark:text-slate-400">{a.email}</div></td>
                   <td className={tdCls}><Badge tone={a.role === "super_admin" ? "teal" : "slate"}>{a.role.replace("_", " ")}</Badge></td>
-                  <td className={tdCls}>{a.role === "super_admin" ? "—" : planName(a.plan_id)}</td>
+                  <td className={tdCls}>
+                    {a.role === "super_admin" ? "—" : (
+                      <select
+                        aria-label={`Change hosting plan for ${a.email}`}
+                        disabled={busy === `plan-${a.id}`}
+                        value={a.plan_id ?? ""}
+                        onChange={async (e) => {
+                          const nextPlanId = e.target.value;
+                          const nextName = plans.find((p) => p.id === nextPlanId)?.name ?? nextPlanId;
+                          if (await run(`plan-${a.id}`, () => api.patchAccount(a.id, { plan_id: nextPlanId }), `${a.email} moved to ${nextName} plan.`)) {
+                            void load();
+                          }
+                        }}
+                        className="rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2.5 py-1 text-[12.5px] font-medium text-[var(--ds-gray-1000)] outline-none hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]">
+                        {!plans.some((p) => p.id === a.plan_id) && a.plan_id && (
+                          <option value={a.plan_id}>{planName(a.plan_id)}</option>
+                        )}
+                        {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                      </select>
+                    )}
+                  </td>
                   <td className={`${tdCls} tabular-nums`}>{a.websites_count ?? 0}</td>
                   <td className={`${tdCls} tabular-nums`}>{a.databases_count ?? 0}</td>
                   <td className={tdCls}><Badge tone={a.status === "active" ? "green" : "amber"}>{a.status}</Badge></td>
@@ -244,53 +295,130 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
           <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">Website/database/email limits are enforced. Disk and bandwidth are measured per website (Websites → Usage). 0 = unlimited.{actorIsReseller ? " Plans are managed by the server admin — you can assign them to your customers above." : ""}</p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-[13.5px]">
-            {tableHead(["Plan", "Disk", "Bandwidth", "Websites", "Databases", "Email", ""])}
+          <table className="w-full min-w-[1140px] text-left text-[13.5px]">
+            {tableHead(["Plan", "Accounts", "Disk", "Transfer", "Req / 30d", "Websites", "Apps", "Databases", "Email", "Backups", "Auto Backup", "Max Customers", ""])}
             <tbody>
-              {plans.map((p) => (
+              {plans.map((p) => {
+                const accCount = accounts.filter((u) => u.plan_id === p.id).length;
+                const ab = p.auto_backup_limit ?? 0;
+                return (
                 <tr key={p.id} className="border-b border-slate-900/5 last:border-0 dark:border-white/5">
                   <td className={`${tdCls} font-semibold`}>{p.name}</td>
+                  <td className={`${tdCls} tabular-nums`}>
+                    <Badge tone={accCount > 0 ? "green" : "slate"}>{accCount}</Badge>
+                  </td>
                   <td className={tdCls}>{gb(p.disk_mb)}</td>
                   <td className={tdCls}>{gb(p.bandwidth_mb)}</td>
+                  <td className={tdCls}>{(p.max_requests_30d ?? 0) === 0 ? "∞" : (p.max_requests_30d ?? 0).toLocaleString()}</td>
                   <td className={tdCls}>{quota(p.max_websites)}</td>
+                  <td className={tdCls}>{quota(p.max_apps ?? 0)}</td>
                   <td className={tdCls}>{quota(p.max_databases)}</td>
                   <td className={tdCls}>{quota(p.max_email)}</td>
+                  <td className={tdCls}>{quota(p.max_backups ?? 0)}</td>
+                  <td className={tdCls}>{ab > 0 ? `${ab} max` : "Off"}</td>
+                  <td className={tdCls}>{quota(p.max_customers ?? 0)}</td>
                   <td className={tdCls}>
                     {!actorIsReseller && (
-                    <button className={btnDanger} onClick={async () => {
-                      if (window.confirm(`Delete plan ${p.name}?`)) {
-                        if (await run(`delplan-${p.id}`, () => api.deletePlan(p.id), `Plan ${p.name} deleted.`)) void load();
-                      }
-                    }}>Delete</button>)}
+                    <div className="flex gap-1.5">
+                      <button type="button" className={btnGhost} onClick={() => {
+                        setEditPlan(p);
+                        setEditPlanForm({
+                          name: p.name,
+                          disk_gb: String(p.disk_mb ? +(p.disk_mb / 1024).toFixed(2) : 0),
+                          bw_gb: String(p.bandwidth_mb ? +(p.bandwidth_mb / 1024).toFixed(2) : 0),
+                          req_30d: String(p.max_requests_30d ?? 0),
+                          websites: String(p.max_websites ?? 0),
+                          apps: String(p.max_apps ?? 0),
+                          databases: String(p.max_databases ?? 0),
+                          email: String(p.max_email ?? 0),
+                          backups: String(p.max_backups ?? 0),
+                          auto_backups: String(p.auto_backup_limit ?? 0),
+                          customers: String(p.max_customers ?? 0),
+                        });
+                      }}>Edit</button>
+                      <button type="button" className={btnDanger} onClick={async () => {
+                        if (window.confirm(`Delete plan ${p.name}?`)) {
+                          if (await run(`delplan-${p.id}`, () => api.deletePlan(p.id), `Plan ${p.name} deleted.`)) void load();
+                        }
+                      }}>Delete</button>
+                    </div>)}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
         {!actorIsReseller && (
-        <form className="grid gap-3 border-t border-slate-900/5 p-5 dark:border-white/10 sm:grid-cols-3 lg:grid-cols-7"
+        <form className="grid gap-3 border-t border-slate-900/5 p-5 dark:border-white/10 sm:grid-cols-4 lg:grid-cols-6"
           onSubmit={async (e) => {
             e.preventDefault();
             const res = await run("plan", () => api.createPlan({
               name: planForm.name.trim(),
               disk_mb: Math.round(parseFloat(planForm.disk_gb || "0") * 1024),
               bandwidth_mb: Math.round(parseFloat(planForm.bw_gb || "0") * 1024),
+              max_requests_30d: parseInt(planForm.req_30d || "0", 10),
               max_websites: parseInt(planForm.websites || "0", 10),
+              max_apps: parseInt(planForm.apps || "0", 10),
               max_databases: parseInt(planForm.databases || "0", 10),
               max_email: parseInt(planForm.email || "0", 10),
+              max_backups: parseInt(planForm.backups || "0", 10),
+              auto_backup_limit: Math.min(30, Math.max(0, parseInt(planForm.auto_backups || "0", 10))),
+              max_customers: parseInt(planForm.customers || "0", 10),
             }), `Plan ${planForm.name} created.`);
             if (res) { setPlanForm({ ...planForm, name: "" }); void load(); }
           }}>
           <label><span className={labelCls}>Plan name</span>
-            <input required value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className={inputCls} placeholder="Pro" /></label>
-          {([["disk_gb", "Disk GB"], ["bw_gb", "Bandwidth GB"], ["websites", "Websites"], ["databases", "Databases"], ["email", "Email"]] as const).map(([k, label]) => (
+            <input required value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className={inputCls} placeholder="Pro / Reseller" /></label>
+          {([["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
             <label key={k}><span className={labelCls}>{label}</span>
-              <input type="number" min="0" value={planForm[k]} onChange={(e) => setPlanForm({ ...planForm, [k]: e.target.value })} className={inputCls} /></label>
+              <input type="number" min="0" max={k === "auto_backups" ? "30" : undefined} value={planForm[k]} onChange={(e) => setPlanForm({ ...planForm, [k]: e.target.value })} className={inputCls} /></label>
           ))}
           <div className="flex items-end"><button className={btnPrimary} disabled={busy === "plan"}>Add plan</button></div>
         </form>)}
       </section>
+
+      {editPlan && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setEditPlan(null)}>
+          <div className={`${card} w-full max-w-2xl overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-400)] px-5 py-4">
+              <div>
+                <h3 className="text-[15px] font-bold">Edit plan — {editPlan.name}</h3>
+                <p className="text-[12.5px] text-[var(--ds-gray-900)]">0 = unlimited (except Auto Backup: 0 = Off, max 30). Changes apply immediately.</p>
+              </div>
+              <button type="button" className={btnGhost} onClick={() => setEditPlan(null)}>×</button>
+            </div>
+            <form className="grid gap-3 p-5 sm:grid-cols-3" onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await run(`editplan-${editPlan.id}`, () => api.patchPlan(editPlan.id, {
+                name: editPlanForm.name.trim(),
+                disk_mb: Math.round(parseFloat(editPlanForm.disk_gb || "0") * 1024),
+                bandwidth_mb: Math.round(parseFloat(editPlanForm.bw_gb || "0") * 1024),
+                max_requests_30d: parseInt(editPlanForm.req_30d || "0", 10),
+                max_websites: parseInt(editPlanForm.websites || "0", 10),
+                max_apps: parseInt(editPlanForm.apps || "0", 10),
+                max_databases: parseInt(editPlanForm.databases || "0", 10),
+                max_email: parseInt(editPlanForm.email || "0", 10),
+                max_backups: parseInt(editPlanForm.backups || "0", 10),
+                auto_backup_limit: Math.min(30, Math.max(0, parseInt(editPlanForm.auto_backups || "0", 10))),
+                max_customers: parseInt(editPlanForm.customers || "0", 10),
+              }), `Plan ${editPlanForm.name} updated.`);
+              if (res) { setEditPlan(null); void load(); }
+            }}>
+              <label className="sm:col-span-3"><span className={labelCls}>Plan name</span>
+                <input required value={editPlanForm.name} onChange={(e) => setEditPlanForm({ ...editPlanForm, name: e.target.value })} className={inputCls} /></label>
+              {([["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
+                <label key={k}><span className={labelCls}>{label}</span>
+                  <input type="number" min="0" max={k === "auto_backups" ? "30" : undefined} value={editPlanForm[k]} onChange={(e) => setEditPlanForm({ ...editPlanForm, [k]: e.target.value })} className={inputCls} /></label>
+              ))}
+              <div className="flex justify-end gap-2 pt-2 sm:col-span-3">
+                <button type="button" className={btnGhost} onClick={() => setEditPlan(null)}>Cancel</button>
+                <button className={btnPrimary} disabled={busy === `editplan-${editPlan.id}`}>Save changes</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

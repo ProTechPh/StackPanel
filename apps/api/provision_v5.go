@@ -310,16 +310,54 @@ func appCatalog() []AppRecipe {
 			URL:         envOr("STACK_NEXTCLOUD_URL", "https://download.nextcloud.com/server/releases/latest.zip"), StripPrefix: "nextcloud/"},
 		{ID: "ghost", Name: "Ghost", Category: "Blog", Status: "ready", NeedsDB: false,
 			Description: "Ghost blog via Docker (requires install.sh --with-docker): official ghost image bound to localhost, nginx reverse proxy for the domain. Data lives in the container volume — back it up via Docker page."},
-		{ID: "prestashop", Name: "PrestaShop", Category: "E-commerce", Status: "coming", NeedsDB: true,
-			Description: "Recipe coming — blocker: the official download is a nested archive (prestashop.zip inside the release zip), its Symfony installer renames the admin directory and writes app/config/parameters.php, and it needs PHP intl/zip/gd/fileinfo plus Nginx rewrite rules different from the panel vhost. Shipping an untested recipe could leave a half-installed shop, so install manually via Files + Databases for now."},
+		{ID: "prestashop", Name: "PrestaShop", Category: "E-commerce", Status: "ready", NeedsDB: true,
+			Description: "PrestaShop e-commerce — official release zip + nested prestashop.zip extracted automatically + MariaDB created; finish the store wizard in your browser.",
+			URL:         envOr("STACK_PRESTASHOP_URL", "https://github.com/PrestaShop/PrestaShop/releases/download/8.2.0/prestashop_8.2.0.zip")},
 		{ID: "opencart", Name: "OpenCart", Category: "E-commerce", Status: "ready", NeedsDB: true,
 			Description: "OpenCart store — official release zip (upload/ contents) + MariaDB + config.php/admin/config.php created from the dist templates; finish the web installer to create the store admin, then delete install/ and move system/storage outside the web root as OpenCart asks. Needs PHP mysqli, gd, curl, zip, mbstring, xml.",
 			URL:         envOr("STACK_OPENCART_URL", "https://github.com/opencart/opencart/releases/download/4.1.0.4/opencart-4.1.0.4.zip"), StripPrefix: "upload/"},
-		{ID: "moodle", Name: "Moodle", Category: "Education", Status: "coming", NeedsDB: true,
-			Description: "Recipe coming — blocker: Moodle requires a moodledata directory outside the web root, a config.php pointing at it, a per-minute cron job, and PHP extensions (intl, soap, xml, zip, gd, mbstring) with higher memory limits; its installer also refuses several default PHP settings. Until the recipe can create/verify all of that, install manually via Files + Databases."},
+		{ID: "moodle", Name: "Moodle", Category: "Education", Status: "ready", NeedsDB: true,
+			Description: "Moodle LMS — official release tarball + MariaDB + moodledata directory outside public_html + config.php + .user.ini (max_input_vars=5000); finish admin setup in your browser.",
+			URL:         envOr("STACK_MOODLE_URL", "https://packaging.moodle.org/stable405/moodle-latest-405.tgz")},
 		{ID: "mediawiki", Name: "MediaWiki", Category: "Wiki", Status: "ready", NeedsDB: true,
 			Description: "MediaWiki — official tarball + MariaDB created; finish the web installer (/mw-config/) with the database credentials shown once here — it generates LocalSettings.php (the panel deliberately does not pre-write it, a partial LocalSettings breaks the installer). Needs PHP 8.3+, intl, mbstring, xml, curl.",
 			URL:         envOr("STACK_MEDIAWIKI_URL", "https://releases.wikimedia.org/mediawiki/1.47/mediawiki-1.47.0.tar.gz")},
+		{ID: "grav", Name: "Grav", Category: "CMS", Status: "ready", NeedsDB: false,
+			Description: "Grav flat-file CMS with Admin plugin — zero database required; open your site to create your admin account.",
+			URL:         envOr("STACK_GRAV_URL", "https://getgrav.org/download/core/grav-admin/latest"), StripPrefix: "grav-admin/"},
+		{ID: "classicpress", Name: "ClassicPress", Category: "CMS", Status: "ready", NeedsDB: true,
+			Description: "ClassicPress lightweight CMS (WordPress fork without Gutenberg) — official release + MariaDB + wp-config.php written for you.",
+			URL:         envOr("STACK_CLASSICPRESS_URL", "https://github.com/ClassicPress/ClassicPress-release/releases/latest/download/ClassicPress-release-2.3.1.zip"), StripPrefix: "ClassicPress-release-2.3.1/"},
+		{ID: "wintercms", Name: "Winter CMS", Category: "CMS", Status: "ready", NeedsDB: true,
+			Description: "Winter CMS (Laravel-based PHP CMS) — official release + MariaDB created; run the web installer to finish setup.",
+			URL:         envOr("STACK_WINTERCMS_URL", "https://github.com/wintercms/winter/archive/refs/heads/develop.zip"), StripPrefix: "winter-develop/"},
+		{ID: "phpbb", Name: "phpBB", Category: "Forum", Status: "ready", NeedsDB: true,
+			Description: "phpBB community forum — official release zip + MariaDB created; open /install/ with the database credentials shown once here.",
+			URL:         envOr("STACK_PHPBB_URL", "https://download.phpbb.com/pub/release/3.3/3.3.14/phpBB-3.3.14.zip"), StripPrefix: "phpBB3/"},
+		{ID: "mybb", Name: "MyBB", Category: "Forum", Status: "ready", NeedsDB: true,
+			Description: "MyBB lightweight forum — official release (Upload/ contents) + MariaDB created; open /install/ to finish setup.",
+			URL:         envOr("STACK_MYBB_URL", "https://github.com/mybb/mybb/releases/download/mybb_1838/mybb_1838.zip"), StripPrefix: "Upload/"},
+		{ID: "dokuwiki", Name: "DokuWiki", Category: "Wiki", Status: "ready", NeedsDB: false,
+			Description: "DokuWiki flat-file wiki & documentation — zero database required; open /install.php to set your wiki name and admin.",
+			URL:         envOr("STACK_DOKUWIKI_URL", "https://download.dokuwiki.org/src/dokuwiki/dokuwiki-stable.tgz")},
+		{ID: "osticket", Name: "osTicket", Category: "Support", Status: "ready", NeedsDB: true,
+			Description: "osTicket support helpdesk & ticketing — official release (upload/ contents) + MariaDB + ost-config.php prepared; open /setup/.",
+			URL:         envOr("STACK_OSTICKET_URL", "https://github.com/osTicket/osTicket/releases/download/v1.18.1/osTicket-v1.18.1.zip"), StripPrefix: "upload/"},
+		{ID: "dolibarr", Name: "Dolibarr", Category: "ERP / CRM", Status: "ready", NeedsDB: true,
+			Description: "Dolibarr all-in-one ERP & CRM (invoicing, inventory, HR) — official htdocs/ + documents dir outside public_html + MariaDB.",
+			URL:         envOr("STACK_DOLIBARR_URL", "https://github.com/Dolibarr/dolibarr/archive/refs/tags/20.0.3.zip"), StripPrefix: "dolibarr-20.0.3/htdocs/"},
+		{ID: "suitecrm", Name: "SuiteCRM", Category: "CRM", Status: "ready", NeedsDB: true,
+			Description: "SuiteCRM enterprise open-source CRM — official release + MariaDB created; finish setup via the web installer.",
+			URL:         envOr("STACK_SUITECRM_URL", "https://github.com/salesagility/SuiteCRM/releases/download/v7.14.6/SuiteCRM-7.14.6.zip"), StripPrefix: "SuiteCRM-7.14.6/"},
+		{ID: "limesurvey", Name: "LimeSurvey", Category: "Forms", Status: "ready", NeedsDB: true,
+			Description: "LimeSurvey self-hosted online surveys & forms — official release + MariaDB created; open /admin to launch the installer.",
+			URL:         envOr("STACK_LIMESURVEY_URL", "https://github.com/LimeSurvey/LimeSurvey/archive/refs/tags/6.8.2+241203.zip"), StripPrefix: "LimeSurvey-6.8.2-241203/"},
+		{ID: "piwigo", Name: "Piwigo", Category: "Media", Status: "ready", NeedsDB: true,
+			Description: "Piwigo photo gallery & media library — official release + MariaDB created; open your site to finish the 1-step installer.",
+			URL:         envOr("STACK_PIWIGO_URL", "https://piwigo.org/download/dlcounter.php?code=latest"), StripPrefix: "piwigo/"},
+		{ID: "yourls", Name: "YOURLS", Category: "Utilities", Status: "ready", NeedsDB: true,
+			Description: "YOURLS self-hosted URL shortener — official release + MariaDB + user/config.php pre-configured; open /admin/ to finish.",
+			URL:         envOr("STACK_YOURLS_URL", "https://github.com/YOURLS/YOURLS/archive/refs/tags/1.9.2.zip"), StripPrefix: "YOURLS-1.9.2/"},
 	}
 }
 
@@ -515,7 +553,16 @@ func (p *Provisioner) InstallAppRecipeProgress(ctx context.Context, recipe AppRe
 		return "", fmt.Errorf("%s recipe has no download URL configured", recipe.Name)
 	}
 	doc := p.docRoot(domain)
-	marker := map[string]string{"joomla": "configuration.php", "matomo": "config/config.ini.php", "drupal": "sites/default/settings.php", "nextcloud": "config/config.php", "mediawiki": "LocalSettings.php", "opencart": "config.php"}[recipe.ID]
+	marker := map[string]string{
+		"joomla": "configuration.php", "matomo": "config/config.ini.php",
+		"drupal": "sites/default/settings.php", "nextcloud": "config/config.php",
+		"mediawiki": "LocalSettings.php", "opencart": "config.php",
+		"prestashop": "app/config/parameters.php", "moodle": "config.php",
+		"classicpress": "wp-config.php", "phpbb": "config.php",
+		"mybb": "inc/config.php", "osticket": "include/ost-config.php",
+		"dolibarr": "conf/conf.php", "suitecrm": "config.php",
+		"yourls": "user/config.php",
+	}[recipe.ID]
 	if marker != "" {
 		if st, err := os.Stat(filepath.Join(doc, marker)); err == nil {
 			// OpenCart: an empty config.php is just the copied dist
@@ -535,7 +582,7 @@ func (p *Provisioner) InstallAppRecipeProgress(ctx context.Context, recipe AppRe
 	}
 	defer os.Remove(tmpZip)
 	var err error
-	if strings.HasSuffix(recipe.URL, ".tar.gz") || recipe.ID == "drupal" || recipe.ID == "mediawiki" {
+	if strings.HasSuffix(recipe.URL, ".tar.gz") || strings.HasSuffix(recipe.URL, ".tgz") || recipe.ID == "drupal" || recipe.ID == "mediawiki" || recipe.ID == "moodle" || recipe.ID == "dokuwiki" {
 		err = extractTarGzInto(tmpZip, doc)
 	} else {
 		err = extractZipInto(tmpZip, doc, recipe.StripPrefix)
@@ -607,6 +654,73 @@ func (p *Provisioner) InstallAppRecipeProgress(ctx context.Context, recipe AppRe
 			_ = os.MkdirAll(filepath.Join(doc, d), 0o755)
 		}
 		note = "OpenCart files + database ready, config.php and admin/config.php created from the dist templates. Open http://" + domain + "/install/ and finish the installer with the database credentials shown once here. Afterwards delete the install/ folder and move system/storage outside public_html when OpenCart asks (security steps)."
+	}
+	if recipe.ID == "prestashop" {
+		// Official PrestaShop release zips bundle a nested prestashop.zip inside the outer archive.
+		nestedZip := filepath.Join(doc, "prestashop.zip")
+		if _, err := os.Stat(nestedZip); err == nil {
+			if err := extractZipInto(nestedZip, doc, ""); err != nil {
+				return "", fmt.Errorf("PrestaShop nested archive extract failed: %w", err)
+			}
+			_ = os.Remove(nestedZip)
+			_ = os.Remove(filepath.Join(doc, "Install_PrestaShop.html"))
+		}
+		for _, d := range []string{"var/cache", "var/logs", "img", "upload", "download"} {
+			_ = os.MkdirAll(filepath.Join(doc, d), 0o755)
+		}
+		note = "PrestaShop files + database ready. Open http://" + domain + "/install/ and complete the store installer with the database credentials shown once here."
+	}
+	if recipe.ID == "moodle" {
+		moodledata := filepath.Join(p.siteDir(domain), "moodledata")
+		if err := os.MkdirAll(moodledata, 0o750); err != nil {
+			return "", err
+		}
+		// Moodle requires max_input_vars >= 5000.
+		_ = writeFileAtomic(filepath.Join(doc, ".user.ini"), []byte("max_input_vars = 5000\n"), 0o644)
+		cfg := fmt.Sprintf("<?php\n// Managed by StackPanel — Moodle configuration\nunset($CFG);\nglobal $CFG;\n$CFG = new stdClass();\n$CFG->dbtype    = 'mariadb';\n$CFG->dblibrary = 'native';\n$CFG->dbhost    = 'localhost';\n$CFG->dbname    = '%s';\n$CFG->dbuser    = '%s';\n$CFG->dbpass    = '%s';\n$CFG->prefix    = 'mdl_';\n$CFG->dboptions = array('dbpersist' => 0, 'dbport' => 3306, 'dbsocket' => '', 'dbcollation' => 'utf8mb4_unicode_ci');\n$CFG->wwwroot   = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http') . '://%s';\n$CFG->dataroot  = '%s';\n$CFG->admin     = 'admin';\n$CFG->directorypermissions = 0750;\nrequire_once(__DIR__ . '/lib/setup.php');\n",
+			phpEsc(dbName), phpEsc(dbUser), phpEsc(dbPass), phpEsc(domain), phpEsc(moodledata))
+		if err := writeFileAtomic(filepath.Join(doc, "config.php"), []byte(cfg), 0o640); err != nil {
+			return "", err
+		}
+		note = "Moodle files + database + moodledata (outside public_html) + config.php ready. Open http://" + domain + "/ to finish admin setup."
+	}
+	if recipe.ID == "classicpress" {
+		cfg := fmt.Sprintf("<?php\ndefine('DB_NAME', '%s');\ndefine('DB_USER', '%s');\ndefine('DB_PASSWORD', '%s');\ndefine('DB_HOST', 'localhost');\ndefine('DB_CHARSET', 'utf8mb4');\ndefine('DB_COLLATE', '');\n$table_prefix = 'cp_';\ndefine('WP_DEBUG', false);\nif (!defined('ABSPATH')) { define('ABSPATH', __DIR__ . '/'); }\nrequire_once ABSPATH . 'wp-settings.php';\n",
+			phpEsc(dbName), phpEsc(dbUser), phpEsc(dbPass))
+		if err := writeFileAtomic(filepath.Join(doc, "wp-config.php"), []byte(cfg), 0o640); err != nil {
+			return "", err
+		}
+		note = "ClassicPress files + database + wp-config.php ready. Open http://" + domain + "/ to create your admin account."
+	}
+	if recipe.ID == "osticket" {
+		sample := filepath.Join(doc, "include", "ost-sampleconfig.php")
+		target := filepath.Join(doc, "include", "ost-config.php")
+		if data, err := os.ReadFile(sample); err == nil {
+			_ = writeFileAtomic(target, data, 0o660)
+		}
+		note = "osTicket files + database + ost-config.php ready. Open http://" + domain + "/setup/ with the database credentials shown once here."
+	}
+	if recipe.ID == "dolibarr" {
+		docsDir := filepath.Join(p.siteDir(domain), "dolibarr-documents")
+		_ = os.MkdirAll(docsDir, 0o750)
+		note = "Dolibarr files + database + documents dir (" + docsDir + ") ready. Open http://" + domain + "/install/ to finish setup."
+	}
+	if recipe.ID == "yourls" {
+		_ = os.MkdirAll(filepath.Join(doc, "user"), 0o755)
+		cfg := fmt.Sprintf("<?php\ndefine('YOURLS_DB_USER', '%s');\ndefine('YOURLS_DB_PASS', '%s');\ndefine('YOURLS_DB_NAME', '%s');\ndefine('YOURLS_DB_HOST', 'localhost');\ndefine('YOURLS_DB_PREFIX', 'yourls_');\ndefine('YOURLS_SITE', 'http://%s');\ndefine('YOURLS_COOKIEKEY', '%s');\n$yourls_user_passwords = [ 'admin' => '%s' ];\n",
+			phpEsc(dbUser), phpEsc(dbPass), phpEsc(dbName), phpEsc(domain), randomPassword()+randomPassword(), phpEsc(dbPass))
+		if err := writeFileAtomic(filepath.Join(doc, "user", "config.php"), []byte(cfg), 0o640); err != nil {
+			return "", err
+		}
+		note = "YOURLS files + database + user/config.php ready. Open http://" + domain + "/admin/ (admin password = DB password shown once here)."
+	}
+	if note == "" {
+		note = recipe.Name + " files placed in public_html. Open http://" + domain + "/ to finish setup" + func() string {
+			if recipe.NeedsDB {
+				return " with the database credentials shown once here."
+			}
+			return "."
+		}()
 	}
 	p.chownWeb(p.siteDir(domain))
 	return note, nil

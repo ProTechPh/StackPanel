@@ -10,7 +10,7 @@
 //   - RemoteDbAccessPanel (Remote MariaDB IP Whitelist)
 //   - EmailExtrasPanel (Email Routing, Catch-All, SpamAssassin Filter, Track Delivery)
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, type Resource, type Website } from "./api";
+import { api, apiRequest, type Resource, type Website } from "./api";
 import {
   Badge, EmptyState, btnDanger, btnGhost, btnPrimary, card, errText,
   fmtBytes, inputCls, labelCls, noteCls, tdCls, thCls,
@@ -434,76 +434,285 @@ export function SiteControlsPanel({ websites }: { websites: Website[] }) {
 }
 
 /* ===================================================================== */
-/* 4. Disk Usage Visualizer & Visitors / Traffic Analytics               */
+/* 4. Real-Time Vercel-Style Analytics (Combined + Per-Site) & Disk      */
 /* ===================================================================== */
 
+type AnalyticsData = {
+  domain: string; range: string; websites_count: number; online_now: number;
+  total_requests: number; unique_visitors: number; bounce_rate: number; total_bytes: number;
+  status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
+  series: { label: string; visitors: number; views: number; bytes: number }[];
+  top_paths: { key: string; count: number }[];
+  top_hostnames: { key: string; count: number }[];
+  top_referrers: { key: string; count: number }[];
+  top_ips: { key: string; count: number }[];
+  devices: { key: string; count: number }[];
+  browsers: { key: string; count: number }[];
+  os: { key: string; count: number }[];
+  recent: { domain?: string; ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
+};
+
+function AnalyticsChart({ series, metric }: {
+  series: { label: string; visitors: number; views: number; bytes: number }[];
+  metric: "visitors" | "views" | "bytes";
+}) {
+  const W = 960;
+  const H = 240;
+  const PAD_L = 42;
+  const PAD_R = 16;
+  const PAD_T = 18;
+  const PAD_B = 28;
+  const vals = series.map((s) => (metric === "visitors" ? s.visitors : metric === "views" ? s.views : s.bytes));
+  const rawMax = Math.max(0, ...vals);
+  const max = rawMax === 0 ? 100 : rawMax * 1.15;
+  const plotW = W - PAD_L - PAD_R;
+  const plotH = H - PAD_T - PAD_B;
+  const pts = vals.map((v, i) => {
+    const x = PAD_L + (vals.length < 2 ? plotW / 2 : (i / (vals.length - 1)) * plotW);
+    const y = PAD_T + plotH - (Math.min(max, Math.max(0, v)) / max) * plotH;
+    return [x, y] as const;
+  });
+  const line = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const area = pts.length >= 2
+    ? `${line} L${pts[pts.length - 1][0].toFixed(1)},${PAD_T + plotH} L${pts[0][0].toFixed(1)},${PAD_T + plotH} Z`
+    : "";
+  const fmtY = (n: number) => (metric === "bytes" ? fmtBytes(n) : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(Math.round(n)));
+  const step = Math.max(1, Math.ceil(series.length / 7));
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label="Traffic time series">
+      <defs>
+        <linearGradient id="sp-an-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="var(--ds-gray-1000)" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="var(--ds-gray-1000)" stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+      {[0, 0.5, 1].map((g) => {
+        const y = PAD_T + plotH - g * plotH;
+        return (
+          <g key={g}>
+            <line x1={PAD_L} x2={W - PAD_R} y1={y} y2={y} stroke="var(--ds-gray-alpha-400)" strokeWidth="1" />
+            <text x={PAD_L - 8} y={y + 4} textAnchor="end" fill="var(--ds-gray-700)" fontSize="10.5" fontFamily="var(--font-mono)">
+              {fmtY(g * max)}
+            </text>
+          </g>
+        );
+      })}
+      {area && <path d={area} fill="url(#sp-an-fill)" />}
+      {pts.length >= 2 && <path d={line} fill="none" stroke="var(--ds-gray-1000)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />}
+      {pts.map(([x, y], i) => (
+        <circle key={i} cx={x} cy={y} r={vals[i] > 0 ? 2.5 : 0} fill="var(--ds-gray-1000)" />
+      ))}
+      {series.map((s, i) => (
+        i % step === 0 || i === series.length - 1 ? (
+          <text key={i} x={pts[i]?.[0] ?? PAD_L} y={H - 6} textAnchor="middle" fill="var(--ds-gray-700)" fontSize="10.5" fontFamily="var(--font-mono)">
+            {s.label}
+          </text>
+        ) : null
+      ))}
+    </svg>
+  );
+}
+
+function BreakdownCard({ title, tabs, activeTab, onTab, rows, rightLabel = "VISITORS" }: {
+  title?: string;
+  tabs?: { id: string; label: string }[];
+  activeTab?: string;
+  onTab?: (id: string) => void;
+  rows: { key: string; count: number }[];
+  rightLabel?: string;
+}) {
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return (
+    <div className="rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+      <div className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-400)] px-4 pt-2.5">
+        <div className="flex items-center gap-4">
+          {tabs ? tabs.map((t) => (
+            <button key={t.id} type="button" onClick={() => onTab?.(t.id)}
+              className={`border-b-2 pb-2.5 text-[13px] font-medium transition-colors ${activeTab === t.id
+                ? "border-[var(--ds-gray-1000)] text-[var(--ds-gray-1000)]"
+                : "border-transparent text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]"}`}>
+              {t.label}
+            </button>
+          )) : (
+            <span className="border-b-2 border-[var(--ds-gray-1000)] pb-2.5 text-[13px] font-medium text-[var(--ds-gray-1000)]">{title}</span>
+          )}
+        </div>
+        <span className="pb-2.5 font-mono text-[10.5px] uppercase tracking-wider text-[var(--ds-gray-700)]">{rightLabel}</span>
+      </div>
+      <div className="min-h-[168px] p-4">
+        {rows.length === 0 ? (
+          <div className="grid h-[136px] place-items-center text-center text-[13px] text-[var(--ds-gray-700)]">
+            No data found for selected period.
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {rows.map((r) => (
+              <div key={r.key} className="relative overflow-hidden rounded-md px-2.5 py-1.5 text-[13px]">
+                <div className="pointer-events-none absolute inset-y-0 left-0 rounded-md bg-[var(--ds-gray-alpha-100)]"
+                  style={{ width: `${Math.max(4, Math.round((r.count / max) * 100))}%` }} />
+                <div className="relative flex items-center justify-between gap-3">
+                  <span className="truncate font-mono text-[12.5px] text-[var(--ds-gray-1000)]">{r.key}</span>
+                  <span className="shrink-0 font-mono text-[12.5px] font-medium tabular-nums text-[var(--ds-gray-1000)]">{r.count.toLocaleString()}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function SiteMetricsPanel({ websites }: { websites: Website[] }) {
-  const [siteId, setSiteId] = useState(websites[0]?.id ?? "");
+  const [scope, setScope] = useState<string>("all"); // "all" = Combined All Websites, or specific websiteId
+  const [range, setRange] = useState<"24h" | "7d" | "30d" | "all">("7d");
+  const [metricTab, setMetricTab] = useState<"visitors" | "views" | "bytes">("visitors");
+  const [leftTab, setLeftTab] = useState<"pages" | "hostnames" | "ips">("pages");
+  const [rightTab, setRightTab] = useState<"referrers" | "status">("referrers");
+  const [live, setLive] = useState(true);
   const [disk, setDisk] = useState<{ total_bytes: number; total_files: number; folders: { name: string; path: string; bytes: number; files: number; pct: number }[] } | null>(null);
-  const [analytics, setAnalytics] = useState<{
-    total_requests: number; unique_visitors: number; total_bytes: number;
-    status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
-    top_paths: { key: string; count: number }[];
-    top_ips: { key: string; count: number }[];
-    recent: { ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
-  } | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (websites.length && !websites.some((w) => w.id === siteId)) setSiteId(websites[0].id);
-  }, [websites, siteId]);
+    if (scope !== "all" && websites.length && !websites.some((w) => w.id === scope)) {
+      setScope("all");
+    }
+  }, [websites, scope]);
 
-  const load = useCallback(async () => {
-    if (!siteId) return;
-    setLoading(true); setErr("");
+  const load = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
+    setErr("");
     try {
-      const [d, a] = await Promise.all([api.siteDiskUsage(siteId), api.siteAnalytics(siteId)]);
-      setDisk(d.data);
-      setAnalytics(a.data);
+      if (scope === "all") {
+        const a = await api.combinedAnalytics(range);
+        setAnalytics(a.data);
+        setDisk(null);
+      } else {
+        const [d, a] = await Promise.all([api.siteDiskUsage(scope), api.siteAnalytics(scope, range)]);
+        setDisk(d.data);
+        setAnalytics(a.data);
+      }
     } catch (e) { setErr(errText(e)); }
-    finally { setLoading(false); }
-  }, [siteId]);
+    finally { if (!silent) setLoading(false); }
+  }, [scope, range]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(false); }, [load]);
+  useEffect(() => {
+    if (!live) return;
+    const id = window.setInterval(() => { void load(true); }, 5000);
+    return () => window.clearInterval(id);
+  }, [live, load]);
 
-  if (!websites.length) {
-    return <div className={`${card} p-6`}><EmptyState icon="chart" title="No websites yet" sub="Create a website first to view disk usage and visitor analytics." /></div>;
-  }
+  const statusRows = analytics ? [
+    { key: "2xx Success", count: analytics.status_2xx },
+    { key: "3xx Redirect", count: analytics.status_3xx },
+    { key: "4xx Client Error", count: analytics.status_4xx },
+    { key: "5xx Server Error", count: analytics.status_5xx },
+  ].filter((r) => r.count > 0) : [];
+
+  const leftRows = analytics
+    ? (leftTab === "pages" ? analytics.top_paths : leftTab === "hostnames" ? analytics.top_hostnames : analytics.top_ips)
+    : [];
+  const rightRows = analytics
+    ? (rightTab === "referrers" ? analytics.top_referrers : statusRows)
+    : [];
 
   return (
-    <div className="space-y-5">
-      <div className={`${card} flex flex-wrap items-center justify-between gap-3 p-5`}>
-        <div>
-          <h3 className="text-[15px] font-semibold">Disk Usage & Visitor Analytics</h3>
-          <p className={noteCls}>Per-folder storage breakdown and HTTP traffic stats parsed directly from Nginx access logs.</p>
+    <div className="space-y-4">
+      {/* Vercel Analytics Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <select className={`${inputCls} !w-auto min-w-[230px] font-medium`} value={scope} onChange={(e) => setScope(e.target.value)} aria-label="Analytics scope">
+            <option value="all">All Websites (Combined · {websites.length})</option>
+            {websites.map((w) => <option key={w.id} value={w.id}>{w.domain}</option>)}
+          </select>
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] text-[var(--ds-gray-900)]">
+            <span className={`h-2 w-2 rounded-full ${(analytics?.online_now ?? 0) > 0 ? "bg-emerald-500" : "bg-[var(--ds-gray-500)]"}`} />
+            <span className="font-mono tabular-nums">{analytics?.online_now ?? 0}</span> online
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          <SitePicker websites={websites} value={siteId} onChange={setSiteId} />
-          <button type="button" className={btnGhost} onClick={() => void load()} disabled={loading}>{loading ? "…" : "↻ Refresh"}</button>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select className={`${inputCls} !w-auto`} value={range} onChange={(e) => setRange(e.target.value as typeof range)} aria-label="Time range">
+            <option value="24h">Last 24 Hours</option>
+            <option value="7d">Last 7 Days</option>
+            <option value="30d">Last 30 Days</option>
+            <option value="all">All Time</option>
+          </select>
+          <button type="button" className={btnGhost} onClick={() => setLive((v) => !v)}>
+            <span className={`inline-block h-2 w-2 rounded-full ${live ? "bg-emerald-500" : "bg-[var(--ds-gray-500)]"}`} />
+            {live ? "Live (5s)" : "Paused"}
+          </button>
+          <button type="button" className={btnGhost} onClick={() => void load(false)} disabled={loading}>
+            {loading ? "…" : "↻ Refresh"}
+          </button>
         </div>
       </div>
 
       {err && <p className="text-[13px] text-[var(--ds-red-900)]">{err}</p>}
 
-      {analytics && (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className={`${card} p-4`}><p className={noteCls}>Total Requests</p><p className="mt-1 text-[22px] font-semibold tabular-nums">{analytics.total_requests.toLocaleString()}</p></div>
-          <div className={`${card} p-4`}><p className={noteCls}>Unique Visitors (IPs)</p><p className="mt-1 text-[22px] font-semibold tabular-nums">{analytics.unique_visitors.toLocaleString()}</p></div>
-          <div className={`${card} p-4`}><p className={noteCls}>Bandwidth Served</p><p className="mt-1 text-[22px] font-semibold tabular-nums">{fmtBytes(analytics.total_bytes)}</p></div>
-          <div className={`${card} p-4`}>
-            <p className={noteCls}>HTTP Status Codes</p>
-            <div className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
-              <Badge tone="green">2xx: {analytics.status_2xx}</Badge>
-              <Badge tone="blue">3xx: {analytics.status_3xx}</Badge>
-              <Badge tone="amber">4xx: {analytics.status_4xx}</Badge>
-              <Badge tone="red">5xx: {analytics.status_5xx}</Badge>
-            </div>
+      {/* Vercel Metric Tabs + Full-Width Chart */}
+      <div className="overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)]">
+        <div className="grid grid-cols-2 border-b border-[var(--ds-gray-alpha-400)] sm:grid-cols-4">
+          {([
+            ["visitors", "Visitors", (analytics?.unique_visitors ?? 0).toLocaleString()],
+            ["views", "Page Views", (analytics?.total_requests ?? 0).toLocaleString()],
+            ["bytes", "Bandwidth", fmtBytes(analytics?.total_bytes ?? 0)],
+          ] as const).map(([id, label, val]) => (
+            <button key={id} type="button" onClick={() => setMetricTab(id)}
+              className={`border-r border-[var(--ds-gray-alpha-400)] px-5 py-4 text-left transition-colors ${metricTab === id
+                ? "border-b-2 border-b-[var(--ds-gray-1000)] bg-[var(--ds-background-200)]"
+                : "hover:bg-[var(--ds-gray-alpha-100)]"}`}>
+              <span className="block text-[12.5px] text-[var(--ds-gray-900)]">{label}</span>
+              <span className="mt-1 block text-[26px] font-semibold tracking-[-0.03em] tabular-nums text-[var(--ds-gray-1000)]">{val}</span>
+            </button>
+          ))}
+          <div className="px-5 py-4">
+            <span className="block text-[12.5px] text-[var(--ds-gray-900)]">Bounce Rate</span>
+            <span className="mt-1 block text-[26px] font-semibold tracking-[-0.03em] tabular-nums text-[var(--ds-gray-1000)]">{analytics?.bounce_rate ?? 0}%</span>
           </div>
         </div>
-      )}
+        <div className="p-4">
+          <AnalyticsChart series={analytics?.series ?? []} metric={metricTab} />
+        </div>
+      </div>
 
-      {/* Disk Usage Visualizer */}
+      {/* 2-Column Row: Pages/Hostnames/IPs + Referrers/Status */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <BreakdownCard
+          tabs={[
+            { id: "pages", label: "Pages" },
+            { id: "hostnames", label: "Hostnames" },
+            { id: "ips", label: "Top IPs" },
+          ]}
+          activeTab={leftTab}
+          onTab={(id) => setLeftTab(id as typeof leftTab)}
+          rows={leftRows}
+          rightLabel="HITS"
+        />
+        <BreakdownCard
+          tabs={[
+            { id: "referrers", label: "Referrers" },
+            { id: "status", label: "Status Codes" },
+          ]}
+          activeTab={rightTab}
+          onTab={(id) => setRightTab(id as typeof rightTab)}
+          rows={rightRows}
+          rightLabel="HITS"
+        />
+      </div>
+
+      {/* 3-Column Row: Devices + Browsers + Operating Systems */}
+      <div className="grid gap-4 md:grid-cols-3">
+        <BreakdownCard title="Devices" rows={analytics?.devices ?? []} rightLabel="HITS" />
+        <BreakdownCard title="Browsers" rows={analytics?.browsers ?? []} rightLabel="HITS" />
+        <BreakdownCard title="Operating Systems" rows={analytics?.os ?? []} rightLabel="HITS" />
+      </div>
+
+      {/* Disk Usage Breakdown (shown when a single website is selected) */}
       {disk && (
         <div className={`${card} space-y-3 p-5`}>
           <div className="flex items-center justify-between">
@@ -527,38 +736,6 @@ export function SiteMetricsPanel({ websites }: { websites: Website[] }) {
               ))}
             </div>
           )}
-        </div>
-      )}
-
-      {/* Top Paths & Top IPs */}
-      {analytics && (
-        <div className="grid gap-5 lg:grid-cols-2">
-          <div className={`${card} p-5`}>
-            <h4 className="mb-3 text-[14px] font-semibold">Top Requested Paths</h4>
-            {analytics.top_paths.length === 0 ? <p className={noteCls}>No traffic recorded yet.</p> : (
-              <div className="space-y-1.5 text-[13px]">
-                {analytics.top_paths.map((p) => (
-                  <div key={p.key} className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-200)] py-1.5">
-                    <span className="truncate font-mono">{p.key}</span>
-                    <span className="ml-3 font-semibold tabular-nums">{p.count}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className={`${card} p-5`}>
-            <h4 className="mb-3 text-[14px] font-semibold">Top Visitor IPs</h4>
-            {analytics.top_ips.length === 0 ? <p className={noteCls}>No traffic recorded yet.</p> : (
-              <div className="space-y-1.5 text-[13px]">
-                {analytics.top_ips.map((ip) => (
-                  <div key={ip.key} className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-200)] py-1.5">
-                    <span className="font-mono">{ip.key}</span>
-                    <span className="font-semibold tabular-nums">{ip.count} hits</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
         </div>
       )}
     </div>
@@ -810,24 +987,61 @@ export function SiteTerminalPanel({ websites }: { websites: Website[] }) {
 /* ===================================================================== */
 
 export function StagingAndMaintenanceCard({ websites, onRefresh }: { websites: Website[]; onRefresh: () => void }) {
-  const [siteId, setSiteId] = useState(websites[0]?.id ?? "");
+  const [apps, setApps] = useState<{ id: string; domain: string; name: string; maintenance_mode?: boolean }[]>([]);
+  const [selectedKey, setSelectedKey] = useState(websites[0] ? `php:${websites[0].id}` : "");
   const [prefix, setPrefix] = useState("staging");
+  const [maintActive, setMaintActive] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (websites.length && !websites.some((w) => w.id === siteId)) setSiteId(websites[0].id);
-  }, [websites, siteId]);
+    apiRequest<{ data?: { id: string; fields?: Record<string, unknown> }[] }>("/api/v1/apps")
+      .then((r) => {
+        const list = (r.data ?? []).map((a) => ({
+          id: a.id,
+          domain: String(a.fields?.domain ?? ""),
+          name: String(a.fields?.name ?? a.id),
+          maintenance_mode: Boolean(a.fields?.maintenance_mode),
+        })).filter((a) => a.domain);
+        setApps(list);
+      })
+      .catch(() => null);
+  }, []);
 
-  if (!websites.length) return null;
-  const site = websites.find((w) => w.id === siteId);
+  const allTargets = [
+    ...websites.map((w) => ({ key: `php:${w.id}`, id: w.id, domain: w.domain, kind: "php" as const, maint: undefined as boolean | undefined })),
+    ...apps.map((a) => ({ key: `app:${a.id}`, id: a.id, domain: a.domain, kind: "app" as const, maint: a.maintenance_mode })),
+  ];
+
+  useEffect(() => {
+    if (allTargets.length && !allTargets.some((t) => t.key === selectedKey)) {
+      setSelectedKey(allTargets[0].key);
+    }
+  }, [websites, apps, selectedKey]);
+
+  const target = allTargets.find((t) => t.key === selectedKey) ?? allTargets[0];
+
+  useEffect(() => {
+    if (!target) return;
+    setMaintActive(null);
+    if (target.kind === "app") {
+      setMaintActive(Boolean(target.maint));
+    } else {
+      apiRequest<{ data?: { maintenance_mode?: boolean } }>(`/api/v1/websites/${encodeURIComponent(target.id)}/controls`)
+        .then((r) => setMaintActive(Boolean(r.data?.maintenance_mode)))
+        .catch(() => setMaintActive(false));
+    }
+  }, [target?.key]);
+
+  if (!target) return null;
 
   const createStaging = async (e: FormEvent) => {
     e.preventDefault();
+    if (target.kind !== "php") return;
     setBusy(true); setErr(""); setMsg("");
     try {
-      const r = await api.createStagingSite(siteId, prefix);
+      const r = await api.createStagingSite(target.id, prefix);
       setMsg(`Staging site created: ${r.data.domain}`);
       onRefresh();
     } catch (ex) { setErr(errText(ex)); }
@@ -837,8 +1051,14 @@ export function StagingAndMaintenanceCard({ websites, onRefresh }: { websites: W
   const toggleMaint = async (enabled: boolean) => {
     setBusy(true); setErr(""); setMsg("");
     try {
-      await api.toggleMaintenance(siteId, enabled);
-      setMsg(enabled ? `Maintenance mode enabled on ${site?.domain}.` : `Maintenance mode disabled on ${site?.domain}.`);
+      if (target.kind === "php") {
+        await api.toggleMaintenance(target.id, enabled);
+      } else {
+        await apiRequest(`/api/v1/apps/${encodeURIComponent(target.id)}/maintenance`, "POST", { enabled });
+        setApps((prev) => prev.map((a) => (a.id === target.id ? { ...a, maintenance_mode: enabled } : a)));
+      }
+      setMaintActive(enabled);
+      setMsg(enabled ? `Maintenance mode enabled on ${target.domain} (HTTP 503).` : `Maintenance mode disabled on ${target.domain} — site is live.`);
     } catch (ex) { setErr(errText(ex)); }
     finally { setBusy(false); }
   };
@@ -847,28 +1067,47 @@ export function StagingAndMaintenanceCard({ websites, onRefresh }: { websites: W
     <div className={`${card} space-y-4 p-5`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-[15px] font-semibold">Staging Clone & Maintenance Mode</h3>
-          <p className={noteCls}>Clone any website (including WordPress) into a staging subdomain or toggle a 503 Maintenance page in one click.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[15px] font-semibold">Staging Clone &amp; Maintenance Mode</h3>
+            {maintActive !== null && (
+              <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                maintActive ? "bg-amber-500/15 text-amber-300" : "bg-emerald-500/15 text-emerald-400"
+              }`}>
+                {maintActive ? "Maintenance Active (503)" : "Live"}
+              </span>
+            )}
+          </div>
+          <p className={noteCls}>Clone any PHP website into a staging subdomain or toggle a 503 Maintenance page on any PHP site or App in one click.</p>
         </div>
-        <SitePicker websites={websites} value={siteId} onChange={setSiteId} />
+        <label className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ds-gray-900)]">
+          <span>Project</span>
+          <select value={selectedKey} onChange={(e) => setSelectedKey(e.target.value)}
+            className="h-9 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-3 text-[13px] text-[var(--ds-gray-1000)] outline-none">
+            {allTargets.map((t) => (
+              <option key={t.key} value={t.key}>{t.domain} ({t.kind === "php" ? "PHP" : "App"})</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
-        <form onSubmit={createStaging} className="flex flex-wrap items-end gap-2">
-          <div>
-            <label className={labelCls}>Staging Subdomain Prefix</label>
-            <div className="flex items-center">
-              <input className={`${inputCls} !w-36 rounded-r-none`} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-              <span className="rounded-r-md border border-l-0 border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-2 text-[13px] text-[var(--ds-gray-900)]">
-                .{site?.domain}
-              </span>
+        {target.kind === "php" && (
+          <form onSubmit={createStaging} className="flex flex-wrap items-end gap-2">
+            <div>
+              <label className={labelCls}>Staging Subdomain Prefix</label>
+              <div className="flex items-center">
+                <input className={`${inputCls} !w-36 rounded-r-none`} value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+                <span className="rounded-r-md border border-l-0 border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-2 text-[13px] text-[var(--ds-gray-900)]">
+                  .{target.domain}
+                </span>
+              </div>
             </div>
-          </div>
-          <button type="submit" className={btnPrimary} disabled={busy}>{busy ? "Cloning…" : "Create Staging Copy"}</button>
-        </form>
+            <button type="submit" className={btnPrimary} disabled={busy}>{busy ? "Cloning…" : "Create Staging Copy"}</button>
+          </form>
+        )}
         <div className="ml-auto flex gap-2">
-          <button type="button" className={btnGhost} onClick={() => void toggleMaint(true)} disabled={busy}>Enable Maintenance</button>
-          <button type="button" className={btnGhost} onClick={() => void toggleMaint(false)} disabled={busy}>Disable Maintenance</button>
+          <button type="button" className={maintActive ? btnGhost : btnPrimary} onClick={() => void toggleMaint(true)} disabled={busy}>Enable Maintenance</button>
+          <button type="button" className={maintActive ? btnPrimary : btnGhost} onClick={() => void toggleMaint(false)} disabled={busy}>Disable Maintenance</button>
         </div>
       </div>
 

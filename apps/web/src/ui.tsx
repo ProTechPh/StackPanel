@@ -4,7 +4,7 @@
 // Light/day is the default everywhere; `dark:` variants apply only after
 // the user selects Dark (see theme.ts). No page forces its own theme.
 import { Component, useCallback, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
-import { AlertTriangle, Check, Download, ExternalLink, Info, Search, X } from "lucide-react";
+import { AlertTriangle, Check, CheckCircle2, Download, ExternalLink, Info, Search, X } from "lucide-react";
 import { StockIcon } from "./stock-icons";
 
 export const card =
@@ -501,7 +501,9 @@ export function AccessCard({ title, icon, url, adminUrl, rows, hint, onClose, st
               <Spinner /> Starting — waiting for the app to respond. Open App unlocks automatically, no refresh needed.
             </p>
           ) : (
-            <p className="text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300">🎉 Ready — save these details now, passwords are shown only once</p>
+            <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 size={14} strokeWidth={1.75} aria-hidden /> Ready — save these details now, passwords are shown only once
+            </p>
           )}
         </div>
         <div className="flex flex-wrap gap-2">

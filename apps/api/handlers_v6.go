@@ -55,28 +55,46 @@ package main
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 func (a *app) registerV6Routes(mux *http.ServeMux, auth, adminReseller func(http.HandlerFunc) http.HandlerFunc) {
 	_ = adminReseller // v6 actions are owner-scoped via canAccessOwner
+	mux.HandleFunc("GET /api/v1/developer/runtimes", auth(a.handleDeveloperRuntimes))
+	mux.HandleFunc("POST /api/v1/apps/detect", auth(a.handleDetectAppRepo))
 	mux.HandleFunc("GET /api/v1/apps", auth(a.handleListApps))
 	mux.HandleFunc("POST /api/v1/apps", auth(a.handleCreateApp))
 	mux.HandleFunc("GET /api/v1/apps/{id}", auth(a.handleGetApp))
+	mux.HandleFunc("GET /api/v1/apps/{id}/env", auth(a.handleGetAppEnv))
 	mux.HandleFunc("PATCH /api/v1/apps/{id}", auth(a.handlePatchApp))
 	mux.HandleFunc("DELETE /api/v1/apps/{id}", auth(a.handleDeleteApp))
 	mux.HandleFunc("POST /api/v1/apps/{id}/restart", auth(a.handleRestartApp))
+	mux.HandleFunc("POST /api/v1/apps/{id}/maintenance", auth(a.handleToggleAppMaintenance))
+	a.registerProjectControlRoutes(mux, auth)
 	mux.HandleFunc("GET /api/v1/apps/{id}/logs", auth(a.handleAppLogs))
+	mux.HandleFunc("GET /api/v1/apps/{id}/analytics", auth(a.handleAppAnalytics))
+	mux.HandleFunc("GET /api/v1/apps/{id}/preview/{token}", a.handleAppPreview)
+	mux.HandleFunc("GET /api/v1/apps/{id}/preview/{token}/{rest...}", a.handleAppPreview)
+	mux.HandleFunc("GET /api/v1/websites/{id}/preview/{token}", a.handleWebsitePreview)
+	mux.HandleFunc("GET /api/v1/websites/{id}/preview/{token}/{rest...}", a.handleWebsitePreview)
 	mux.HandleFunc("POST /api/v1/apps/{id}/rollback", auth(a.handleAppRollback))
+	mux.HandleFunc("POST /api/v1/apps/{id}/webhook/rotate", auth(a.handleRotateAppWebhook))
 	mux.HandleFunc("GET /api/v1/deployments", auth(a.handleListDeployments))
 	mux.HandleFunc("POST /api/v1/deployments", auth(a.handleCreateDeployment))
 	mux.HandleFunc("GET /api/v1/deployments/{id}", auth(a.handleGetDeployment))
@@ -155,10 +173,263 @@ func publicAppResource(r Resource) Resource {
 	out := publicResource(r)
 	delete(out.Fields, "env_secret_encrypted")
 	out.Fields["env_keys"] = fieldStrSlice(r, "env_keys")
+	out.Fields["extra_domains"] = fieldStrSlice(r, "extra_domains")
 	if _, ok := out.Fields["start_command"]; !ok {
 		out.Fields["start_command"] = startPresetLabel(fieldStr(r, "start_preset"))
 	}
+	if domain := fieldStr(r, "domain"); domain != "" && r.ID != "" {
+		out.Fields["preview_url"] = "/api/v1/apps/" + r.ID + "/preview/" + previewTokenForApp(r.ID, domain) + "/"
+	}
 	return out
+}
+
+var (
+	previewKeyOnce sync.Once
+	previewKeyData []byte
+)
+
+func previewHMACKey() []byte {
+	previewKeyOnce.Do(func() {
+		for _, envName := range []string{"STACK_SESSION_SECRET", "STACK_SECRET_KEY", "STACK_ENCRYPTION_KEY"} {
+			if v := strings.TrimSpace(getenv(envName)); v != "" {
+				previewKeyData = []byte(v)
+				return
+			}
+		}
+		buf := make([]byte, 32)
+		_, _ = rand.Read(buf)
+		previewKeyData = buf
+	})
+	return previewKeyData
+}
+
+func previewTokenForApp(appID, domain string) string {
+	mac := hmac.New(sha256.New, previewHMACKey())
+	_, _ = mac.Write([]byte("preview:" + appID + ":" + domain))
+	return hex.EncodeToString(mac.Sum(nil))[:32]
+}
+
+func rewriteRootAttr(html, attr, prefix string) string {
+	var b strings.Builder
+	b.Grow(len(html) + 256)
+	i := 0
+	for {
+		idx := strings.Index(html[i:], attr)
+		if idx < 0 {
+			b.WriteString(html[i:])
+			break
+		}
+		pos := i + idx
+		b.WriteString(html[i:pos])
+		after := pos + len(attr)
+		// Leave protocol-relative URLs (//...) untouched.
+		if after < len(html) && html[after] == '/' {
+			b.WriteString(attr)
+		} else {
+			b.WriteString(attr[:len(attr)-1])
+			b.WriteString(prefix)
+		}
+		i = after
+	}
+	return b.String()
+}
+
+func rewritePreviewHTML(raw []byte, prefix string) []byte {
+	s := string(raw)
+	s = rewriteRootAttr(s, `src="/`, prefix)
+	s = rewriteRootAttr(s, `href="/`, prefix)
+	s = rewriteRootAttr(s, `src='/`, prefix)
+	s = rewriteRootAttr(s, `href='/`, prefix)
+	baseTag := `<base href="` + prefix + `">`
+	low := strings.ToLower(s)
+	if idx := strings.Index(low, "<head>"); idx >= 0 {
+		s = s[:idx+6] + baseTag + s[idx+6:]
+	} else if idx := strings.Index(low, "<head "); idx >= 0 {
+		if end := strings.IndexByte(s[idx:], '>'); end >= 0 {
+			ins := idx + end + 1
+			s = s[:ins] + baseTag + s[ins:]
+		}
+	}
+	return []byte(s)
+}
+
+// handleAppPreview serves a same-origin HTTPS proxy of a deployed app for the
+// Vercel-style live preview thumbnail on the Project Overview page.
+// Authenticates via a short HMAC token (?t=...) and sets a scoped HttpOnly
+// cookie so sub-resources (JS/CSS/images) load seamlessly without mixed content.
+func (a *app) handleAppPreview(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	res, ok := a.store.Resource("apps", id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	a.serveDomainPreview(w, r, id, fieldStr(*res, "domain"), "/api/v1/apps/"+id+"/preview")
+}
+
+func (a *app) handleWebsitePreview(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	web, ok := a.store.Website(id)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	a.serveDomainPreview(w, r, id, web.Domain, "/api/v1/websites/"+id+"/preview")
+}
+
+func (a *app) serveDomainPreview(w http.ResponseWriter, r *http.Request, id, domain, basePath string) {
+	if domain == "" {
+		http.NotFound(w, r)
+		return
+	}
+	want := previewTokenForApp(id, domain)
+	got := r.PathValue("token")
+	if !hmac.Equal([]byte(got), []byte(want)) {
+		http.Error(w, "unauthorized preview", http.StatusUnauthorized)
+		return
+	}
+	tokenBase := basePath + "/" + want
+	prefix := tokenBase + "/"
+	if r.URL.Path == tokenBase {
+		http.Redirect(w, r, prefix, http.StatusFound)
+		return
+	}
+
+	rest := r.PathValue("rest")
+	q := r.URL.Query()
+	q.Del("_r")
+	upstreamURL := "http://127.0.0.1:80/" + rest
+	if enc := q.Encode(); enc != "" {
+		upstreamURL += "?" + enc
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstreamURL, nil)
+	if err != nil {
+		http.Error(w, "bad preview request", http.StatusBadGateway)
+		return
+	}
+	req.Host = domain
+	req.Header.Set("Accept-Encoding", "identity")
+	if ua := r.Header.Get("User-Agent"); ua != "" {
+		req.Header.Set("User-Agent", ua)
+	}
+
+	client := &http.Client{
+		Timeout: 8 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		http.Error(w, "preview unavailable: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	defer resp.Body.Close()
+
+	// Allow framing on the same panel origin only; allow CORS for ES modules
+	// running inside the opaque-origin sandbox="allow-scripts" iframe so
+	// customer JS can NEVER access parent localStorage or panel APIs.
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+	w.Header().Set("Access-Control-Allow-Origin", "*")
+	ct := resp.Header.Get("Content-Type")
+	if ct != "" {
+		w.Header().Set("Content-Type", ct)
+	}
+	if loc := resp.Header.Get("Location"); loc != "" && strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, "//") {
+		w.Header().Set("Location", prefix+strings.TrimPrefix(loc, "/"))
+	}
+
+	if strings.Contains(strings.ToLower(ct), "text/html") {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		rewritten := rewritePreviewHTML(body, prefix)
+		w.WriteHeader(resp.StatusCode)
+		_, _ = w.Write(rewritten)
+		return
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.Copy(w, io.LimitReader(resp.Body, 16<<20))
+}
+
+func (a *app) handleAppAnalytics(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resourceForActor(w, r, "apps", r.PathValue("id"))
+	if !ok {
+		return
+	}
+	domain := fieldStr(*res, "domain")
+	slug := fieldStr(*res, "slug")
+	rangeKey := r.URL.Query().Get("range")
+	if a.prov == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"data": demoAnalyticsData(domain, rangeKey, []Website{{Domain: domain}})})
+		return
+	}
+	ag := newAnalyticsAggregator(rangeKey)
+	logPath := filepath.Join(a.prov.appDir(slug), "logs", "access.log")
+	if f, err := os.Open(logPath); err == nil {
+		if st, err := f.Stat(); err == nil && st.Size() > 4<<20 {
+			_, _ = f.Seek(st.Size()-(4<<20), io.SeekStart)
+		}
+		ag.ingest(domain, f)
+		_ = f.Close()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": ag.build(domain, 1)})
+}
+
+func (a *app) handleToggleAppMaintenance(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	res, ok := a.resourceForActor(w, r, "apps", r.PathValue("id"))
+	if !ok {
+		return
+	}
+	var body struct {
+		Enabled bool   `json:"enabled"`
+		Message string `json:"message"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	msg := strings.TrimSpace(body.Message)
+	if msg == "" {
+		msg = fieldStr(*res, "maintenance_msg")
+	}
+	if msg == "" {
+		msg = "We are currently performing scheduled maintenance. Please check back shortly."
+	}
+	if a.prov != nil {
+		env, _ := decryptAppEnv(*res)
+		spec := appSpecFromFields(
+			fieldStr(*res, "slug"),
+			fieldStr(*res, "name"),
+			fieldStr(*res, "domain"),
+			fieldStr(*res, "runtime"),
+			int(fieldInt(*res, "port")),
+			fieldStr(*res, "start_preset"),
+			env,
+		)
+		spec.ExtraDomains = fieldStrSlice(*res, "extra_domains")
+		spec.MaintenanceMode = body.Enabled
+		spec.MaintenanceMsg = msg
+		spec.Redirects = redirectsFromField(res.Fields["redirects"])
+		spec.BlockedIPs = fieldStrSlice(*res, "blocked_ips")
+		spec.RateLimit = fieldStr(*res, "rate_limit")
+		spec.CPUPercent = int(fieldInt(*res, "cpu_percent"))
+		spec.MemoryMB = int(fieldInt(*res, "memory_mb"))
+		spec.TasksMax = int(fieldInt(*res, "tasks_max"))
+		if err := a.prov.ProvisionApp(r.Context(), spec); err != nil {
+			writeError(w, r, http.StatusBadGateway, "provision_failed", err.Error())
+			return
+		}
+	}
+	a.store.UpdateResource("apps", res.ID, map[string]any{
+		"maintenance_mode": body.Enabled,
+		"maintenance_msg":  msg,
+	})
+	a.recordAudit(actor, "app.maintenance.toggle", fieldStr(*res, "domain"), fmt.Sprintf("enabled=%v", body.Enabled), clientIP(r))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"maintenance_mode": body.Enabled,
+		"maintenance_msg":  msg,
+	})
 }
 
 func encryptAppEnv(env map[string]string) (string, error) {
@@ -217,24 +488,43 @@ func appLimits(cpu, mem, tasks int) (int, int, int, error) {
 
 // appConflict checks host-wide uniqueness (slug/domain/port) plus domain
 // clashes with PHP websites, whose vhosts would fight for server_name.
-func (a *app) appConflict(excludeID, slug, domain string, port int) string {
+func (a *app) appConflict(excludeID, slug, domain string, port int, extraDomains ...string) string {
+	wanted := map[string]bool{}
+	if domain != "" {
+		wanted[strings.ToLower(domain)] = true
+	}
+	for _, d := range extraDomains {
+		if d != "" {
+			wanted[strings.ToLower(d)] = true
+		}
+	}
 	for _, existing := range a.store.Resources("apps") {
 		if existing.ID == excludeID {
 			continue
 		}
-		if fieldStr(existing, "slug") == slug {
+		if slug != "" && fieldStr(existing, "slug") == slug {
 			return "an app with slug " + slug + " already exists — choose a different name"
 		}
-		if fieldStr(existing, "domain") == domain {
-			return "domain " + domain + " is already used by another app"
+		if d := strings.ToLower(fieldStr(existing, "domain")); wanted[d] {
+			return "domain " + d + " is already used by another app"
 		}
-		if int(fieldInt(existing, "port")) == port {
+		for _, ed := range fieldStrSlice(existing, "extra_domains") {
+			if wanted[strings.ToLower(ed)] {
+				return "domain " + ed + " is already attached to another app"
+			}
+		}
+		if port > 0 && int(fieldInt(existing, "port")) == port {
 			return fmt.Sprintf("port %d is already used by another app — choose a different port", port)
 		}
 	}
 	for _, web := range a.store.Websites() {
-		if web.Domain == domain {
-			return "domain " + domain + " is already a website in the panel — delete it first or use a subdomain for the app"
+		if wanted[strings.ToLower(web.Domain)] {
+			return "domain " + web.Domain + " is already a website in the panel — delete it first or use a subdomain for the app"
+		}
+		for _, al := range web.Aliases {
+			if wanted[strings.ToLower(al)] {
+				return "domain " + al + " is already an alias of website " + web.Domain
+			}
 		}
 	}
 	return ""
@@ -251,8 +541,12 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		Slug           string            `json:"slug"`
 		Domain         string            `json:"domain"`
 		Runtime        string            `json:"runtime"`
+		Framework      string            `json:"framework"`
 		Port           int               `json:"port"`
 		StartPreset    string            `json:"start_preset"`
+		BuildPreset    string            `json:"build_preset"`
+		RepoURL        string            `json:"repo_url"`
+		Branch         string            `json:"branch"`
 		Env            map[string]string `json:"env"`
 		CPUPercent     int               `json:"cpu_percent"`
 		MemoryMB       int               `json:"memory_mb"`
@@ -266,6 +560,10 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	body.Name = strings.TrimSpace(body.Name)
 	body.Domain = strings.ToLower(strings.TrimSpace(body.Domain))
 	body.Runtime = strings.ToLower(strings.TrimSpace(body.Runtime))
+	body.Framework = strings.TrimSpace(body.Framework)
+	body.RepoURL = strings.TrimSpace(body.RepoURL)
+	body.Branch = strings.TrimSpace(body.Branch)
+	body.BuildPreset = strings.TrimSpace(body.BuildPreset)
 	if body.Name == "" || len(body.Name) > 80 || strings.ContainsAny(body.Name, "\n\r") {
 		writeError(w, r, http.StatusBadRequest, "validation", "name is required (max 80 chars)")
 		return
@@ -278,7 +576,22 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", "runtime must be one of: "+strings.Join(appRuntimes, ", "))
 		return
 	}
-	if body.Port < 1024 || body.Port > 65535 {
+	if body.Runtime == "static" {
+		body.Port = 0
+	} else if body.Port == 0 {
+		// Auto-pick a free port in 3001-4999 when omitted.
+		used := map[int]bool{}
+		for _, existing := range a.store.Resources("apps") {
+			used[int(fieldInt(existing, "port"))] = true
+		}
+		for p := 3001; p <= 4999; p++ {
+			if !used[p] {
+				body.Port = p
+				break
+			}
+		}
+	}
+	if body.Runtime != "static" && (body.Port < 1024 || body.Port > 65535) {
 		writeError(w, r, http.StatusBadRequest, "validation", "port must be between 1024 and 65535 (example: 3000)")
 		return
 	}
@@ -310,6 +623,10 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if err := a.quotaCheck(ownerID, "apps"); err != nil {
+		writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+		return
+	}
 	cpuLim, memLim, tasksLim, limErr := appLimits(body.CPUPercent, body.MemoryMB, body.TasksMax)
 	if limErr != nil {
 		writeError(w, r, http.StatusBadRequest, "validation", limErr.Error())
@@ -333,11 +650,14 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		status, provisioning = "active", "systemd unit "+unit+" + nginx reverse proxy created"
 		appDir = a.prov.appDir(slug)
 	}
+	webhookToken := randomTokenHex(20)
 	res := a.store.CreateResource("apps", Resource{
 		OrganizationID: orgForCreate(actor, body.OrganizationID), OwnerID: ownerID,
 		Fields: map[string]any{
 			"name": body.Name, "slug": slug, "domain": body.Domain, "runtime": body.Runtime,
-			"port": body.Port, "start_preset": preset.ID, "start_command": preset.Label,
+			"framework": body.Framework, "port": body.Port, "start_preset": preset.ID, "start_command": preset.Label,
+			"build_preset": body.BuildPreset, "repo_url": body.RepoURL, "branch": body.Branch,
+			"webhook_token": webhookToken,
 			"env_keys": sortedKeys(body.Env), "env_secret_encrypted": envEncrypted,
 			"status": status, "provisioning": provisioning, "app_dir": appDir, "unit": unit,
 			"current_release": "initial", "cpu_percent": cpuLim, "memory_mb": memLim, "tasks_max": tasksLim,
@@ -371,13 +691,19 @@ func (a *app) handlePatchApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name        *string            `json:"name"`
-		Slug        *string            `json:"slug"`
-		Domain      *string            `json:"domain"`
-		Runtime     *string            `json:"runtime"`
-		Port        *int               `json:"port"`
-		StartPreset *string            `json:"start_preset"`
-		Env         *map[string]string `json:"env"`
+		Name         *string            `json:"name"`
+		Slug         *string            `json:"slug"`
+		Domain       *string            `json:"domain"`
+		ExtraDomains *[]string          `json:"extra_domains"`
+		Runtime      *string            `json:"runtime"`
+		Port         *int               `json:"port"`
+		StartPreset  *string            `json:"start_preset"`
+		BuildPreset  *string            `json:"build_preset"`
+		RepoURL      *string            `json:"repo_url"`
+		Branch       *string            `json:"branch"`
+		OutputDir    *string            `json:"output_dir"`
+		RootDir      *string            `json:"root_dir"`
+		Env          *map[string]string `json:"env"`
 		CPUPercent  *int               `json:"cpu_percent"`
 		MemoryMB    *int               `json:"memory_mb"`
 		TasksMax    *int               `json:"tasks_max"`
@@ -419,7 +745,9 @@ func (a *app) handlePatchApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", "runtime must be one of: "+strings.Join(appRuntimes, ", "))
 		return
 	}
-	if port < 1024 || port > 65535 {
+	if runtime == "static" {
+		port = 0
+	} else if port < 1024 || port > 65535 {
 		writeError(w, r, http.StatusBadRequest, "validation", "port must be between 1024 and 65535")
 		return
 	}
@@ -443,7 +771,29 @@ func (a *app) handlePatchApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", err.Error())
 		return
 	}
-	if conflict := a.appConflict(res.ID, slug, domain, port); conflict != "" {
+	extraDomains := fieldStrSlice(*res, "extra_domains")
+	if body.ExtraDomains != nil {
+		if len(*body.ExtraDomains) > 20 {
+			writeError(w, r, http.StatusBadRequest, "validation", "maximum 20 additional domains per app")
+			return
+		}
+		seen := map[string]bool{domain: true}
+		cleaned := make([]string, 0, len(*body.ExtraDomains))
+		for _, raw := range *body.ExtraDomains {
+			d := strings.ToLower(strings.TrimSpace(raw))
+			if d == "" || seen[d] {
+				continue
+			}
+			if !validDomain(d) {
+				writeError(w, r, http.StatusBadRequest, "validation", "Invalid additional domain: "+d)
+				return
+			}
+			seen[d] = true
+			cleaned = append(cleaned, d)
+		}
+		extraDomains = cleaned
+	}
+	if conflict := a.appConflict(res.ID, slug, domain, port, extraDomains...); conflict != "" {
 		writeError(w, r, http.StatusConflict, "conflict", conflict)
 		return
 	}
@@ -467,9 +817,37 @@ func (a *app) handlePatchApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", limErr.Error())
 		return
 	}
+	buildPreset := fieldStr(*res, "build_preset")
+	repoURL := fieldStr(*res, "repo_url")
+	branch := fieldStr(*res, "branch")
+	outputDir := fieldStr(*res, "output_dir")
+	rootDir := fieldStr(*res, "root_dir")
+	if body.BuildPreset != nil {
+		buildPreset = strings.TrimSpace(*body.BuildPreset)
+	}
+	if body.RepoURL != nil {
+		repoURL = strings.TrimSpace(*body.RepoURL)
+	}
+	if body.Branch != nil {
+		branch = strings.TrimSpace(*body.Branch)
+	}
+	if body.OutputDir != nil {
+		outputDir = sanitizeRelativeDir(*body.OutputDir)
+	}
+	if body.RootDir != nil {
+		rootDir = sanitizeRelativeDir(*body.RootDir)
+	}
 	status, provisioning := fieldStr(*res, "status"), fieldStr(*res, "provisioning")
 	if a.prov != nil {
 		spec := appSpecFromFields(slug, name, domain, runtime, port, preset.ID, env)
+		spec.ExtraDomains = extraDomains
+		spec.OutputDir = outputDir
+		spec.RootDir = rootDir
+		spec.MaintenanceMode, _ = res.Fields["maintenance_mode"].(bool)
+		spec.MaintenanceMsg = fieldStr(*res, "maintenance_msg")
+		spec.Redirects = redirectsFromField(res.Fields["redirects"])
+		spec.BlockedIPs = fieldStrSlice(*res, "blocked_ips")
+		spec.RateLimit = fieldStr(*res, "rate_limit")
 		spec.CPUPercent, spec.MemoryMB, spec.TasksMax = cpuLim, memLim, tasksLim
 		if err := a.prov.ProvisionApp(r.Context(), spec); err != nil {
 			a.job(res.OrganizationID, "app.update", domain, "failed", err.Error())
@@ -479,8 +857,10 @@ func (a *app) handlePatchApp(w http.ResponseWriter, r *http.Request) {
 		status, provisioning = "active", "systemd unit + nginx reverse proxy updated (restart the app to apply env/port changes)"
 	}
 	updated, _ := a.store.UpdateResource("apps", res.ID, map[string]any{
-		"name": name, "domain": domain, "runtime": runtime, "port": port,
+		"name": name, "domain": domain, "extra_domains": extraDomains, "runtime": runtime, "port": port,
 		"start_preset": preset.ID, "start_command": preset.Label,
+		"build_preset": buildPreset, "repo_url": repoURL, "branch": branch,
+		"output_dir": outputDir, "root_dir": rootDir,
 		"env_keys": sortedKeys(env), "env_secret_encrypted": envEncrypted,
 		"status": status, "provisioning": provisioning, "cpu_percent": cpuLim, "memory_mb": memLim, "tasks_max": tasksLim,
 	})
@@ -503,6 +883,13 @@ func (a *app) handleDeleteApp(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.store.DeleteResource("apps", res.ID)
+	// Clean up orphaned deployments and project cron jobs for this app.
+	for _, dep := range a.store.Resources("deployments") {
+		if fieldStr(dep, "app_id") == res.ID {
+			a.store.DeleteResource("deployments", dep.ID)
+		}
+	}
+	a.store.SetSetting("project_crons:"+res.ID, "")
 	msg := "App removed; systemd unit and vhost deleted, app files kept on the server"
 	if deleteFiles {
 		msg = "App, unit, vhost and app files deleted"
@@ -651,6 +1038,7 @@ func (a *app) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 		RepoURL     string `json:"repo_url"`
 		Branch      string `json:"branch"`
 		BuildPreset string `json:"build_preset"`
+		Async       bool   `json:"async"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -671,7 +1059,7 @@ func (a *app) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validBuildPreset(body.BuildPreset) {
-		writeError(w, r, http.StatusBadRequest, "validation", "build_preset must be one of: none, npm-ci, npm-install, pip-requirements, composer-install")
+		writeError(w, r, http.StatusBadRequest, "validation", "build_preset must be one of: none, npm-ci, npm-install, npm-build, npm-install-build, bun-build, pip-requirements, go-build, ruby-bundle, composer-install")
 		return
 	}
 	target, ok := a.resolveDeploymentTarget(w, r, body.AppID, body.Domain)
@@ -704,10 +1092,58 @@ func (a *app) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 			"note": "Demo mode: provisioning skipped. " + deployKeyNote})
 		return
 	}
-	release, previous, logTail, err := a.prov.DeployGit(r.Context(), target.baseDir, body.RepoURL, body.Branch, body.BuildPreset)
+	var appEnv map[string]string
+	if target.app != nil {
+		appEnv, _ = decryptAppEnv(*target.app)
+	}
+	startedAt := time.Now()
+	onLog := func(liveLog string) {
+		_, _ = a.store.UpdateResource("deployments", res.ID, map[string]any{
+			"log_tail":    liveLog,
+			"duration_ms": time.Since(startedAt).Milliseconds(),
+		})
+	}
+	if body.Async {
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			release, previous, logTail, err := a.prov.DeployGitLive(bgCtx, target.baseDir, body.RepoURL, body.Branch, body.BuildPreset, appEnv, onLog)
+			fields := map[string]any{
+				"release": release, "previous_release": previous, "log_tail": logTail,
+				"finished_at": time.Now().UTC().Format(time.RFC3339),
+				"duration_ms": time.Since(startedAt).Milliseconds(),
+			}
+			if err != nil {
+				fields["status"] = "failed"
+				fields["error"] = err.Error()
+				_, _ = a.store.UpdateResource("deployments", res.ID, fields)
+				a.job(target.orgID, "deployment.create", target.domain, "failed", err.Error())
+				return
+			}
+			fields["status"] = "succeeded"
+			if target.app != nil {
+				_, _ = a.store.UpdateResource("apps", target.app.ID, map[string]any{
+					"current_release": release, "status": "active",
+					"repo_url": body.RepoURL, "branch": body.Branch, "build_preset": body.BuildPreset})
+				if fieldStr(*target.app, "runtime") != "static" && !a.prov.cfg.SkipServiceOps {
+					_ = a.prov.RestartApp(bgCtx, fieldStr(*target.app, "slug"))
+				}
+			}
+			_, _ = a.store.UpdateResource("deployments", res.ID, fields)
+			a.job(target.orgID, "deployment.create", target.domain, "succeeded",
+				"Deployed release "+release+" from "+body.RepoURL+" ("+body.Branch+")")
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"data": publicDeploymentResource(res),
+			"note": "Build started in background — polling live build logs.",
+		})
+		return
+	}
+	release, previous, logTail, err := a.prov.DeployGitLive(r.Context(), target.baseDir, body.RepoURL, body.Branch, body.BuildPreset, appEnv, onLog)
 	fields := map[string]any{
 		"release": release, "previous_release": previous, "log_tail": logTail,
 		"finished_at": time.Now().UTC().Format(time.RFC3339),
+		"duration_ms": time.Since(startedAt).Milliseconds(),
 	}
 	if err != nil {
 		fields["status"] = "failed"
@@ -724,8 +1160,11 @@ func (a *app) handleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	restartNote := ""
 	if target.app != nil {
 		_, _ = a.store.UpdateResource("apps", target.app.ID, map[string]any{
-			"current_release": release, "status": "active"})
-		if !a.prov.cfg.SkipServiceOps {
+			"current_release": release, "status": "active",
+			"repo_url": body.RepoURL, "branch": body.Branch, "build_preset": body.BuildPreset})
+		if fieldStr(*target.app, "runtime") == "static" {
+			restartNote = "Static build live immediately via Nginx."
+		} else if !a.prov.cfg.SkipServiceOps {
 			if rerr := a.prov.RestartApp(r.Context(), fieldStr(*target.app, "slug")); rerr != nil {
 				restartNote = "Deployed, but restarting the app failed: " + rerr.Error() + " — check the app logs."
 			} else {
@@ -985,10 +1424,14 @@ func (a *app) handleCacheStatus(w http.ResponseWriter, r *http.Request) {
 // --- Backup schedules -------------------------------------------------------------
 
 func backupInterval(frequency string) time.Duration {
-	if frequency == "weekly" {
+	switch frequency {
+	case "weekly":
 		return 7 * 24 * time.Hour
+	case "monthly":
+		return 30 * 24 * time.Hour
+	default:
+		return 24 * time.Hour
 	}
-	return 24 * time.Hour
 }
 
 func publicScheduleResource(r Resource) Resource { return publicResource(r) }
@@ -1026,16 +1469,42 @@ func (a *app) handleCreateBackupSchedule(w http.ResponseWriter, r *http.Request)
 	if body.Frequency == "" {
 		body.Frequency = "daily"
 	}
-	if body.Frequency != "daily" && body.Frequency != "weekly" {
-		writeError(w, r, http.StatusBadRequest, "validation", "frequency must be daily or weekly")
+	if body.Frequency != "daily" && body.Frequency != "weekly" && body.Frequency != "monthly" {
+		writeError(w, r, http.StatusBadRequest, "validation", "frequency must be daily, weekly, or monthly")
 		return
 	}
 	if body.Retention == 0 {
 		body.Retention = 7
 	}
-	if body.Retention < 1 || body.Retention > 100 {
-		writeError(w, r, http.StatusBadRequest, "validation", "retention must be between 1 and 100 backups")
+	if body.Retention < 1 || body.Retention > 30 {
+		writeError(w, r, http.StatusBadRequest, "validation", "retention must be between 1 and 30 auto backups (never unlimited)")
 		return
+	}
+	// Enforce finite AutoBackupLimit from the website owner's hosting plan (non-super-admin).
+	if owner, ok := a.store.UserByID(web.OwnerID); ok && owner.Role != RoleSuperAdmin && owner.PlanID != "" {
+		if plan, ok := a.store.Plan(owner.PlanID); ok {
+			if plan.AutoBackupLimit <= 0 {
+				writeError(w, r, http.StatusForbidden, "quota_exceeded",
+					fmt.Sprintf("plan %q does not include auto backups — upgrade your plan to enable scheduled backups", plan.Name))
+				return
+			}
+			if body.Retention > plan.AutoBackupLimit {
+				writeError(w, r, http.StatusBadRequest, "validation",
+					fmt.Sprintf("plan %q allows keeping at most %d auto backup(s) (requested %d)", plan.Name, plan.AutoBackupLimit, body.Retention))
+				return
+			}
+			existingCount := 0
+			for _, sc := range a.store.Resources("backup_schedules") {
+				if sc.OwnerID == web.OwnerID {
+					existingCount++
+				}
+			}
+			if existingCount >= plan.AutoBackupLimit {
+				writeError(w, r, http.StatusForbidden, "quota_exceeded",
+					fmt.Sprintf("plan %q allows at most %d auto backup schedule(s); you already have %d", plan.Name, plan.AutoBackupLimit, existingCount))
+				return
+			}
+		}
 	}
 	if !a.validateDestinationRef(w, r, body.DestinationID) {
 		return
@@ -1102,9 +1571,23 @@ func (a *app) handlePatchBackupSchedule(w http.ResponseWriter, r *http.Request) 
 		fields["frequency"] = frequency
 	}
 	if body.Retention != nil {
-		if *body.Retention < 1 || *body.Retention > 100 {
-			writeError(w, r, http.StatusBadRequest, "validation", "retention must be between 1 and 100 backups")
+		if *body.Retention < 1 || *body.Retention > 30 {
+			writeError(w, r, http.StatusBadRequest, "validation", "retention must be between 1 and 30 auto backups (never unlimited)")
 			return
+		}
+		if owner, ok := a.store.UserByID(res.OwnerID); ok && owner.Role != RoleSuperAdmin && owner.PlanID != "" {
+			if plan, ok := a.store.Plan(owner.PlanID); ok {
+				if plan.AutoBackupLimit <= 0 {
+					writeError(w, r, http.StatusForbidden, "quota_exceeded",
+						fmt.Sprintf("plan %q does not include auto backups", plan.Name))
+					return
+				}
+				if *body.Retention > plan.AutoBackupLimit {
+					writeError(w, r, http.StatusBadRequest, "validation",
+						fmt.Sprintf("plan %q allows keeping at most %d auto backup(s) (requested %d)", plan.Name, plan.AutoBackupLimit, *body.Retention))
+					return
+				}
+			}
 		}
 		fields["retention"] = *body.Retention
 	}
@@ -1584,4 +2067,423 @@ func (a *app) handleEncryptBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"data": publicResource(res), "job": job,
 		"decrypt_hint": "openssl enc -d -aes-256-cbc -pbkdf2 -in " + filepath.Base(encPath) + " -out backup.tar.gz  (openssl will ask for your passphrase)",
 		"note":         "The original unencrypted backup is kept — delete it if you only want the encrypted copy. The passphrase is not stored anywhere."})
+}
+
+// --- Vercel-style Developer helpers: Runtimes, Env Vars, Auto-Deploy Webhook ---
+
+func probeRuntimeVersion(ctx context.Context, bin string, args ...string) (bool, string) {
+	path, err := exec.LookPath(bin)
+	if err != nil {
+		return false, ""
+	}
+	tctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(tctx, path, args...).CombinedOutput()
+	if err != nil {
+		return true, "installed"
+	}
+	line := strings.TrimSpace(strings.SplitN(strings.TrimSpace(string(out)), "\n", 2)[0])
+	if len(line) > 48 {
+		line = line[:48]
+	}
+	return true, line
+}
+
+func (a *app) handleDeveloperRuntimes(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	type rtInfo struct {
+		ID        string `json:"id"`
+		Name      string `json:"name"`
+		Available bool   `json:"available"`
+		Version   string `json:"version"`
+	}
+	var cfg v6Config
+	if a.prov != nil {
+		cfg = a.prov.v6()
+	} else {
+		cfg = v6Config{NodeBin: "node", NpmBin: "npm", PythonBin: "python3", GoBin: "go", BunBin: "bun", RubyBin: "ruby", GitBin: "git"}
+	}
+	nodeOK, nodeV := probeRuntimeVersion(r.Context(), cfg.NodeBin, "-v")
+	npmOK, npmV := probeRuntimeVersion(r.Context(), cfg.NpmBin, "-v")
+	pyOK, pyV := probeRuntimeVersion(r.Context(), cfg.PythonBin, "--version")
+	goOK, goV := probeRuntimeVersion(r.Context(), cfg.GoBin, "version")
+	bunOK, bunV := probeRuntimeVersion(r.Context(), cfg.BunBin, "--version")
+	rbOK, rbV := probeRuntimeVersion(r.Context(), cfg.RubyBin, "-v")
+	gitOK, gitV := probeRuntimeVersion(r.Context(), cfg.GitBin, "--version")
+
+	appsUsed := 0
+	for _, res := range a.store.Resources("apps") {
+		if res.OwnerID == actor.ID {
+			appsUsed++
+		}
+	}
+	appsLimit := 0
+	planName := "Unlimited"
+	if actor.Role != RoleSuperAdmin && actor.PlanID != "" {
+		if p, ok := a.store.Plan(actor.PlanID); ok {
+			appsLimit = p.MaxApps
+			planName = p.Name
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"runtimes": []rtInfo{
+				{ID: "node", Name: "Node.js", Available: nodeOK && npmOK, Version: strings.TrimSpace(nodeV + " / npm " + npmV)},
+				{ID: "python", Name: "Python", Available: pyOK, Version: pyV},
+				{ID: "go", Name: "Go", Available: goOK, Version: goV},
+				{ID: "bun", Name: "Bun", Available: bunOK, Version: bunV},
+				{ID: "ruby", Name: "Ruby", Available: rbOK, Version: rbV},
+				{ID: "static", Name: "Static / SPA", Available: true, Version: "Nginx"},
+				{ID: "git", Name: "Git", Available: gitOK, Version: gitV},
+			},
+			"quota": map[string]any{
+				"apps_used":  appsUsed,
+				"apps_limit": appsLimit,
+				"plan_name":  planName,
+			},
+		},
+	})
+}
+
+func (a *app) handleGetAppEnv(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resourceForActor(w, r, "apps", r.PathValue("id"))
+	if !ok {
+		return
+	}
+	env, err := decryptAppEnv(*res)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "secret_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"app_id": res.ID,
+			"env":    env,
+			"keys":   sortedKeys(env),
+		},
+	})
+}
+
+func (a *app) handleRotateAppWebhook(w http.ResponseWriter, r *http.Request) {
+	res, ok := a.resourceForActor(w, r, "apps", r.PathValue("id"))
+	if !ok {
+		return
+	}
+	token := randomTokenHex(20)
+	updated, _ := a.store.UpdateResource("apps", res.ID, map[string]any{"webhook_token": token})
+	writeJSON(w, http.StatusOK, map[string]any{"data": publicAppResource(*updated), "webhook_token": token})
+}
+
+func (a *app) handleAppWebhook(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(r.PathValue("token"))
+	if len(token) < 16 {
+		writeError(w, r, http.StatusUnauthorized, "unauthorized", "Invalid webhook token")
+		return
+	}
+	var target *Resource
+	for _, res := range a.store.Resources("apps") {
+		if fieldStr(res, "webhook_token") == token {
+			copyRes := res
+			target = &copyRes
+			break
+		}
+	}
+	if target == nil {
+		writeError(w, r, http.StatusNotFound, "not_found", "No app matches this webhook token")
+		return
+	}
+	repoURL := fieldStr(*target, "repo_url")
+	branch := fieldStr(*target, "branch")
+	if branch == "" {
+		branch = "main"
+	}
+	buildPreset := fieldStr(*target, "build_preset")
+	if buildPreset == "" {
+		buildPreset = "none"
+	}
+	if repoURL == "" {
+		writeError(w, r, http.StatusBadRequest, "validation", "App has no Git repository configured yet — run an initial Git deploy first")
+		return
+	}
+	if a.prov == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"status": "skipped", "message": "Demo mode: webhook accepted, deploy skipped"})
+		return
+	}
+	appEnv, _ := decryptAppEnv(*target)
+	baseDir := a.prov.appDir(fieldStr(*target, "slug"))
+	release, previous, logTail, err := a.prov.DeployGitWithEnv(r.Context(), baseDir, repoURL, branch, buildPreset, appEnv)
+	depStatus := "succeeded"
+	errMsg := ""
+	if err != nil {
+		depStatus = "failed"
+		errMsg = err.Error()
+	}
+	dep := a.store.CreateResource("deployments", Resource{
+		OrganizationID: target.OrganizationID, OwnerID: target.OwnerID,
+		Fields: map[string]any{
+			"app_id": target.ID, "domain": fieldStr(*target, "domain"),
+			"repo_url": repoURL, "branch": branch, "build_preset": buildPreset,
+			"status": depStatus, "release": release, "previous_release": previous,
+			"log_tail": logTail, "error": errMsg, "trigger": "webhook",
+			"started_at": time.Now().UTC().Format(time.RFC3339),
+			"finished_at": time.Now().UTC().Format(time.RFC3339),
+		},
+	})
+	if err != nil {
+		a.job(target.OrganizationID, "deployment.webhook", fieldStr(*target, "domain"), "failed", err.Error())
+		writeError(w, r, http.StatusBadGateway, "deploy_failed", err.Error())
+		return
+	}
+	_, _ = a.store.UpdateResource("apps", target.ID, map[string]any{"current_release": release, "status": "active"})
+	if fieldStr(*target, "runtime") != "static" && !a.prov.cfg.SkipServiceOps {
+		_ = a.prov.RestartApp(r.Context(), fieldStr(*target, "slug"))
+	}
+	a.job(target.OrganizationID, "deployment.webhook", fieldStr(*target, "domain"), "succeeded", "Auto-deployed "+release+" via webhook")
+	writeJSON(w, http.StatusOK, map[string]any{"data": publicDeploymentResource(dep), "release": release, "status": "succeeded"})
+}
+
+// handleDetectAppRepo clones a public Git repo into a temporary directory
+// (depth 1, cleaned up immediately) and auto-detects the framework, runtime,
+// build preset, start preset, default branch, and any .env.example keys —
+// matching Vercel's zero-config Import Git Repository flow.
+func (a *app) handleDetectAppRepo(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		RepoURL string `json:"repo_url"`
+		Branch  string `json:"branch"`
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	rawURL := strings.TrimSpace(body.RepoURL)
+	rawURL = strings.TrimSuffix(rawURL, "/")
+	if rawURL != "" && !strings.HasSuffix(rawURL, ".git") {
+		rawURL += ".git"
+	}
+	if err := validateRepoURL(rawURL); err != nil {
+		writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+		return
+	}
+	branch := strings.TrimSpace(body.Branch)
+	if branch != "" {
+		if err := validateBranch(branch); err != nil {
+			writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+	}
+	// Derive suggested project name from repo URL.
+	repoName := strings.TrimSuffix(filepath.Base(rawURL), ".git")
+	projectName := appSlugFromName(repoName)
+	if projectName == "" {
+		projectName = "my-app"
+	}
+
+	gitBin := "git"
+	if a.prov != nil {
+		gitBin = a.prov.v6().GitBin
+	}
+	if !binAvailable(gitBin) {
+		writeError(w, r, http.StatusServiceUnavailable, "git_missing", "git is not installed on this server")
+		return
+	}
+	tmpDir, err := os.MkdirTemp("", "sp-detect-*")
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "detect_failed", err.Error())
+		return
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	safeURL, err := sanitizeRepoURL(rawURL)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+		return
+	}
+	rawURL = safeURL
+	safeBranch := ""
+	if branch != "" {
+		sb, err := sanitizeBranch(branch)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+		safeBranch = sb
+	}
+	tctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	args := []string{"clone", "--depth", "1", "--single-branch"}
+	if safeBranch != "" {
+		args = append(args, "--branch", safeBranch)
+	}
+	args = append(args, "--", rawURL, tmpDir)
+	cmd := exec.CommandContext(tctx, gitBin, args...) // #nosec G204 -- gitBin is server-configured; rawURL is allowlisted https://github.com|gitlab.com|bitbucket.org and preceded by "--"
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		writeError(w, r, http.StatusBadGateway, "clone_failed",
+			"Could not inspect repository (make sure it is public and the URL/branch is correct): "+tailText(string(out), 200))
+		return
+	}
+
+	detectedBranch := branch
+	if detectedBranch == "" {
+		if bOut, bErr := exec.CommandContext(tctx, gitBin, "-C", tmpDir, "rev-parse", "--abbrev-ref", "HEAD").Output(); bErr == nil {
+			detectedBranch = strings.TrimSpace(string(bOut))
+		}
+		if detectedBranch == "" || detectedBranch == "HEAD" {
+			detectedBranch = "main"
+		}
+	}
+
+	res := detectProjectDir(tmpDir)
+	res["repo_url"] = rawURL
+	res["branch"] = detectedBranch
+	res["name"] = projectName
+	writeJSON(w, http.StatusOK, map[string]any{"data": res})
+}
+
+func fileExistsIn(dir, name string) bool {
+	_, err := os.Stat(filepath.Join(dir, name))
+	return err == nil
+}
+
+func readFileLower(dir, name string) string {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return ""
+	}
+	if len(b) > 256*1024 {
+		b = b[:256*1024]
+	}
+	return strings.ToLower(string(b))
+}
+
+func detectProjectDir(dir string) map[string]any {
+	framework, label, runtime, startPreset, buildPreset := "static", "Static HTML", "static", "static-root", "none"
+	port := 0
+	reason := "Default static files"
+
+	// 1. Node.js / Bun / JS Frameworks (package.json)
+	if pkgBytes, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+		var pkg struct {
+			Dependencies    map[string]string `json:"dependencies"`
+			DevDependencies map[string]string `json:"devDependencies"`
+			Scripts         map[string]string `json:"scripts"`
+		}
+		_ = json.Unmarshal(pkgBytes, &pkg)
+		hasDep := func(name string) bool {
+			if pkg.Dependencies[name] != "" {
+				return true
+			}
+			return pkg.DevDependencies[name] != ""
+		}
+		hasBuild := pkg.Scripts["build"] != ""
+		hasStart := pkg.Scripts["start"] != ""
+		isBun := fileExistsIn(dir, "bun.lockb") || fileExistsIn(dir, "bun.lock")
+
+		switch {
+		case hasDep("next"):
+			framework, label, runtime, startPreset, buildPreset, port = "nextjs", "Next.js", "node", "next-start", "npm-build", 3000
+			reason = "Found next in package.json"
+		case hasDep("nuxt"):
+			framework, label, runtime, startPreset, buildPreset, port = "nuxt", "Nuxt", "node", "nuxt-start", "npm-build", 3000
+			reason = "Found nuxt in package.json"
+		case hasDep("astro"):
+			framework, label, runtime, startPreset, buildPreset, port = "astro", "Astro", "node", "astro-start", "npm-build", 4321
+			reason = "Found astro in package.json"
+		case hasDep("@sveltejs/kit"):
+			framework, label, runtime, startPreset, buildPreset, port = "sveltekit", "SvelteKit", "node", "sveltekit-start", "npm-build", 3000
+			reason = "Found @sveltejs/kit in package.json"
+		case hasDep("@nestjs/core"):
+			framework, label, runtime, startPreset, buildPreset, port = "nestjs", "NestJS", "node", "nestjs-start", "npm-build", 3000
+			reason = "Found @nestjs/core in package.json"
+		case hasDep("vite") || hasDep("react-scripts"):
+			framework, label, runtime, startPreset, buildPreset, port = "vite", "Vite / React / Vue", "static", "static-dist", "npm-build", 0
+			reason = "Found Vite/React SPA in package.json (builds to dist/)"
+		case isBun:
+			framework, label, runtime, startPreset, port = "bun", "Bun", "bun", "bun-start", 3000
+			if hasBuild {
+				buildPreset = "bun-build"
+			} else {
+				buildPreset = "none"
+			}
+			reason = "Found bun.lock in repository"
+		default:
+			framework, label, runtime, port = "express", "Node.js", "node", 3000
+			if hasBuild {
+				buildPreset = "npm-build"
+			} else {
+				buildPreset = "npm-ci"
+			}
+			switch {
+			case hasStart:
+				startPreset = "npm-start"
+			case fileExistsIn(dir, "server.js"):
+				startPreset = "node-server"
+			case fileExistsIn(dir, "app.js"):
+				startPreset = "node-app"
+			default:
+				startPreset = "node-index"
+			}
+			reason = "Found package.json"
+		}
+	} else if fileExistsIn(dir, "requirements.txt") || fileExistsIn(dir, "pyproject.toml") || fileExistsIn(dir, "manage.py") {
+		reqs := readFileLower(dir, "requirements.txt") + "\n" + readFileLower(dir, "pyproject.toml")
+		runtime, buildPreset, port = "python", "pip-requirements", 8000
+		switch {
+		case fileExistsIn(dir, "manage.py") || strings.Contains(reqs, "django"):
+			framework, label, startPreset = "django", "Django", "django-gunicorn"
+			reason = "Found manage.py / Django"
+		case strings.Contains(reqs, "fastapi") || strings.Contains(reqs, "uvicorn"):
+			framework, label, startPreset = "fastapi", "FastAPI", "fastapi-uvicorn"
+			reason = "Found FastAPI / Uvicorn in requirements"
+		case strings.Contains(reqs, "flask"):
+			framework, label, startPreset = "flask", "Flask", "flask-gunicorn"
+			reason = "Found Flask in requirements"
+		default:
+			framework, label, startPreset = "python", "Python", "python-app"
+			reason = "Found requirements.txt / pyproject.toml"
+		}
+	} else if fileExistsIn(dir, "go.mod") {
+		framework, label, runtime, startPreset, buildPreset, port = "go", "Go", "go", "go-app", "go-build", 8080
+		reason = "Found go.mod"
+	} else if fileExistsIn(dir, "Gemfile") {
+		framework, label, runtime, startPreset, buildPreset, port = "ruby", "Ruby / Rails", "ruby", "ruby-puma", "ruby-bundle", 3000
+		reason = "Found Gemfile"
+	} else if fileExistsIn(dir, "composer.json") || fileExistsIn(dir, "index.php") || fileExistsIn(dir, "wp-config-sample.php") {
+		framework, label, runtime, startPreset, buildPreset, port = "php", "PHP / CMS Website", "php", "", "composer-install", 0
+		reason = "Found PHP files (composer.json / index.php)"
+	} else if fileExistsIn(dir, "index.html") {
+		framework, label, runtime, startPreset, buildPreset, port = "static", "Static HTML", "static", "static-root", "none", 0
+		reason = "Found index.html"
+	}
+
+	// Collect any .env.example keys so the user knows which credentials to fill in.
+	envKeys := []string{}
+	seenEnv := map[string]bool{}
+	for _, cand := range []string{".env.example", ".env.sample", ".env.local.example", ".env.template"} {
+		if b, err := os.ReadFile(filepath.Join(dir, cand)); err == nil {
+			for _, raw := range strings.Split(string(b), "\n") {
+				line := strings.TrimSpace(raw)
+				if line == "" || strings.HasPrefix(line, "#") {
+					continue
+				}
+				k, _, ok := strings.Cut(line, "=")
+				k = strings.TrimSpace(strings.TrimPrefix(k, "export "))
+				if ok && envKeyRe.MatchString(k) && k != "PORT" && !seenEnv[k] {
+					seenEnv[k] = true
+					envKeys = append(envKeys, k)
+				}
+			}
+			break
+		}
+	}
+
+	return map[string]any{
+		"framework":    framework,
+		"label":        label,
+		"runtime":      runtime,
+		"start_preset": startPreset,
+		"build_preset": buildPreset,
+		"port":         port,
+		"reason":       reason,
+		"env_keys":     envKeys,
+	}
 }

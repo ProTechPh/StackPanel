@@ -17,7 +17,7 @@
 # an explicit SSL skip is reported NOT complete. Installer vhosts
 # send no HSTS header at all. Certbot tries webroot first, then a
 # standalone fallback (nginx stopped, then always restarted).
-# StackPanel is the final name (rc2; rc1 was VeloPanel — this installer
+# StackPanel is the final name (rc2; rc1 was VeloPanel — this installe
 # migrates rc1 paths/state, see docs/UPGRADE-v1.0.0-rc1-to-v1.0.0-rc2.md).
 # Licensed AGPL-3.0-only — see LICENSE in the release folder.)
 #
@@ -124,8 +124,9 @@ WITH_FTP=1
 WITH_WEBMAIL=0
 WITH_DOCKER=0
 # v0.8.0 feature switches. Python venv support is ON by default (small,
-# needed for Python apps); Node.js, Redis and rclone are opt-in.
-WITH_NODE=0
+# needed for Python apps) and Node.js + npm (needed for Next.js/Vite/Node apps)
+# are on by default; Redis and rclone are opt-in.
+WITH_NODE=1
 WITH_PYTHON=1
 WITH_REDIS=0
 WITH_RCLONE=0
@@ -188,7 +189,7 @@ Options:
                        the end; the admin email works too.)
   --hostname=HOST      Panel hostname, e.g. panel.example.com (also
   --hostname HOST      accepted: --panel-hostname). Point its DNS
-                       A record at this server first. The installer
+                       A record at this server first. The installe
                        stores it as the panel hostname, writes its
                        nginx vhost and issues free Let's Encrypt
                        SSL for it (certbot webroot first, then a
@@ -199,7 +200,7 @@ Options:
                        you can fix DNS and retry, skip SSL, or quit;
                        non-interactive installs STOP (exit 4) with
                        the exact fix instead of half-installing.
-                       The install is only reported successful after
+                       The install is only reported successful afte
                        https://HOST:2087 verifies with the real
                        certificate (no browser warning); if SSL
                        fails you get the exact reason + retry steps
@@ -210,13 +211,13 @@ Options:
                        public FQDN (e.g. panel.example.com set by
                        your VPS provider), that hostname is the
                        default panel hostname: press Enter at the
-                       prompt to use it (type another hostname, or
+                       prompt to use it (type another hostname, o
                        type skip for the IP fallback), and
                        non-interactive installs adopt it too — then
                        the same DNS rule applies, so a mismatch
                        stops before installing (exit 4) with the
                        exact fix instead of reporting self-signed
-                       success while the hostname shows a browser
+                       success while the hostname shows a browse
                        certificate error with no Proceed button.
                        Only when there is no public system hostname
                        does Enter / non-interactive fall back to
@@ -280,7 +281,7 @@ Options:
                        issuance from the panel will fail until Certbot
                        is installed. Does not uninstall Certbot. When
                        a public panel/system hostname is known this
-                       explicit skip is reported NOT complete (never
+                       explicit skip is reported NOT complete (neve
                        plain success), with the retry command.
   --with-phpmyadmin    Install phpMyAdmin at panel /phpmyadmin/
                        (Debian/Ubuntu; on EL and Debian 11 it is not
@@ -293,7 +294,7 @@ Options:
   --with-filemanager   Enable the panel File Manager (built in, no
                        packages). This is the DEFAULT. Recorded as
                        STACK_FEATURE_FILEMANAGER=1 in the env file.
-  --without-filemanager, --no-filemanager
+  --without-filemanager, --no-filemanage
                        Record STACK_FEATURE_FILEMANAGER=0; the API then
                        refuses every File Manager endpoint with a
                        clear "disabled by installer flag" error.
@@ -312,7 +313,7 @@ Options:
                        no mail firewall ports).
   --with-dns           Install + enable BIND9 DNS server and open
                        53/tcp+udp. This is the DEFAULT (rc8).
-                       You must still delegate NS/glue records at your
+                       You must still delegate NS/glue records at you
                        registrar — see docs/INSTALL-VPS.md.
   --no-dns, --without-dns, --without-bind9, --no-bind9
                        Do not install BIND9 (opt out of the default).
@@ -337,12 +338,10 @@ Options:
                        ports you intend to expose.
   --no-docker          Do not install Docker (the default).
   --with-node          Install Node.js + npm from the distro packages
-                       (opt-in; default OFF) for Node.js apps.
-                       Honest note: the distro nodejs version can lag
-                       upstream Node LTS — check node --version.
-                       App ports stay on 127.0.0.1 behind nginx and
-                       are NOT opened in the firewall.
-  --no-node            Do not install Node.js (the default).
+                       for Next.js, Vite, React and Node.js apps.
+                       This is the DEFAULT. App ports stay on 127.0.0.1
+                       behind nginx and are NOT opened in the firewall.
+  --no-node            Skip installing Node.js + npm.
   --with-python        Install python3-venv + python3-pip for Python
                        apps. This is the DEFAULT.
   --no-python          Skip Python venv support (Python apps will
@@ -359,11 +358,11 @@ Options:
                        backup to a destination fails honestly.
   --no-rclone          Do not install rclone (the default).
   --with-rspamd        Install Rspamd spam filtering (opt-in). Writes
-                       Postfix milter wiring note; enabling the milter
+                       Postfix milter wiring note; enabling the milte
                        in main.cf is a manual tested step (a broken
                        milter can stop all mail).
   --no-rspamd          Do not install Rspamd (the default).
-  --with-fail2ban      Install + enable Fail2ban (bans IPs after
+  --with-fail2ban      Install + enable Fail2ban (bans IPs afte
                        repeated failed SSH/panel logins; sshd jail).
                        This is the DEFAULT (rc23).
   --without-fail2ban, --no-fail2ban
@@ -406,7 +405,7 @@ Options:
                        (port 80 conflict — see docs/INSTALL-VPS.md).
   --no-apache          Do not install Apache (the default).
   --with-openlitespeed Record that you want OpenLiteSpeed and print the
-                       manual install instructions. The installer
+                       manual install instructions. The installe
                        does NOT install OpenLiteSpeed itself (it
                        needs LiteSpeed's own repo) and does not
                        pretend otherwise; the panel web-server page
@@ -428,9 +427,9 @@ Options:
                        the env file; the database itself is KEPT).
                        Panel falls back to the JSON state file.
   --with-mtls          Enforce mutual TLS for remote agents (opt-in;
-                       default OFF). Generates a CA + server
+                       default OFF). Generates a CA + serve
                        certificate in /etc/stackpanel/certs (openssl)
-                       ONLY if absent — an existing CA is never
+                       ONLY if absent — an existing CA is neve
                        overwritten on upgrade — sets
                        STACK_MTLS_ENABLED=1, STACK_MTLS_ADDR=:8443,
                        STACK_TLS_CERT/STACK_TLS_KEY/STACK_CA_CERT, and
@@ -472,8 +471,8 @@ in the firewall). By default also Postfix +
 Dovecot + OpenDKIM (email), vsftpd (FTP) and BIND9 (DNS, port 53
 tcp+udp; --without-dns opts out); webmail only with
 --with-webmail, Docker only with --with-docker,
-Node.js only with --with-node, Redis only with --with-redis, rclone only with
---with-rclone; Python venv support is on by default (--no-python skips it).
+Node.js + npm and Python venv support are on by default (--no-node / --no-python skip them).
+Redis only with --with-redis, rclone only with --with-rclone.
 Extra PHP versions only with --with-php82/--with-php83/--with-php84
 (OS-correct repo: ondrej PPA on Ubuntu, sury on Debian, Remi on EL),
 Apache only with --with-apache (left
@@ -495,7 +494,7 @@ State, /etc/stackpanel/stackpanel.env values (incl. DATABASE_URL and the
 STACK_MTLS_*/STACK_TLS_*/STACK_CA_CERT vars), secret.key and any existing
 /etc/stackpanel/certs are backed up first and preserved; new STACK_* vars
 are added without overwriting existing values, and omitting
---with-postgres/--with-mtls on upgrade does not disable a store/listener
+--with-postgres/--with-mtls on upgrade does not disable a store/listene
 that is already configured. See docs/UPGRADE-v1.0.0-rc21-to-v1.0.0.md
 (rc1 -> rc2 history: docs/UPGRADE-v1.0.0-rc1-to-v1.0.0-rc2.md).
 
@@ -773,7 +772,7 @@ else
   NGINX_AVAILABLE="/etc/nginx/sites-available"
   NGINX_ENABLED="/etc/nginx/sites-enabled"
 fi
-# rc1 (VeloPanel) paths, for migration only. Old dirs are kept after
+# rc1 (VeloPanel) paths, for migration only. Old dirs are kept afte
 # migration as a rollback copy; nothing is deleted from them.
 OLD_INSTALL_PREFIX="/opt/velopanel"
 OLD_STATE_DIR="/var/lib/velopanel"
@@ -864,7 +863,7 @@ if [ "$(env_value STACK_WITH_APACHE)" = "1" ]; then RECORDED_APACHE=1; fi
 if [ "$(env_value STACK_WITH_OPENLITESPEED)" = "1" ]; then RECORDED_OPENLITESPEED=1; fi
 
 # Recorded v0.9.0 choices. An existing DATABASE_URL means the PostgreSQL
-# store is already in use; STACK_MTLS_ENABLED=1 means the mTLS listener
+# store is already in use; STACK_MTLS_ENABLED=1 means the mTLS listene
 # is already configured. Omitting the flag on upgrade keeps both;
 # explicit --no-postgres / --no-mtls turns them off (data/certs kept).
 # The existing DATABASE_URL value itself is never printed anywhere.
@@ -881,7 +880,7 @@ fi
 # Mail name for Postfix/Dovecot (preseeded so apt never prompts).
 # STACKPANEL_SYSTEM_HOSTNAME_OVERRIDE replaces detection for the
 # mocked tests only (same spirit as STACKPANEL_OS_RELEASE_FILE /
-# STACKPANEL_PANEL_DNS_IPS_OVERRIDE); set-but-empty simulates a server
+# STACKPANEL_PANEL_DNS_IPS_OVERRIDE); set-but-empty simulates a serve
 # with no usable system hostname. It is not a supported way to fake
 # a hostname on a real server — the DNS preflight still gates SSL.
 if [ "${STACKPANEL_SYSTEM_HOSTNAME_OVERRIDE+x}" = "x" ]; then
@@ -908,7 +907,7 @@ step() { printf '\n==> %s\n' "$*"; }
 # (only when no public system hostname is known). The chosen FQDN is
 # stored as panel_hostname (env STACK_PANEL_HOSTNAME, applied by the
 # API on start), its nginx vhost is written below and free Let's
-# Encrypt SSL is required for it. An IP fallback is only used for
+# Encrypt SSL is required for it. An IP fallback is only used fo
 # the final-box URLs — it is never stored as panel_hostname.
 have_tty() {
   # [ -r /dev/tty ] is not enough: the device node is readable even
@@ -1110,7 +1109,7 @@ panel_ssl_retry_instructions() { # $1 = hostname (may be empty)
 }
 
 # panel_ssl_required: 0 when completion must wait for verified LE
-# SSL (a chosen public panel hostname — flag, existing, prompt, or
+# SSL (a chosen public panel hostname — flag, existing, prompt, o
 # adopted system hostname — and no explicit SSL waiver).
 panel_ssl_required() {
   [ -n "$INSTALL_PANEL_HOSTNAME" ] && [ "$WITH_SSL" = "1" ] && \
@@ -1226,7 +1225,7 @@ resolve_panel_hostname() {
       # automated dry-run tests can never hang waiting for input.)
       # Default = the public system hostname when there is one:
       # Enter ADOPTS it (SSL required), typing "skip" is the only
-      # way to choose the IP fallback. Without a candidate, Enter
+      # way to choose the IP fallback. Without a candidate, Ente
       # keeps the old skip-to-IP behaviour.
       panel_hostname_fallback
       while [ "$tries" -lt 3 ]; do
@@ -2286,7 +2285,7 @@ else
   say "Generated a new 20-character admin password (shown once at the end)."
 fi
 
-# v0.9.0: decide DATABASE_URL + mTLS env lines. Secrets are never
+# v0.9.0: decide DATABASE_URL + mTLS env lines. Secrets are neve
 # printed: dry-run shows a redacted placeholder, and the real value
 # goes only into the 0600 env file (not the terminal, not the log).
 DATABASE_URL_TO_WRITE=""
@@ -2336,7 +2335,7 @@ if [ "$RECORDED_POSTGRES" = "1" ] && [ -n "$DATABASE_URL_TO_WRITE" ]; then
   EXTRA_ENV_LINES="DATABASE_URL=$DATABASE_URL_TO_WRITE
 $EXTRA_ENV_LINES"
 fi
-# rc26: the Roundcube login bridge fetches webmail server-side over
+# rc26: the Roundcube login bridge fetches webmail server-side ove
 # plain HTTP (default Go http.Client, no InsecureSkipVerify), so it
 # uses the 127.0.0.1-only internal vhost on 8081 — the public panel
 # ports are HTTPS (2087/2083) and 8080 is now just a redirect. An
@@ -2686,7 +2685,7 @@ else
 fi
 
 # --- Services: email / DNS / FTP / webmail / SSH keys ---------------------------
-# The panel provisioner generates per-domain/per-account config files under
+# The panel provisioner generates per-domain/per-account config files unde
 # the STACK_* dirs below and reloads each service when it is present. The
 # installer only lays the foundation: packages, dirs, placeholder map/table
 # files (never overwriting existing ones), base service config, firewall.
@@ -2896,8 +2895,8 @@ listen = *
 EOF
       if [ "$DOVECOT_MODERN" = "1" ]; then
         cat <<EOF
-mail_driver = maildir
-mail_path = ~/Maildir
+mail_driver = maildi
+mail_path = ~/Maildi
 auth_mechanisms = plain login
 auth_allow_cleartext = yes
 passdb_default_password_scheme = SHA512-CRYPT
@@ -2914,7 +2913,7 @@ userdb static {
 EOF
       else
         cat <<EOF
-mail_location = maildir:~/Maildir
+mail_location = maildir:~/Maildi
 auth_mechanisms = plain login
 disable_plaintext_auth = no
 passdb {
@@ -3013,7 +3012,7 @@ if [ "$WITH_DNS" = "1" ]; then
     # systemd-resolved's stub listener (127.0.0.53:53) can stop BIND9
     # from binding port 53. Only when that exact stub is present:
     # disable the stub listener and point resolv.conf at the uplink
-    # resolver file, so the server keeps working DNS via its provider
+    # resolver file, so the server keeps working DNS via its provide
     # (BIND9 itself also answers on 127.0.0.1 for local queries).
     if command -v ss >/dev/null 2>&1 && ss -lun 2>/dev/null | grep -q '127\.0\.0\.53:53'; then
       warn "systemd-resolved stub listener found on 127.0.0.53:53 — it conflicts with BIND9 on port 53."
@@ -3200,7 +3199,7 @@ if [ "$WITH_NODE" = "1" ]; then
     warn "node binary not found after $PKG_MANAGER install — Node apps will fail until fixed."
   fi
 else
-  say "Node.js not installed (default). Add it later: sudo bash install.sh --with-node"
+  say "Node.js skipped (--no-node). Add it later: sudo bash install.sh --with-node"
 fi
 if [ "$WITH_PYTHON" = "1" ]; then
   if [ "$DRY_RUN" = "1" ]; then
@@ -3394,7 +3393,7 @@ if [ "$WITH_APACHE" = "1" ]; then
     cat > "$APACHE_CONF_DIR/stackpanel-website.conf.example" <<APACHE_EOF
 # StackPanel v$VERSION — EXAMPLE Apache vhost template. NOT enabled.
 # nginx is the live web server on port 80. Before using Apache for a
-# site you must plan the port-80 switch yourself (stop/move nginx, or
+# site you must plan the port-80 switch yourself (stop/move nginx, o
 # change Apache's Listen port), replace the domain/docroot/socket,
 # then: a2ensite <site> && apache2ctl configtest && systemctl start apache2
 <VirtualHost *:80>
@@ -3563,8 +3562,8 @@ ENABLE_UNITS="$ENABLE_UNITS nginx stackpanel-api stackpanel-agent"
 run systemctl enable $ENABLE_UNITS
 unset ENABLE_UNITS
 if [ "$WITH_DOCKER" = "1" ]; then
-  run_ok systemctl enable docker
-  run_ok systemctl start docker
+  run_ok systemctl enable docke
+  run_ok systemctl start docke
   say "Docker enabled. Panel containers run with no-new-privileges + cap-drop ALL."
   if [ "$DRY_RUN" = "1" ]; then
     say "[dry-run] Would check: docker compose version (stacks need the Compose plugin)"
@@ -3963,7 +3962,7 @@ activate_panel_https() { # $1 = hostname
   return 0
 }
 
-# Verify https://HOST:2087 with NO -k: this is exactly the browser
+# Verify https://HOST:2087 with NO -k: this is exactly the browse
 # check (trusted chain + hostname match + not expired). Success here
 # is what "no SSL warning" means; anything else is not complete.
 verify_panel_https() { # $1 = hostname
@@ -4030,7 +4029,7 @@ acme_webroot_selftest() { # $1 = hostname; 0 = served correctly
   [ "$got" = "$token" ]
 }
 
-# certbot_failure_no_retry LOG: 0 when retrying (webroot again or
+# certbot_failure_no_retry LOG: 0 when retrying (webroot again o
 # standalone) cannot help and may make it worse — Let's Encrypt
 # rate limits, a CAA record forbidding issuance, or DNS that does
 # not resolve. Everything else (webroot/vhost not serving the
@@ -4128,7 +4127,7 @@ activate_and_verify_panel_ssl() {
 # is required (known public hostname, not explicitly skipped),
 # failure is NOT a fake success: PANEL_SSL_ISSUED stays 0, the exact
 # reason + retry command are printed, and the final box/exit code
-# report the install as incomplete (panel still reachable over
+# report the install as incomplete (panel still reachable ove
 # http://HOST/ and self-signed https://IP:2087 so it can be fixed).
 attempt_panel_ssl() {
   local host="$INSTALL_PANEL_HOSTNAME" email_desc="" log rc=0 selftest_ok=0
@@ -4461,7 +4460,7 @@ server {
 # default Go http.Client (no InsecureSkipVerify), so it cannot use
 # the self-signed https://127.0.0.1:2087/webmail. This localhost-only
 # listener serves webmail/phpMyAdmin to the API bridge and nothing
-# else: no panel proxy, no Docker apps, root is 404. 8081 must never
+# else: no panel proxy, no Docker apps, root is 404. 8081 must neve
 # be opened in the firewall / provider firewall.
 server {
     listen 127.0.0.1:8081;
@@ -4554,7 +4553,7 @@ if [ -f "$RELEASE_DIR/nginx/stackpanel-panel.conf" ]; then
 elif [ -f "$RELEASE_DIR/nginx/stackpanel.conf" ]; then
   PANEL_VHOST_SRC="$RELEASE_DIR/nginx/stackpanel.conf"
 fi
-# An old release conf (single plain-HTTP 8080 block) must never
+# An old release conf (single plain-HTTP 8080 block) must neve
 # downgrade the rc26 port layout: if the shipped file has no 2087
 # listener, ignore it and write the built-in vhost instead.
 if [ -n "$PANEL_VHOST_SRC" ] && ! grep -q 'listen 2087' "$PANEL_VHOST_SRC"; then
@@ -4949,7 +4948,7 @@ else
     *)
       warn "http://127.0.0.1:8080/ did not 301-redirect to :2087 (got: ${_redir:-no answer}) — check the panel nginx vhost." ;;
   esac
-  unset _redir
+  unset _redi
   # Optional services: report honestly, but a mail/DNS/FTP/Redis failure
   # does not fail the whole install (the panel must stay up to debug it).
   for _svc in postfix dovecot opendkim "$BIND_UNIT" vsftpd "$REDIS_UNIT"; do

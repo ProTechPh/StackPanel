@@ -38,7 +38,7 @@ dry() {
 
 D="$(dry default ubuntu)"
 check "default exit 0" "$D" "exit=0"
-check "default exact v1.1.0 packages" "$D" "apt-get install -y nginx php-fpm php-mysql php-sqlite3 phpmyadmin php-cli php-gd php-xml php-mbstring php-curl php-zip php-intl mariadb-server certbot python3-certbot-nginx ufw unzip curl ca-certificates openssl fail2ban postfix dovecot-imapd dovecot-pop3d opendkim opendkim-tools bind9 bind9-utils dnsutils vsftpd python3-venv python3-pip clamav clamav-daemon"
+check "default exact packages (with nodejs npm)" "$D" "apt-get install -y nginx php-fpm php-mysql php-sqlite3 phpmyadmin php-cli php-gd php-xml php-mbstring php-curl php-zip php-intl mariadb-server certbot python3-certbot-nginx ufw unzip curl ca-certificates openssl fail2ban postfix dovecot-imapd dovecot-pop3d opendkim opendkim-tools bind9 bind9-utils dnsutils vsftpd nodejs npm python3-venv python3-pip clamav clamav-daemon"
 check "default env filemanager=1" "$D" "STACK_FEATURE_FILEMANAGER=1"
 check "default env backups=1" "$D" "STACK_FEATURE_BACKUPS=1"
 

@@ -10,7 +10,7 @@
 // again persists "light", so the panel stays light until changed again.
 // The matching no-flash inline script lives in index.html.
 
-export const THEME_KEY = "stackpanel-theme";
+export const THEME_KEY = "stackpanel-theme-v2";
 export type ThemeChoice = "light" | "dark";
 
 /** Initial dark state: defaults to dark unless the user explicitly chose light. */

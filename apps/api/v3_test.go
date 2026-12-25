@@ -305,7 +305,7 @@ func TestUpgradePreservesV020State(t *testing.T) {
 	if err != nil || demo {
 		t.Fatalf("open v2 state: demo=%v err=%v", demo, err)
 	}
-	if len(store.Plans()) != 4 {
+	if len(store.Plans()) != 6 {
 		t.Fatalf("default plans seeded: %d", len(store.Plans()))
 	}
 	u, ok := store.UserByEmail("admin@example.com")

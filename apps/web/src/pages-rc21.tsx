@@ -35,6 +35,7 @@
 // No CDN / external assets: icons come from the self-hosted sprite,
 // the logo and small glyphs are handwritten inline SVG.
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Eye, EyeOff, Moon, Sun } from "lucide-react";
 import { api, ApiError, setToken } from "./api";
 import { brand, normalizePanelVersion } from "./config/brand";
 import { LanguageSelector, useI18n } from "./i18n";
@@ -89,15 +90,15 @@ function useLoginBrand(): { name: string; loginMessage: string; version: string 
   return state;
 }
 
-function BrandMark({ name, light = false }: { name: string; light?: boolean }) {
+function BrandMark({ name }: { name: string; light?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">
-      <img src="/stackpanel-icon.png" alt="" aria-hidden className="h-11 w-11 shrink-0 object-contain" />
+      <img src="/favicon.svg" alt="" aria-hidden className="h-8 w-8 shrink-0 rounded-md object-contain" />
       <span className="min-w-0 leading-tight">
-        <span className={`block truncate text-[18px] font-extrabold tracking-tight ${light ? "text-white" : "text-ink dark:text-white"}`}>
+        <span className="block truncate text-[15px] font-semibold tracking-[-0.025em] text-[var(--ds-gray-1000)]">
           {name}
         </span>
-        <span className={`block text-[11px] font-bold uppercase tracking-[.14em] ${light ? "text-mint-400" : "text-pine-700 dark:text-mint-400"}`}>
+        <span className="block text-[9.5px] font-medium uppercase tracking-[.14em] text-[var(--ds-gray-700)]">
           {brand.subtitle}
         </span>
       </span>
@@ -112,44 +113,24 @@ function ThemeToggle({ dark, setDark }: { dark: boolean; setDark: (d: boolean) =
       onClick={() => setDark(!dark)}
       aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
       title={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-white text-slate-600 ring-1 ring-slate-900/10 transition hover:bg-sand-100 hover:text-ink dark:bg-white/[.04] dark:text-slate-300 dark:ring-white/15 dark:hover:bg-white/10 dark:hover:text-white"
+      className="grid h-8 w-8 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] transition-colors hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]"
     >
-      {dark ? (
-        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden>
-          <circle cx="12" cy="12" r="4" />
-          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-        </svg>
-      ) : (
-        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-        </svg>
-      )}
+      {dark ? <Sun size={15} strokeWidth={1.75} aria-hidden /> : <Moon size={15} strokeWidth={1.75} aria-hidden />}
     </button>
   );
 }
 
 function EyeIcon({ open }: { open: boolean }) {
-  return open ? (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  ) : (
-    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M3 3l18 18" />
-      <path d="M10.6 5.2A9.8 9.8 0 0 1 12 5c6 0 9.5 7 9.5 7a17.6 17.6 0 0 1-3 3.9M6.6 6.9A16.9 16.9 0 0 0 2.5 12S6 19 12 19c1.5 0 2.9-.4 4.1-1" />
-      <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-    </svg>
-  );
+  return open ? <Eye size={16} strokeWidth={1.75} aria-hidden /> : <EyeOff size={16} strokeWidth={1.75} aria-hidden />;
 }
 
 const fieldCls =
-  "w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] py-2.5 pl-10 pr-10 text-[13.5px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
+  "h-11 w-full rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] pl-10 pr-10 text-[14px] text-[var(--ds-gray-1000)] outline-none placeholder:text-[var(--ds-gray-700)] transition-colors hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]";
 const labelCls = "mb-1.5 block text-[12.5px] font-medium text-[var(--ds-gray-900)]";
 const primaryBtnCls =
-  "flex w-full items-center justify-center gap-2 rounded-md bg-[var(--ds-gray-1000)] py-2.5 text-[13.5px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-50";
+  "flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--ds-gray-1000)] text-[14px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85 disabled:opacity-50";
 const secondaryBtnCls =
-  "flex w-full items-center justify-center gap-2.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-4 py-2.5 text-[13.5px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)]";
+  "flex h-11 w-full items-center justify-center gap-2.5 rounded-md border border-[var(--ds-gray-alpha-400)] bg-transparent px-4 text-[14px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:bg-[var(--ds-gray-100)] hover:border-[var(--ds-gray-500)]";
 
 function FieldIcon({ slug }: { slug: string }) {
   return (
@@ -220,78 +201,46 @@ function Alert({ kind, children }: { kind: "err" | "info" | "ok"; children: Reac
 interface HeroFeature { icon: string; title: string; text: string }
 interface HeroBadge { icon: string; text: string }
 
-/** Decorative mini dashboard / mailbox preview (pure CSS, no fake data —
- *  bars and tiles only, hidden from assistive tech). */
+/** Vercel-style centered single-column login shell: top-left logo,
+ *  top-right controls, dead-center form column, minimal footer. */
 function AuthShell({
-  dark, setDark, brandName, version = brand.version, eyebrow, headline, copy, badges, children,
+  dark, setDark, brandName, version = brand.version, children,
 }: {
   dark: boolean; setDark: (d: boolean) => void; variant: "panel" | "webmail";
   brandName: string; version?: string; eyebrow: string; headline: ReactNode; copy: string;
   features: HeroFeature[]; badges: HeroBadge[]; children: ReactNode;
 }) {
   return (
-    <div className="grid min-h-dvh bg-[var(--ds-background-200)] text-[var(--ds-gray-1000)] lg:grid-cols-[1.05fr_.95fr]">
-      {/* ---- hero (Vercel pure black editorial panel) ---- */}
-      <section className="relative overflow-hidden border-b border-[var(--ds-gray-alpha-400)] bg-black px-5 pb-8 pt-5 text-white sm:px-8 lg:flex lg:flex-col lg:border-b-0 lg:border-r lg:border-white/10 lg:px-12 lg:py-10 xl:px-16">
-        <div className="relative">
-          <BrandMark name={brandName} light />
+    <div className="flex min-h-dvh flex-col bg-[var(--ds-background-100)] text-[var(--ds-gray-1000)]">
+      {/* Top bar — logo on left, language & theme toggle on right */}
+      <header className="flex items-center justify-between px-6 py-4">
+        <BrandMark name={brandName} />
+        <div className="flex items-center gap-2">
+          <LanguageSelector compact />
+          <ThemeToggle dark={dark} setDark={setDark} />
         </div>
+      </header>
 
-        <div className="relative mt-8 max-w-[520px] lg:my-auto lg:py-8">
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-white/40">
-            {eyebrow}
-          </p>
-          <h1 className="mt-3 text-[30px] font-semibold leading-[1.1] tracking-[-.04em] text-white sm:text-[40px] xl:text-[44px]">
-            {headline}
-          </h1>
-          <p className="mt-4 hidden max-w-[460px] text-[14.5px] leading-relaxed text-white/55 sm:block">
-            {copy}
-          </p>
-
-          <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-2.5 text-[12.5px] text-white/45" aria-label="Security and licence">
-            {badges.map((b) => (
-              <li key={b.text} className="flex items-center gap-1.5">
-                <StockIcon slug={b.icon} size={15} />
-                {b.text}
-              </li>
-            ))}
-          </ul>
+      {/* Centered narrow auth column (matches vercel.com/login) */}
+      <main className="flex flex-1 items-center justify-center px-4 py-10">
+        <div className="rise w-full max-w-[360px]">
+          {children}
         </div>
+      </main>
 
-        <p className="relative mt-7 hidden text-[12px] font-medium text-white/30 lg:block">
-          {brandName} {brand.subtitle} v{version} · {brand.milestone} · {brand.tagline}
-        </p>
-      </section>
-
-      {/* ---- sign-in card ---- */}
-      <section className="flex items-start justify-center px-4 py-6 sm:px-6 sm:py-9 lg:items-center lg:py-8">
-        <div className="rise w-full max-w-[450px]">
-          <div className="mb-4 flex items-center justify-end gap-2">
-            <LanguageSelector compact />
-            <ThemeToggle dark={dark} setDark={setDark} />
-          </div>
-          <div className="rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] p-6 sm:p-7">
-            {children}
-          </div>
-          <p className="mt-4 text-center text-[12px] font-normal text-[var(--ds-gray-700)]">
-            {brandName} {brand.subtitle} v{version} · AGPL-3.0 open source
-          </p>
-        </div>
-      </section>
+      {/* Minimal footer */}
+      <footer className="px-6 py-5 text-center text-[12px] text-[var(--ds-gray-700)]">
+        {brandName} {brand.subtitle} v{version} · AGPL-3.0 open source
+      </footer>
     </div>
   );
 }
 
-function CardHeader({ icon, title, sub }: { icon: string; title: string; sub: string }) {
+function CardHeader({ title, sub }: { icon: string; title: string; sub: string }) {
   return (
-    <div className="flex items-start gap-3">
-      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)]">
-        <StockIcon slug={icon} size={18} />
-      </span>
-      <span className="min-w-0">
-        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.03em] text-[var(--ds-gray-1000)]">{title}</h2>
-        <p className="mt-1 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">{sub}</p>
-      </span>
+    <div className="mb-2 text-center">
+      <h2 className="text-[28px] font-semibold leading-tight tracking-[-0.04em] text-[var(--ds-gray-1000)]">{title}</h2>
+      <p className="mt-2 text-[13.5px] leading-relaxed text-[var(--ds-gray-900)]">{sub}</p>
     </div>
   );
 }

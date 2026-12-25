@@ -31,6 +31,42 @@ type easyConnectDetect struct {
 	TokenURL               string   `json:"token_url,omitempty"`
 	CNAMEResolved          string   `json:"cname_resolved,omitempty"`
 	IPsResolved            []string `json:"ips_resolved"`
+	ExpectedIP             string   `json:"expected_ip,omitempty"`
+	Status                 string   `json:"status"` // valid | proxy_detected | invalid
+	ProxyDetected          bool     `json:"proxy_detected"`
+	RecordType             string   `json:"record_type"`
+	RecordName             string   `json:"record_name"`
+	RecordValue            string   `json:"record_value,omitempty"`
+	Message                string   `json:"message,omitempty"`
+}
+
+var cloudflareProxyCIDRs = func() []*net.IPNet {
+	raw := []string{
+		"173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22",
+		"141.101.64.0/18", "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20",
+		"197.234.240.0/22", "198.41.128.0/17", "162.158.0.0/15", "104.16.0.0/13",
+		"104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+	}
+	var out []*net.IPNet
+	for _, s := range raw {
+		if _, n, err := net.ParseCIDR(s); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}()
+
+func isCloudflareProxyIP(ipStr string) bool {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return false
+	}
+	for _, cidr := range cloudflareProxyCIDRs {
+		if cidr.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 func detectProviderFromNS(nsList []string) (id, name, dashURL, tokenURL string, auto bool) {
@@ -112,6 +148,71 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pID, pName, dashURL, tokenURL, auto := detectProviderFromNS(nsHosts)
+	expectedIP := strings.TrimSpace(primaryServerIP(a.store))
+	if alt := strings.TrimSpace(a.serverIPRC6()); alt != "" {
+		if parsed := net.ParseIP(alt); parsed != nil && !ipOnLoopback(parsed) && (expectedIP == "" || expectedIP == "127.0.0.1") {
+			expectedIP = alt
+		}
+	}
+
+	// Build set of all valid non-loopback IPs belonging to this server.
+	validIPs := map[string]bool{}
+	if expectedIP != "" {
+		validIPs[expectedIP] = true
+	}
+	if alt := strings.TrimSpace(a.serverIPRC6()); alt != "" {
+		if parsed := net.ParseIP(alt); parsed != nil && !ipOnLoopback(parsed) {
+			validIPs[alt] = true
+		}
+	}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagLoopback != 0 {
+				continue
+			}
+			if addrs, err := iface.Addrs(); err == nil {
+				for _, addr := range addrs {
+					if n, ok := addr.(*net.IPNet); ok && n.IP != nil && !n.IP.IsLoopback() {
+						validIPs[n.IP.String()] = true
+					}
+				}
+			}
+		}
+	}
+
+	recordName := "@"
+	if rootDomain != "" && domain != rootDomain && strings.HasSuffix(domain, "."+rootDomain) {
+		recordName = strings.TrimSuffix(domain, "."+rootDomain)
+	}
+
+	matched := false
+	proxyDetected := false
+	for _, ip := range ips {
+		if validIPs[ip] {
+			matched = true
+		}
+		if isCloudflareProxyIP(ip) {
+			proxyDetected = true
+		}
+	}
+
+	status := "invalid"
+	msg := ""
+	switch {
+	case matched:
+		status = "valid"
+		msg = "DNS A record points directly to this server (" + expectedIP + ")."
+	case proxyDetected:
+		status = "proxy_detected"
+		msg = "Cloudflare/CDN proxy IP detected (" + strings.Join(ips, ", ") + "). Switch the DNS record to DNS Only (grey cloud) for direct routing and automatic SSL."
+	case len(ips) == 0:
+		status = "invalid"
+		msg = "No DNS A/AAAA record found for " + domain + ". Add an A record pointing to " + expectedIP + "."
+	default:
+		status = "invalid"
+		msg = "Resolves to " + strings.Join(ips, ", ") + " instead of " + expectedIP + "."
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": easyConnectDetect{
 			Domain:                 domain,
@@ -125,6 +226,13 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 			TokenURL:               tokenURL,
 			CNAMEResolved:          cnameResolved,
 			IPsResolved:            ips,
+			ExpectedIP:             expectedIP,
+			Status:                 status,
+			ProxyDetected:          proxyDetected,
+			RecordType:             "A",
+			RecordName:             recordName,
+			RecordValue:            expectedIP,
+			Message:                msg,
 		},
 	})
 }
