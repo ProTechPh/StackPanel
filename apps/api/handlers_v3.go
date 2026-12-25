@@ -6,11 +6,13 @@ package main
 // PHP settings, password change, panel hostname/SSL, logs + usage.
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 var regexpAdminUser = regexp.MustCompile(`^[A-Za-z0-9._@-]{1,60}$`)
@@ -81,7 +83,13 @@ func (a *app) resolveOwner(w http.ResponseWriter, r *http.Request, requested str
 // quotaCheck enforces plan count quotas for the owner (0 = unlimited).
 func (a *app) quotaCheck(ownerID, kind string) error {
 	owner, ok := a.store.UserByID(ownerID)
-	if !ok || owner.Role == RoleSuperAdmin || owner.PlanID == "" {
+	if !ok || owner.Role == RoleSuperAdmin {
+		return nil
+	}
+	if a.isAccountBillingSuspended(ownerID) {
+		return fmt.Errorf("account is past due (>3 days overdue) — please settle payment via Support / Billing before creating new %s", kind)
+	}
+	if owner.PlanID == "" {
 		return nil
 	}
 	plan, ok := a.store.Plan(owner.PlanID)
@@ -164,7 +172,8 @@ func (a *app) diskQuotaCheck(ownerID string, addBytes int64) error {
 func publicUser(u *User) map[string]any {
 	return map[string]any{
 		"id": u.ID, "organization_id": u.OrganizationID, "parent_id": u.ParentID,
-		"plan_id": u.PlanID, "custom_role_id": u.CustomRoleID, "status": u.Status, "email": u.Email, "name": u.Name,
+		"plan_id": u.PlanID, "billing_cycle": u.BillingCycle, "expires_at": u.ExpiresAt,
+		"custom_role_id": u.CustomRoleID, "status": u.Status, "email": u.Email, "name": u.Name,
 		"role": u.Role, "must_change_password": u.MustChangePassword, "totp_enabled": u.TOTPEnabled,
 		"created_at": u.CreatedAt, "updated_at": u.UpdatedAt,
 	}
@@ -224,8 +233,9 @@ func (a *app) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 		Name     string `json:"name"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
-		Role     string `json:"role"`
-		PlanID   string `json:"plan_id"`
+		Role         string `json:"role"`
+		PlanID       string `json:"plan_id"`
+		BillingCycle string `json:"billing_cycle"` // monthly | yearly
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -292,8 +302,18 @@ func (a *app) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 	if actor.Role == RoleReseller {
 		parent = actor.ID
 	}
+	cycle := strings.ToLower(strings.TrimSpace(body.BillingCycle))
+	if cycle != "yearly" {
+		cycle = "monthly"
+	}
+	now := time.Now().UTC()
+	exp := now.AddDate(0, 1, 0)
+	if cycle == "yearly" {
+		exp = now.AddDate(1, 0, 0)
+	}
 	u := a.store.CreateUser(&User{
 		OrganizationID: actor.OrganizationID, ParentID: parent, PlanID: body.PlanID,
+		BillingCycle: cycle, ExpiresAt: exp.Format(time.RFC3339),
 		Status: "active", MustChangePassword: generated, Email: body.Email,
 		Name: body.Name, Role: Role(body.Role), PasswordHash: hash, Salt: salt,
 	})
@@ -350,9 +370,202 @@ func (a *app) handlePatchAccount(w http.ResponseWriter, r *http.Request) {
 			}
 			clean["plan_id"] = v
 		}
+		if v, ok := patch["billing_cycle"].(string); ok {
+			vc := strings.ToLower(strings.TrimSpace(v))
+			if vc == "monthly" || vc == "yearly" || vc == "custom" || vc == "" {
+				clean["billing_cycle"] = vc
+			}
+		}
+		if v, ok := patch["expires_at"].(string); ok {
+			vs := strings.TrimSpace(v)
+			if vs == "" {
+				clean["expires_at"] = ""
+			} else if d, err := time.Parse("2006-01-02", vs); err == nil {
+				clean["expires_at"] = time.Date(d.Year(), d.Month(), d.Day(), 23, 59, 59, 0, time.UTC).Format(time.RFC3339)
+			} else if t, err := time.Parse(time.RFC3339, vs); err == nil {
+				clean["expires_at"] = t.UTC().Format(time.RFC3339)
+			} else {
+				writeError(w, r, http.StatusBadRequest, "validation", "expires_at must be YYYY-MM-DD or RFC3339")
+				return
+			}
+		}
 	}
 	updated, _ := a.store.UpdateUser(target.ID, clean)
+	if _, hasExp := clean["expires_at"]; hasExp {
+		a.enforceOverdueAccounts(r.Context())
+		if refreshed, ok := a.store.UserByID(target.ID); ok {
+			updated = refreshed
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": publicUser(updated)})
+}
+
+// suspendAccountResources puts all PHP websites and Apps owned by affected
+// accounts into HTTP 503 suspended status (or restores them when suspending=false).
+func (a *app) suspendAccountResources(ctx context.Context, affected map[string]bool, suspending bool) (int, int) {
+	siteCount, appCount := 0, 0
+	newStatus := "active"
+	if suspending {
+		newStatus = "suspended"
+	}
+	for _, site := range a.store.Websites() {
+		if !affected[site.OwnerID] {
+			continue
+		}
+		if a.prov != nil && site.Kind != "redirect" {
+			_ = a.prov.ApplySite(ctx, site.Domain, a.siteOpts(site, suspending))
+		}
+		_, _ = a.store.UpdateWebsite(site.ID, map[string]any{"status": newStatus})
+		siteCount++
+	}
+	for _, appRes := range a.store.Resources("apps") {
+		if !affected[appRes.OwnerID] {
+			continue
+		}
+		if a.prov != nil {
+			env, _ := decryptAppEnv(appRes)
+			spec := appSpecFromFields(
+				fieldStr(appRes, "slug"),
+				fieldStr(appRes, "name"),
+				fieldStr(appRes, "domain"),
+				fieldStr(appRes, "runtime"),
+				int(fieldInt(appRes, "port")),
+				fieldStr(appRes, "start_preset"),
+				env,
+			)
+			spec.ExtraDomains = fieldStrSlice(appRes, "extra_domains")
+			spec.OutputDir = fieldStr(appRes, "output_dir")
+			spec.RootDir = fieldStr(appRes, "root_dir")
+			spec.Redirects = redirectsFromField(appRes.Fields["redirects"])
+			spec.BlockedIPs = fieldStrSlice(appRes, "blocked_ips")
+			spec.RateLimit = fieldStr(appRes, "rate_limit")
+			spec.CPUPercent = int(fieldInt(appRes, "cpu_percent"))
+			spec.MemoryMB = int(fieldInt(appRes, "memory_mb"))
+			spec.TasksMax = int(fieldInt(appRes, "tasks_max"))
+			if suspending {
+				spec.MaintenanceMode = true
+				spec.MaintenanceMsg = "This account is suspended due to an overdue invoice."
+			} else {
+				spec.MaintenanceMode, _ = appRes.Fields["maintenance_mode"].(bool)
+				spec.MaintenanceMsg = fieldStr(appRes, "maintenance_msg")
+			}
+			_ = a.prov.ProvisionApp(ctx, spec)
+		}
+		a.store.UpdateResource("apps", appRes.ID, map[string]any{"status": newStatus})
+		appCount++
+	}
+	return siteCount, appCount
+}
+
+// isAccountBillingSuspended reports whether a non-admin account is past the
+// 3-day billing grace period (hosted sites/apps suspended, panel login still
+// allowed so the customer can open a billing/support ticket).
+func (a *app) isAccountBillingSuspended(ownerID string) bool {
+	u, ok := a.store.UserByID(ownerID)
+	if !ok || u.Role == RoleSuperAdmin || u.ExpiresAt == "" {
+		return false
+	}
+	exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+	if err != nil {
+		return false
+	}
+	return time.Now().UTC().Sub(exp) > 3*24*time.Hour
+}
+
+// enforceOverdueAccounts automatically suspends hosted PHP websites & Apps for
+// non-admin accounts that are more than 3 days past their expires_at due date,
+// while keeping panel login active so the customer can still open a Billing /
+// Support ticket to submit payment proof.
+func (a *app) enforceOverdueAccounts(ctx context.Context) {
+	now := time.Now().UTC()
+	grace := 3 * 24 * time.Hour
+	for _, u := range a.store.Users() {
+		if u.Role == RoleSuperAdmin || u.ExpiresAt == "" {
+			continue
+		}
+		exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+		if err != nil || now.Sub(exp) <= grace {
+			continue
+		}
+		affected := map[string]bool{u.ID: true}
+		if u.Role == RoleReseller {
+			for _, child := range a.store.Users() {
+				if child.ParentID == u.ID {
+					affected[child.ID] = true
+				}
+			}
+		}
+		// Only run provisioning if at least one site or app is still active.
+		hasActive := false
+		for _, s := range a.store.Websites() {
+			if affected[s.OwnerID] && s.Status != "suspended" {
+				hasActive = true
+				break
+			}
+		}
+		if !hasActive {
+			for _, ar := range a.store.Resources("apps") {
+				if affected[ar.OwnerID] && fieldStr(ar, "status") != "suspended" {
+					hasActive = true
+					break
+				}
+			}
+		}
+		if !hasActive {
+			continue
+		}
+		sites, apps := a.suspendAccountResources(ctx, affected, true)
+		a.job(u.OrganizationID, "account.auto_suspend", u.Email, "succeeded",
+			fmt.Sprintf("Overdue (>3d): %d website(s) and %d app(s) suspended (panel login kept open for billing support)", sites, apps))
+	}
+}
+
+// handleRenewAccount extends a customer/reseller subscription by +1 month or +1 year
+// after payment is received, and automatically reactivates suspended sites & apps.
+func (a *app) handleRenewAccount(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	target, ok := a.accountForActor(w, r)
+	if !ok {
+		return
+	}
+	if target.Role == RoleSuperAdmin || (actor.Role == RoleReseller && target.ID == actor.ID) {
+		writeError(w, r, http.StatusForbidden, "forbidden", "Cannot renew this account")
+		return
+	}
+	var body struct {
+		Period string `json:"period"` // monthly | yearly
+	}
+	_ = decodeJSON(w, r, &body)
+	period := strings.ToLower(strings.TrimSpace(body.Period))
+	if period != "yearly" {
+		period = "monthly"
+	}
+	now := time.Now().UTC()
+	base := now
+	if target.ExpiresAt != "" {
+		if parsed, err := time.Parse(time.RFC3339, target.ExpiresAt); err == nil && parsed.After(now) {
+			base = parsed
+		}
+	}
+	nextExp := base.AddDate(0, 1, 0)
+	label := "+1 month"
+	if period == "yearly" {
+		nextExp = base.AddDate(1, 0, 0)
+		label = "+1 year"
+	}
+	updated, _ := a.store.UpdateUser(target.ID, map[string]any{
+		"billing_cycle": period,
+		"expires_at":    nextExp.Format(time.RFC3339),
+		"status":        "active",
+	})
+	// Always reactivate any suspended PHP websites & Apps for this account on renewal.
+	a.suspendAccountResources(r.Context(), map[string]bool{target.ID: true}, false)
+	a.job(actor.OrganizationID, "account.renew", target.Email, "succeeded",
+		fmt.Sprintf("Extended %s (new due date: %s)", label, nextExp.Format("2006-01-02")))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":    publicUser(updated),
+		"message": fmt.Sprintf("Extended %s by %s — next due date: %s.", target.Email, label, nextExp.Format("Jan 2, 2006")),
+	})
 }
 
 func (a *app) handleAccountStatus(status string) http.HandlerFunc {
@@ -385,57 +598,21 @@ func (a *app) handleAccountStatus(status string) http.HandlerFunc {
 				}
 			}
 		}
-		count := 0
-		for _, site := range a.store.Websites() {
-			if !affected[site.OwnerID] {
-				continue
-			}
-			if a.prov != nil && site.Kind != "redirect" {
-				_ = a.prov.ApplySite(r.Context(), site.Domain, a.siteOpts(site, status == "suspended"))
-			}
-			_, _ = a.store.UpdateWebsite(site.ID, map[string]any{"status": map[bool]string{true: "suspended", false: "active"}[status == "suspended"]})
-			count++
-		}
-		// Cascade suspension/activation to deployed Apps owned by affected accounts too.
-		appCount := 0
-		suspending := status == "suspended"
-		for _, appRes := range a.store.Resources("apps") {
-			if !affected[appRes.OwnerID] {
-				continue
-			}
-			if a.prov != nil {
-				env, _ := decryptAppEnv(appRes)
-				spec := appSpecFromFields(
-					fieldStr(appRes, "slug"),
-					fieldStr(appRes, "name"),
-					fieldStr(appRes, "domain"),
-					fieldStr(appRes, "runtime"),
-					int(fieldInt(appRes, "port")),
-					fieldStr(appRes, "start_preset"),
-					env,
-				)
-				spec.ExtraDomains = fieldStrSlice(appRes, "extra_domains")
-				spec.OutputDir = fieldStr(appRes, "output_dir")
-				spec.RootDir = fieldStr(appRes, "root_dir")
-				spec.Redirects = redirectsFromField(appRes.Fields["redirects"])
-				spec.BlockedIPs = fieldStrSlice(appRes, "blocked_ips")
-				spec.RateLimit = fieldStr(appRes, "rate_limit")
-				spec.CPUPercent = int(fieldInt(appRes, "cpu_percent"))
-				spec.MemoryMB = int(fieldInt(appRes, "memory_mb"))
-				spec.TasksMax = int(fieldInt(appRes, "tasks_max"))
-				if suspending {
-					spec.MaintenanceMode = true
-					spec.MaintenanceMsg = "This account is currently suspended."
-				} else {
-					spec.MaintenanceMode, _ = appRes.Fields["maintenance_mode"].(bool)
-					spec.MaintenanceMsg = fieldStr(appRes, "maintenance_msg")
+		// Cascade to the account's websites & apps (skip reactivating sites/apps if
+		// the account is still >3 days overdue on billing — only unlock panel login).
+		count, appCount := 0, 0
+		if status == "suspended" {
+			count, appCount = a.suspendAccountResources(r.Context(), affected, true)
+		} else {
+			toActivate := map[string]bool{}
+			for uid := range affected {
+				if !a.isAccountBillingSuspended(uid) {
+					toActivate[uid] = true
 				}
-				_ = a.prov.ProvisionApp(r.Context(), spec)
 			}
-			a.store.UpdateResource("apps", appRes.ID, map[string]any{
-				"status": map[bool]string{true: "suspended", false: "active"}[suspending],
-			})
-			appCount++
+			if len(toActivate) > 0 {
+				count, appCount = a.suspendAccountResources(r.Context(), toActivate, false)
+			}
 		}
 		a.job(actor.OrganizationID, "account."+status, target.Email, "succeeded",
 			fmt.Sprintf("Account %s; %d website(s) and %d app(s) updated", status, count, appCount))

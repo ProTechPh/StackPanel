@@ -574,8 +574,13 @@ func (a *app) handleDeleteWebsite(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) handleWebsiteStatus(status string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		actor := userFrom(r.Context())
 		web, ok := a.websiteForUser(w, r)
 		if !ok {
+			return
+		}
+		if status == "active" && actor.Role != RoleSuperAdmin && a.isAccountBillingSuspended(web.OwnerID) {
+			writeError(w, r, http.StatusPaymentRequired, "billing_overdue", "This account is past due (>3 days overdue). Please settle payment via Support / Billing to reactivate websites.")
 			return
 		}
 		if a.prov != nil {

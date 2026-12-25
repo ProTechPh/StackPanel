@@ -8,6 +8,7 @@ import {
 } from "./api";
 import { SearchInput, StatStrip } from "./ui";
 import { StockIcon } from "./stock-icons";
+import { TermsModal } from "./terms-modal";
 import {
   PanelDomainCard, WebsiteAccessPanel, changeLoginEmail, extractWebsiteAccess,
   type WebsiteAccess, type WordPressState,
@@ -84,9 +85,10 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   const [plans, setPlans] = useState<Plan[]>(demo ? demoPlans : []);
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, run } = useRunner(demo, setMsg);
-  const [form, setForm] = useState({ name: "", email: "", password: "", role: roleFilter === "reseller" ? "reseller" : "customer", plan_id: roleFilter === "reseller" ? "plan_reseller_starter" : "plan_starter" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: roleFilter === "reseller" ? "reseller" : "customer", plan_id: roleFilter === "reseller" ? "plan_reseller_starter" : "plan_starter", billing_cycle: "monthly" });
   const [planForm, setPlanForm] = useState({ name: "", disk_gb: "5", bw_gb: "50", req_30d: "100000", websites: "1", apps: "2", databases: "2", email: "5", backups: "5", auto_backups: "1", customers: "0" });
   const [editPlan, setEditPlan] = useState<Plan | null>(null);
+  const [termsOpen, setTermsOpen] = useState(false);
   const [editPlanForm, setEditPlanForm] = useState({ name: "", disk_gb: "0", bw_gb: "0", req_30d: "0", websites: "0", apps: "0", databases: "0", email: "0", backups: "0", auto_backups: "1", customers: "0" });
   const [secret, setSecret] = useState("");
   const [query, setQuery] = useState("");
@@ -140,6 +142,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
       name: form.name.trim(), email: form.email.trim(),
       ...(form.password ? { password: form.password } : {}),
       role: actorIsReseller ? "customer" : form.role, plan_id: form.plan_id,
+      billing_cycle: form.billing_cycle,
     }), `Account ${form.email} created.`);
     if (res) {
       if (res.generated_password) setSecret(`Password for ${form.email}: ${res.generated_password}  (shown once — user must change it at first login)`);
@@ -192,7 +195,12 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
             <select value={form.plan_id} onChange={(e) => setForm({ ...form, plan_id: e.target.value })} className={inputCls}>
               {plans.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select></label>
-          <div className="flex items-end"><button className={btnPrimary} disabled={busy === "create"}>{busy === "create" ? "Creating…" : "Add account"}</button></div>
+          <label><span className={labelCls}>Billing cycle</span>
+            <select value={form.billing_cycle} onChange={(e) => setForm({ ...form, billing_cycle: e.target.value })} className={inputCls}>
+              <option value="monthly">Monthly (+1 month)</option>
+              <option value="yearly">Yearly (+1 year)</option>
+            </select></label>
+          <div className="flex items-end sm:col-span-2 lg:col-span-3"><button className={btnPrimary} disabled={busy === "create"}>{busy === "create" ? "Creating…" : "Add account"}</button></div>
         </form>
       </section>
 
@@ -222,10 +230,27 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
           <span className="ml-auto"><SearchInput value={query} onChange={setQuery} placeholder="Search name, email, role…" /></span>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-[13.5px]">
-            {tableHead(["Account", "Role", "Plan", "Websites", "Databases", "Status", "Actions"])}
+          <table className="w-full min-w-[980px] text-left text-[13.5px]">
+            {tableHead(["Account", "Role", "Plan", "Renewal / Due", "Websites", "Databases", "Status", "Actions"])}
             <tbody>
-              {shown.length ? shown.map((a) => (
+              {shown.length ? shown.map((a) => {
+                const expDate = a.expires_at ? new Date(a.expires_at) : null;
+                const daysLeft = expDate && !Number.isNaN(expDate.getTime())
+                  ? Math.ceil((expDate.getTime() - Date.now()) / 86400000)
+                  : null;
+                const dueTone = daysLeft === null ? "slate" : daysLeft <= 0 ? "red" : daysLeft <= 7 ? "amber" : "green";
+                const dueBadge = daysLeft === null
+                  ? "No due date"
+                  : daysLeft <= -30
+                    ? `Termination Eligible (${Math.abs(daysLeft)}d)`
+                    : daysLeft <= -4
+                      ? `Overdue ${Math.abs(daysLeft)}d (Suspended)`
+                      : daysLeft <= 0
+                        ? `Grace (${Math.abs(daysLeft)}d overdue)`
+                        : daysLeft <= 7
+                          ? `Due in ${daysLeft}d`
+                          : `${daysLeft}d left`;
+                return (
                 <tr key={a.id} className="border-b border-slate-900/5 last:border-0 hover:bg-sand-50 dark:border-white/5 dark:hover:bg-white/[.03]">
                   <td className={tdCls}><div className="font-semibold">{a.name}</div>
                     <div className="text-[12px] text-slate-500 dark:text-slate-400">{a.email}</div></td>
@@ -251,11 +276,48 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                       </select>
                     )}
                   </td>
+                  <td className={tdCls}>
+                    {a.role === "super_admin" ? "—" : (
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-1.5">
+                          <Badge tone={dueTone}>{dueBadge}</Badge>
+                          {a.billing_cycle && <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400">{a.billing_cycle}</span>}
+                        </div>
+                        <input
+                          type="date"
+                          aria-label={`Custom expiry date for ${a.email}`}
+                          disabled={busy === `exp-${a.id}` || (actorIsReseller && a.id === currentUser?.id)}
+                          value={expDate && !Number.isNaN(expDate.getTime()) ? expDate.toISOString().slice(0, 10) : ""}
+                          onChange={async (e) => {
+                            const val = e.target.value;
+                            if (await run(`exp-${a.id}`, () => api.patchAccount(a.id, { expires_at: val, billing_cycle: val ? "custom" : "" }), val ? `Due date for ${a.email} set to ${val}.` : `Cleared due date for ${a.email}.`)) {
+                              void load();
+                            }
+                          }}
+                          className="rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2 py-0.5 font-mono text-[11.5px] text-[var(--ds-gray-1000)] outline-none hover:border-[var(--ds-gray-500)] focus:border-[var(--ds-gray-1000)]"
+                        />
+                      </div>
+                    )}
+                  </td>
                   <td className={`${tdCls} tabular-nums`}>{a.websites_count ?? 0}</td>
                   <td className={`${tdCls} tabular-nums`}>{a.databases_count ?? 0}</td>
                   <td className={tdCls}><Badge tone={a.status === "active" ? "green" : "amber"}>{a.status}</Badge></td>
                   <td className={tdCls}>
                     <div className="flex flex-wrap gap-1.5">
+                      {a.role !== "super_admin" && a.id !== currentUser?.id && (
+                        <>
+                          <button className={btnGhost} disabled={busy === `ren-m-${a.id}`}
+                            title="Mark paid & extend by +1 month"
+                            onClick={async () => {
+                              if (await run(`ren-m-${a.id}`, () => api.renewAccount(a.id, "monthly"), `Extended ${a.email} by +1 month.`)) void load();
+                            }}>+1 Mo</button>
+                          <button className={btnGhost} disabled={busy === `ren-y-${a.id}`}
+                            title="Mark paid & extend by +1 year"
+                            onClick={async () => {
+                              if (await run(`ren-y-${a.id}`, () => api.renewAccount(a.id, "yearly"), `Extended ${a.email} by +1 year.`)) void load();
+                            }}>+1 Yr</button>
+                        </>
+                      )}
                       {(a.role === "customer" || (a.role === "reseller" && !actorIsReseller)) && a.id !== currentUser?.id && (
                         <button className={btnGhost} disabled={loginAsBusy === a.id}
                           title={`See the panel as ${a.email} (audit-logged)`}
@@ -283,17 +345,24 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                     </div>
                   </td>
                 </tr>
-              )) : emptyRow(7, query ? `No account matches “${query.trim()}”.` : "No accounts yet. Add the first customer above.")}
+              );
+              }) : emptyRow(8, query ? `No account matches “${query.trim()}”.` : "No accounts yet. Add the first customer above.")}
             </tbody>
           </table>
         </div>
       </section>
 
       <section className={`${card} overflow-hidden`}>
-        <div className="p-5 pb-3">
-          <h2 className="text-[15px] font-bold">Hosting plans</h2>
-          <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">Website/database/email limits are enforced. Disk and bandwidth are measured per website (Websites → Usage). 0 = unlimited.{actorIsReseller ? " Plans are managed by the server admin — you can assign them to your customers above." : ""}</p>
+        <div className="flex flex-wrap items-start justify-between gap-2 p-5 pb-3">
+          <div>
+            <h2 className="text-[15px] font-bold">Hosting plans</h2>
+            <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">Website/database/email limits are enforced. Disk and bandwidth are measured per website (Websites → Usage). 0 = unlimited (subject to Fair Use).{actorIsReseller ? " Plans are managed by the server admin — you can assign them to your customers above." : ""}</p>
+          </div>
+          <button type="button" onClick={() => setTermsOpen(true)} className={btnGhost}>
+            Terms &amp; Fair Use Policy
+          </button>
         </div>
+        <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[1140px] text-left text-[13.5px]">
             {tableHead(["Plan", "Accounts", "Disk", "Transfer", "Req / 30d", "Websites", "Apps", "Databases", "Email", "Backups", "Auto Backup", "Max Customers", ""])}

@@ -33,7 +33,8 @@ export interface Website {
 }
 export interface Account {
   id: string; name: string; email: string; role: string; status: string;
-  plan_id?: string; parent_id?: string; must_change_password?: boolean;
+  plan_id?: string; billing_cycle?: string; expires_at?: string;
+  parent_id?: string; must_change_password?: boolean;
   websites_count?: number; databases_count?: number;
 }
 export interface Plan {
@@ -869,6 +870,7 @@ export const api = {
     request<ApiResponse<Account>>(`/api/v1/accounts/${enc(id)}`, { method: "PATCH", ...json(body) }),
   suspendAccount: (id: string) => request<ApiResponse<Account>>(`/api/v1/accounts/${enc(id)}/suspend`, { method: "POST", ...json({}) }),
   activateAccount: (id: string) => request<ApiResponse<Account>>(`/api/v1/accounts/${enc(id)}/activate`, { method: "POST", ...json({}) }),
+  renewAccount: (id: string, period: "monthly" | "yearly") => request<ApiResponse<Account>>(`/api/v1/accounts/${enc(id)}/renew`, { method: "POST", ...json({ period }) }),
   deleteAccount: (id: string) => request<ApiResponse<unknown>>(`/api/v1/accounts/${enc(id)}`, { method: "DELETE" }),
   resetAccountPassword: (id: string) =>
     request<ApiResponse<unknown> & { generated_password?: string }>(`/api/v1/accounts/${enc(id)}/reset-password`, { method: "POST", ...json({}) }),

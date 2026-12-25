@@ -164,6 +164,7 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/accounts/{id}", adminReseller(a.handleDeleteAccount))
 	mux.HandleFunc("POST /api/v1/accounts/{id}/suspend", adminReseller(a.handleAccountStatus("suspended")))
 	mux.HandleFunc("POST /api/v1/accounts/{id}/activate", adminReseller(a.handleAccountStatus("active")))
+	mux.HandleFunc("POST /api/v1/accounts/{id}/renew", adminReseller(a.handleRenewAccount))
 	mux.HandleFunc("POST /api/v1/accounts/{id}/reset-password", adminReseller(a.handleResetAccountPassword))
 	mux.HandleFunc("POST /api/v1/accounts/{id}/impersonate", adminReseller(a.handleImpersonate))
 	mux.HandleFunc("GET /api/v1/users", auth(a.handleListAccounts))
@@ -601,6 +602,7 @@ func main() {
 		// records for websites created before rc6 (idempotent).
 		go a.backfillOnStartupRC6(context.Background())
 		go a.ensureNginxBuiltinConfs(context.Background())
+		go a.enforceOverdueAccounts(context.Background())
 		a.startMonitoringLoop()
 		go func() { // v0.6.0 scheduled backups ticker
 			t := time.NewTicker(time.Minute)
@@ -610,6 +612,7 @@ func main() {
 					a.runDueBackupSchedules(context.Background())
 				}
 				a.runDueProjectCrons(context.Background())
+				a.enforceOverdueAccounts(context.Background())
 			}
 		}()
 	}
