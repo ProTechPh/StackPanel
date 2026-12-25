@@ -743,10 +743,83 @@ func validateBranch(b string) error {
 	return nil
 }
 
+// sanitizeRepoURL validates and reconstructs a canonical HTTPS Git URL from an
+// allowlisted host (github.com, gitlab.com, bitbucket.org) so no flag/host
+// injection can reach git clone.
+func sanitizeRepoURL(raw string) (string, error) {
+	if err := validateRepoURL(raw); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return "", err
+	}
+	var host string
+	switch u.Host {
+	case "github.com":
+		host = "github.com"
+	case "gitlab.com":
+		host = "gitlab.com"
+	case "bitbucket.org":
+		host = "bitbucket.org"
+	default:
+		return "", fmt.Errorf("repo_url host must be github.com, gitlab.com or bitbucket.org")
+	}
+	return "https://" + host + u.Path, nil
+}
+
+func sanitizeBranch(raw string) (string, error) {
+	if err := validateBranch(raw); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.Grow(len(raw))
+	for i := 0; i < len(raw); i++ {
+		c := raw[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '-' || c == '/' {
+			b.WriteByte(c)
+		}
+	}
+	out := b.String()
+	if out != raw {
+		return "", fmt.Errorf("invalid branch name %q", raw)
+	}
+	return out, nil
+}
+
+func (p *Provisioner) validateDeployBaseDir(baseDir string) (string, error) {
+	clean, err := filepath.Abs(filepath.Clean(baseDir))
+	if err != nil {
+		return "", fmt.Errorf("invalid deploy base directory: %w", err)
+	}
+	for _, root := range []string{p.v6().AppRoot, p.cfg.WebRoot} {
+		if root == "" {
+			continue
+		}
+		absRoot, err := filepath.Abs(filepath.Clean(root))
+		if err != nil {
+			continue
+		}
+		if strings.HasPrefix(clean, absRoot+string(os.PathSeparator)) {
+			return clean, nil
+		}
+	}
+	return "", fmt.Errorf("deploy directory %q is outside allowed app/web roots", clean)
+}
+
 // buildPresetArgv resolves a build preset to arg arrays run inside the
 // release directory. pip-requirements uses (and first creates) the app venv.
 func (p *Provisioner) buildPresetCommands(preset, baseDir, releaseDir string) [][]string {
 	cfg := p.v6()
+	cleanBase, err := p.validateDeployBaseDir(baseDir)
+	if err != nil {
+		return nil
+	}
+	cleanRel, err := filepath.Abs(filepath.Clean(releaseDir))
+	if err != nil || !strings.HasPrefix(cleanRel, cleanBase+string(os.PathSeparator)) {
+		return nil
+	}
 	switch preset {
 	case "npm-ci":
 		return [][]string{{cfg.NpmBin, "ci"}}
@@ -754,7 +827,7 @@ func (p *Provisioner) buildPresetCommands(preset, baseDir, releaseDir string) []
 		return [][]string{{cfg.NpmBin, "install", "--omit=dev"}}
 	case "npm-build":
 		installCmd := []string{cfg.NpmBin, "ci"}
-		if _, err := os.Stat(filepath.Join(releaseDir, "package-lock.json")); err != nil {
+		if _, err := os.Stat(filepath.Join(cleanRel, "package-lock.json")); err != nil {
 			installCmd = []string{cfg.NpmBin, "install"}
 		}
 		return [][]string{installCmd, {cfg.NpmBin, "run", "build"}}
@@ -833,7 +906,8 @@ func (p *Provisioner) DeployGitWithEnv(ctx context.Context, baseDir, repoURL, br
 // runs the build preset with appEnv injected, invokes onLog after each step
 // for live Build Logs UI, and atomically repoints `current`.
 func (p *Provisioner) DeployGitLive(ctx context.Context, baseDir, repoURL, branch, buildPreset string, appEnv map[string]string, onLog func(string)) (release, previous, logTail string, err error) {
-	if err := validateRepoURL(repoURL); err != nil {
+	safeRepo, err := sanitizeRepoURL(repoURL)
+	if err != nil {
 		return "", "", "", err
 	}
 	if err := validateBranch(branch); err != nil {
@@ -842,6 +916,12 @@ func (p *Provisioner) DeployGitLive(ctx context.Context, baseDir, repoURL, branc
 	if !validBuildPreset(buildPreset) {
 		return "", "", "", fmt.Errorf("build_preset must be one of: none, npm-ci, npm-install, npm-build, npm-install-build, bun-build, pip-requirements, go-build, ruby-bundle, composer-install")
 	}
+	cleanBase, err := p.validateDeployBaseDir(baseDir)
+	if err != nil {
+		return "", "", "", err
+	}
+	baseDir = cleanBase
+	repoURL = safeRepo
 	cfg := p.v6()
 	if !binAvailable(cfg.GitBin) {
 		return "", "", "", fmt.Errorf("git is not installed on this server (STACK_GIT_BIN=%s) — install git to use deployments", cfg.GitBin)

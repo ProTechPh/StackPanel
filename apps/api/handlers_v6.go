@@ -2292,14 +2292,29 @@ func (a *app) handleDetectAppRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = os.RemoveAll(tmpDir) }()
 
+	safeURL, err := sanitizeRepoURL(rawURL)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+		return
+	}
+	rawURL = safeURL
+	safeBranch := ""
+	if branch != "" {
+		sb, err := sanitizeBranch(branch)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+		safeBranch = sb
+	}
 	tctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	args := []string{"clone", "--depth", "1", "--single-branch"}
-	if branch != "" {
-		args = append(args, "--branch", branch)
+	if safeBranch != "" {
+		args = append(args, "--branch", safeBranch)
 	}
-	args = append(args, rawURL, tmpDir)
-	cmd := exec.CommandContext(tctx, gitBin, args...)
+	args = append(args, "--", rawURL, tmpDir)
+	cmd := exec.CommandContext(tctx, gitBin, args...) // #nosec G204 -- gitBin is server-configured; rawURL is allowlisted https://github.com|gitlab.com|bitbucket.org and preceded by "--"
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		writeError(w, r, http.StatusBadGateway, "clone_failed",
