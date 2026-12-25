@@ -260,6 +260,11 @@ server {
 	if sockOverride != "" {
 		sock = sockOverride
 	}
+	siteDir := p.siteDir(domain)
+	logFmt := ""
+	if _, err := os.Stat("/etc/nginx/conf.d/stackpanel-analytics.conf"); err == nil {
+		logFmt = " stackpanel_combined"
+	}
 	return fmt.Sprintf(`# Managed by StackPanel — do not edit manually.
 server {
     listen 80;
@@ -267,9 +272,10 @@ server {
     server_name %s www.%s;
     root %s;
     index index.php index.html;
-    access_log %s/access.log;
+    access_log %s/access.log%s;
     error_log %s/error.log;
     client_max_body_size 100m;
+    include %s/nginx-extras*.conf;
 
     location / {
         try_files $uri $uri/ /index.php?$query_string;
@@ -284,7 +290,7 @@ server {
     }
     location ~ /\.ht { deny all; }
 }
-`, domain, domain, doc, logs, logs, sock)
+`, domain, domain, doc, logs, logFmt, logs, siteDir, sock)
 }
 
 func (p *Provisioner) phpPool(domain string) string {

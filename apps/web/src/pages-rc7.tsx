@@ -14,6 +14,10 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
+  ArrowUp, FilePlus, FolderPlus, FolderUp, Home, MoreHorizontal,
+  Pencil, RefreshCw, Search, Star, Trash2, Upload,
+} from "lucide-react";
+import {
   api, demoFiles,
   type FileEntry, type FileProperties, type TrashItem, type Website,
 } from "./api";
@@ -619,10 +623,10 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
           <h2 className="text-[22px] font-extrabold tracking-tight">File Manager</h2>
           <p className={noteCls}>{site ? `${site.domain} · public_html` : "Website files"} — upload, edit, organise. Delete goes to Trash first.</p>
         </div>
-        <button className={btnAccent} onClick={() => fileInput.current?.click()}>⬆ Upload files</button>
-        <button className={btnGhost} onClick={() => folderInput.current?.click()}>⬆ Upload folder</button>
-        <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-file" }); setPromptValue(""); }}>+ New file</button>
-        <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-folder" }); setPromptValue(""); }}>+ New folder</button>
+        <button className={btnAccent} onClick={() => fileInput.current?.click()}><Upload size={14} strokeWidth={1.75} /> Upload files</button>
+        <button className={btnGhost} onClick={() => folderInput.current?.click()}><FolderUp size={14} strokeWidth={1.75} /> Upload folder</button>
+        <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-file" }); setPromptValue(""); }}><FilePlus size={14} strokeWidth={1.75} /> New file</button>
+        <button className={btnGhost} onClick={() => { setPrompt({ kind: "new-folder" }); setPromptValue(""); }}><FolderPlus size={14} strokeWidth={1.75} /> New folder</button>
         <input ref={fileInput} type="file" multiple hidden
           onChange={(e) => { if (e.target.files) void uploadFiles(e.target.files); e.target.value = ""; }} />
         <input ref={folderInput} type="file" multiple hidden
@@ -689,8 +693,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
             }}>
             {/* Toolbar */}
             <div className="flex flex-wrap items-center gap-1 border-b border-slate-900/[.06] px-3 py-2 dark:border-white/10">
-              <button className={toolbarBtn} disabled={!path || trashMode} onClick={() => navigate(parentOf(path))} title="Up one folder (Backspace)">↑ Up</button>
-              <button className={toolbarBtn} onClick={() => (trashMode ? void loadTrash() : void load(path))} title="Refresh">↻ Refresh</button>
+              <button className={toolbarBtn} disabled={!path || trashMode} onClick={() => navigate(parentOf(path))} title="Up one folder (Backspace)"><ArrowUp size={13} strokeWidth={1.75} /> Up</button>
+              <button className={toolbarBtn} onClick={() => (trashMode ? void loadTrash() : void load(path))} title="Refresh"><RefreshCw size={13} strokeWidth={1.75} /> Refresh</button>
               <span className="mx-1 h-5 w-px bg-slate-900/10 dark:bg-white/15" />
               <button className={toolbarBtn} disabled={!selectedEntries.length} onClick={() => copyCut("copy")}>Copy</button>
               <button className={toolbarBtn} disabled={!selectedEntries.length} onClick={() => copyCut("cut")}>Cut</button>
@@ -718,7 +722,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                   <input value={searchQ} onChange={(e) => runSearch(e.target.value)}
                     placeholder="Search all files…" aria-label="Search files recursively"
                     className="w-[190px] rounded-lg bg-white py-1.5 pl-8 pr-3 text-[13px] ring-1 ring-slate-900/10 outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-mint-500 dark:bg-white/[.05] dark:ring-white/15" />
-                  <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400">⌕</span>
+                  <Search size={13} strokeWidth={1.75} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--ds-gray-700)]" />
                   {searching && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] text-slate-400">…</span>}
                 </div>
                 <div className="flex overflow-hidden rounded-md border border-[var(--ds-gray-alpha-400)]">
@@ -735,7 +739,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
             {/* Breadcrumb */}
             <div className="flex flex-wrap items-center gap-1 border-b border-slate-900/[.06] bg-sand-50/60 px-4 py-2 text-[13px] dark:border-white/10 dark:bg-white/[.02]">
               {trashMode ? (
-                <span className="font-bold">🗑 Trash — restore or delete permanently</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold"><Trash2 size={14} strokeWidth={1.75} /> Trash — restore or delete permanently</span>
               ) : searchResults ? (
                 <span className="font-bold">Search results for “{searchQ}” <span className="font-semibold text-slate-500">({searchResults.length} found in all folders)</span>
                   <button className="ml-2 font-bold text-pine-700 hover:underline dark:text-mint-400" onClick={() => { setSearchQ(""); setSearchResults(null); }}>Clear</button>
@@ -751,8 +755,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                 </form>
               ) : (
                 <>
-                  <button className="rounded-md px-1.5 py-0.5 font-bold hover:bg-slate-900/[.05] dark:hover:bg-white/10" onClick={() => navigate("")}>
-                    🏠 {site?.domain ?? "Home"}
+                  <button className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 font-semibold hover:bg-[var(--ds-gray-alpha-100)]" onClick={() => navigate("")}>
+                    <Home size={13} strokeWidth={1.75} /> {site?.domain ?? "Home"}
                   </button>
                   {crumbs.map((c, i) => (
                     <span key={i} className="flex items-center gap-1">
@@ -761,11 +765,11 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                         onClick={() => navigate(crumbs.slice(0, i + 1).join("/"))}>{c}</button>
                     </span>
                   ))}
-                  <button className="ml-2 rounded-md px-1.5 py-0.5 text-[12px] font-semibold text-slate-400 hover:text-ink dark:hover:text-white"
-                    title="Type a path" onClick={() => { setPathDraft(path); setPathEditing(true); }}>✎ path</button>
+                  <button className="ml-2 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]"
+                    title="Type a path" onClick={() => { setPathDraft(path); setPathEditing(true); }}><Pencil size={12} strokeWidth={1.75} /> path</button>
                   {path && !bookmarks.includes(path) && (
-                    <button className="rounded-md px-1.5 py-0.5 text-[12px] font-semibold text-slate-400 hover:text-ink dark:hover:text-white"
-                      onClick={() => { setBookmarks([...bookmarks, path]); toast.ok("Folder bookmarked."); }}>☆ bookmark</button>
+                    <button className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-medium text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]"
+                      onClick={() => { setBookmarks([...bookmarks, path]); toast.ok("Folder bookmarked."); }}><Star size={12} strokeWidth={1.75} /> bookmark</button>
                   )}
                   <span className="ml-auto text-[12px] font-semibold text-slate-400">
                     {selected.size ? `${selected.size} selected` : `${shown.length} items`}
@@ -844,8 +848,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                     sub={searchResults ? `No file or folder matches “${searchQ}”. Try a shorter search.` : "Drag & drop files or folders here, or use Upload / New file / New folder above."}
                     action={!searchResults ? (
                       <div className="flex flex-wrap justify-center gap-2">
-                        <button className={btnPrimary} onClick={() => fileInput.current?.click()}>⬆ Upload files</button>
-                        <button className={btnGhost} onClick={() => folderInput.current?.click()}>⬆ Upload folder</button>
+                        <button className={btnPrimary} onClick={() => fileInput.current?.click()}><Upload size={14} strokeWidth={1.75} /> Upload files</button>
+                        <button className={btnGhost} onClick={() => folderInput.current?.click()}><FolderUp size={14} strokeWidth={1.75} /> Upload folder</button>
                       </div>
                     ) : undefined} />
                 </div>
@@ -898,8 +902,8 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
                           <td className="whitespace-nowrap px-3 py-2 font-mono text-[12.5px] text-slate-500 dark:text-slate-400">{modeText(e)}</td>
                           <td className="whitespace-nowrap px-3 py-2 text-slate-500 dark:text-slate-400">—</td>
                           <td className="px-3 py-2">
-                            <button aria-label={`Actions for ${e.name}`} className="rounded-md px-2 py-1 font-bold text-slate-400 hover:bg-slate-900/[.05] hover:text-ink dark:hover:bg-white/10 dark:hover:text-white"
-                              onClick={(ev) => { ev.stopPropagation(); setMenu({ entry: e, x: ev.clientX - 190, y: ev.clientY }); }}>⋯</button>
+                            <button aria-label={`Actions for ${e.name}`} className="rounded-md px-2 py-1 text-[var(--ds-gray-700)] hover:bg-[var(--ds-gray-alpha-100)] hover:text-[var(--ds-gray-1000)]"
+                              onClick={(ev) => { ev.stopPropagation(); setMenu({ entry: e, x: ev.clientX - 190, y: ev.clientY }); }}><MoreHorizontal size={15} strokeWidth={1.75} /></button>
                           </td>
                         </tr>
                       ))}

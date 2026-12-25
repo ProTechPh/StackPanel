@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -185,6 +186,8 @@ type siteControls struct {
 	DirectoryPrivacy []dirPrivacyRule  `json:"directory_privacy"`
 	ErrorPages       map[string]string `json:"error_pages"` // "403", "404", "500", "503" -> HTML
 	BlockedIPs       []string          `json:"blocked_ips"`
+	Redirects        []projectRedirect `json:"redirects"`
+	RateLimit        string            `json:"rate_limit"` // off | relaxed | normal | strict
 	HotlinkEnabled   bool              `json:"hotlink_enabled"`
 	HotlinkAllowed   []string          `json:"hotlink_allowed"`
 	HotlinkExts      string            `json:"hotlink_exts"`
@@ -287,18 +290,33 @@ func (a *app) applySiteControlsToDisk(ctx context.Context, domain string, c site
 		if msg == "" {
 			msg = "We are currently performing scheduled maintenance. Please check back shortly."
 		}
-		maintHTML := fmt.Sprintf(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance — %s</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#fafafa;color:#171717;padding:24px}.card{max-width:480px;background:#fff;border:1px solid #e5e5e5;border-radius:12px;padding:32px;text-align:center}h1{margin:0 0 12px;font-size:20px}p{margin:0;color:#666;line-height:1.6;font-size:14px}</style></head><body><div class="card"><h1>Maintenance in progress</h1><p>%s</p></div></body></html>`,
+		maintHTML := fmt.Sprintf(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Maintenance — %s</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#0a0a0a;color:#ededed;padding:24px}.card{max-width:480px;background:#111;border:1px solid #262626;border-radius:12px;padding:32px;text-align:center}h1{margin:0 0 12px;font-size:20px;font-weight:600}p{margin:0;color:#a1a1a1;line-height:1.6;font-size:14px}</style></head><body><div class="card"><h1>Maintenance in progress</h1><p>%s</p></div></body></html>`,
 			htmlEscape(domain), htmlEscape(msg))
-		_ = os.WriteFile(filepath.Join(errDir, "maintenance.html"), []byte(maintHTML), 0o644)
+		_ = os.Chmod(errDir, 0o755)
+		maintFile := filepath.Join(errDir, "maintenance.html")
+		_ = os.WriteFile(maintFile, []byte(maintHTML), 0o644)
+		_ = os.Chmod(maintFile, 0o644)
 		conf.WriteString("error_page 503 /__stack_maintenance.html;\n")
-		conf.WriteString(fmt.Sprintf("location = /__stack_maintenance.html { alias %s/maintenance.html; internal; }\n", errDir))
-		conf.WriteString("if ($request_uri != /__stack_maintenance.html) { return 503; }\n")
+		conf.WriteString(fmt.Sprintf("location = /__stack_maintenance.html { alias %s; internal; }\n", maintFile))
+		conf.WriteString("if ($uri != /__stack_maintenance.html) { return 503; }\n")
 	}
 
-	// 2. IP Blocker
+	// 2. IP Blocker, Redirects & Layer-7 Rate Limit
+	if rl := nginxRateLimitSnippet(c.RateLimit); rl != "" {
+		conf.WriteString(strings.TrimSpace(rl) + "\n")
+	}
 	for _, ip := range c.BlockedIPs {
 		if validIPOrCIDR(ip) {
 			conf.WriteString(fmt.Sprintf("deny %s;\n", strings.TrimSpace(ip)))
+		}
+	}
+	for _, rd := range c.Redirects {
+		code := rd.Code
+		if code != 301 && code != 302 {
+			code = 301
+		}
+		if safeRedirectPathRe.MatchString(rd.From) && rd.To != "" {
+			conf.WriteString(fmt.Sprintf("location = %s { return %d %s; }\n", rd.From, code, rd.To))
 		}
 	}
 
@@ -316,7 +334,9 @@ func (a *app) applySiteControlsToDisk(ctx context.Context, domain string, c site
 			continue
 		}
 		file := filepath.Join(errDir, code+".html")
+		_ = os.Chmod(errDir, 0o755)
 		_ = os.WriteFile(file, []byte(html), 0o644)
+		_ = os.Chmod(file, 0o644)
 		conf.WriteString(fmt.Sprintf("error_page %s /__stack_err_%s.html;\n", code, code))
 		conf.WriteString(fmt.Sprintf("location = /__stack_err_%s.html { alias %s; internal; }\n", code, file))
 	}
@@ -383,6 +403,19 @@ func (a *app) applySiteControlsToDisk(ctx context.Context, domain string, c site
 	extrasPath := filepath.Join(siteDir, "nginx-extras.conf")
 	if err := os.WriteFile(extrasPath, []byte(conf.String()), 0o644); err != nil {
 		return err
+	}
+	_ = os.Chmod(extrasPath, 0o644)
+	// Ensure legacy vhosts created without nginx-extras*.conf include it.
+	vhostPath := filepath.Join(a.prov.cfg.NginxAvailable, a.prov.vhostName(domain))
+	if rawVhost, err := os.ReadFile(vhostPath); err == nil {
+		vs := string(rawVhost)
+		if !strings.Contains(vs, "nginx-extras") {
+			incLine := fmt.Sprintf("    include %s/nginx-extras*.conf;\n", siteDir)
+			if idx := strings.Index(vs, "location / {"); idx >= 0 {
+				vs = vs[:idx] + incLine + "\n    " + vs[idx:]
+				_ = os.WriteFile(vhostPath, []byte(vs), 0o644)
+			}
+		}
 	}
 	return a.prov.reloadNginx(ctx)
 }
@@ -722,6 +755,7 @@ func (a *app) handleDiskUsageBreakdown(w http.ResponseWriter, r *http.Request) {
 }
 
 type analyticsHit struct {
+	Domain string `json:"domain,omitempty"`
 	IP     string `json:"ip"`
 	Time   string `json:"time"`
 	Method string `json:"method"`
@@ -735,33 +769,238 @@ type analyticsBucket struct {
 	Count int    `json:"count"`
 }
 
+type analyticsPoint struct {
+	Label    string `json:"label"`
+	Visitors int    `json:"visitors"`
+	Views    int    `json:"views"`
+	Bytes    int64  `json:"bytes"`
+}
+
 type websiteAnalytics struct {
 	Domain         string            `json:"domain"`
+	Range          string            `json:"range"`
+	WebsitesCount  int               `json:"websites_count"`
+	OnlineNow      int               `json:"online_now"`
 	TotalRequests  int               `json:"total_requests"`
 	UniqueVisitors int               `json:"unique_visitors"`
+	BounceRate     int               `json:"bounce_rate"`
 	TotalBytes     int64             `json:"total_bytes"`
 	Status2xx      int               `json:"status_2xx"`
 	Status3xx      int               `json:"status_3xx"`
 	Status4xx      int               `json:"status_4xx"`
 	Status5xx      int               `json:"status_5xx"`
+	Series         []analyticsPoint  `json:"series"`
 	TopPaths       []analyticsBucket `json:"top_paths"`
+	TopHostnames   []analyticsBucket `json:"top_hostnames"`
+	TopReferrers   []analyticsBucket `json:"top_referrers"`
 	TopIPs         []analyticsBucket `json:"top_ips"`
+	Countries      []analyticsBucket `json:"countries"`
+	Devices        []analyticsBucket `json:"devices"`
+	Browsers       []analyticsBucket `json:"browsers"`
+	OS             []analyticsBucket `json:"os"`
 	Recent         []analyticsHit    `json:"recent"`
 }
 
-var nginxCombinedRe = regexp.MustCompile(`^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d{3}) (\d+)`)
+var nginxCombinedRe = regexp.MustCompile(`^(\S+) \S+ \S+ \[([^\]]+)\] "(\S+) (\S+) [^"]*" (\d{3}) (\d+)(?: "([^"]*)" "([^"]*)")?(?: "([^"]*)")?`)
 
-func parseNginxAccessLog(domain string, r io.Reader) websiteAnalytics {
-	out := websiteAnalytics{
-		Domain:   domain,
-		TopPaths: []analyticsBucket{},
-		TopIPs:   []analyticsBucket{},
-		Recent:   []analyticsHit{},
+var countryNames = map[string]string{
+	"PH": "Philippines", "US": "United States", "SG": "Singapore", "JP": "Japan",
+	"GB": "United Kingdom", "AU": "Australia", "CA": "Canada", "DE": "Germany",
+	"FR": "France", "IN": "India", "ID": "Indonesia", "MY": "Malaysia",
+	"TH": "Thailand", "VN": "Vietnam", "KR": "South Korea", "TW": "Taiwan",
+	"HK": "Hong Kong", "CN": "China", "NL": "Netherlands", "BR": "Brazil",
+	"ES": "Spain", "IT": "Italy", "MX": "Mexico", "AE": "United Arab Emirates",
+	"SA": "Saudi Arabia", "NZ": "New Zealand", "SE": "Sweden", "CH": "Switzerland",
+	"PL": "Poland", "RU": "Russia", "ZA": "South Africa", "IE": "Ireland",
+}
+
+func isoCountryName(code string) string {
+	code = strings.ToUpper(strings.TrimSpace(code))
+	if code == "" || code == "-" || code == "XX" || code == "T1" {
+		return ""
 	}
-	ipCounts := map[string]int{}
-	pathCounts := map[string]int{}
-	var recent []analyticsHit
+	if name, ok := countryNames[code]; ok {
+		return name + " (" + code + ")"
+	}
+	if len(code) == 2 {
+		return code
+	}
+	return ""
+}
 
+var geoIPCache sync.Map // ip -> country display string
+
+func isPrivateOrLocalIPStr(ipStr string) bool {
+	ip := net.ParseIP(strings.TrimSpace(ipStr))
+	if ip == nil {
+		return true
+	}
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast()
+}
+
+func lookupCountryForIP(ipStr string, budget *int) string {
+	ipStr = strings.TrimSpace(ipStr)
+	if ipStr == "" || isPrivateOrLocalIPStr(ipStr) {
+		return "Local / Private"
+	}
+	if v, ok := geoIPCache.Load(ipStr); ok {
+		return v.(string)
+	}
+	if budget != nil && *budget <= 0 {
+		return "Unknown"
+	}
+	if budget != nil {
+		*budget--
+	}
+	client := &http.Client{Timeout: 1200 * time.Millisecond}
+	resp, err := client.Get("http://ip-api.com/json/" + ipStr + "?fields=status,country,countryCode")
+	if err != nil {
+		return "Unknown"
+	}
+	defer resp.Body.Close()
+	var parsed struct {
+		Status      string `json:"status"`
+		Country     string `json:"country"`
+		CountryCode string `json:"countryCode"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&parsed); err != nil || parsed.Status != "success" || parsed.Country == "" {
+		geoIPCache.Store(ipStr, "Unknown")
+		return "Unknown"
+	}
+	label := parsed.Country
+	if parsed.CountryCode != "" {
+		label += " (" + strings.ToUpper(parsed.CountryCode) + ")"
+	}
+	geoIPCache.Store(ipStr, label)
+	return label
+}
+
+func classifyUA(ua string) (device, browser, osName string) {
+	l := strings.ToLower(ua)
+	switch {
+	case l == "" || strings.Contains(l, "bot") || strings.Contains(l, "spider") || strings.Contains(l, "crawl") || strings.Contains(l, "curl") || strings.Contains(l, "wget"):
+		device = "Bot / CLI"
+	case strings.Contains(l, "ipad") || strings.Contains(l, "tablet"):
+		device = "Tablet"
+	case strings.Contains(l, "mobile") || strings.Contains(l, "iphone") || strings.Contains(l, "android"):
+		device = "Mobile"
+	default:
+		device = "Desktop"
+	}
+	switch {
+	case strings.Contains(l, "edg/") || strings.Contains(l, "edge/"):
+		browser = "Edge"
+	case strings.Contains(l, "opr/") || strings.Contains(l, "opera"):
+		browser = "Opera"
+	case strings.Contains(l, "firefox/"):
+		browser = "Firefox"
+	case strings.Contains(l, "chrome/") || strings.Contains(l, "crios"):
+		browser = "Chrome"
+	case strings.Contains(l, "safari/"):
+		browser = "Safari"
+	case strings.Contains(l, "curl"):
+		browser = "cURL"
+	default:
+		browser = "Other"
+	}
+	switch {
+	case strings.Contains(l, "windows"):
+		osName = "Windows"
+	case strings.Contains(l, "iphone") || strings.Contains(l, "ipad") || strings.Contains(l, "ios"):
+		osName = "iOS"
+	case strings.Contains(l, "android"):
+		osName = "Android"
+	case strings.Contains(l, "mac os x") || strings.Contains(l, "macintosh"):
+		osName = "macOS"
+	case strings.Contains(l, "linux"):
+		osName = "Linux"
+	default:
+		osName = "Other"
+	}
+	return device, browser, osName
+}
+
+func extractRefererHost(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "-" {
+		return "Direct"
+	}
+	if idx := strings.Index(raw, "://"); idx >= 0 {
+		raw = raw[idx+3:]
+	}
+	if slash := strings.IndexByte(raw, '/'); slash >= 0 {
+		raw = raw[:slash]
+	}
+	if raw == "" {
+		return "Direct"
+	}
+	return strings.ToLower(raw)
+}
+
+type analyticsAggregator struct {
+	rangeKey    string
+	cutoff      time.Time
+	onlineCut   time.Time
+	hourly      bool
+	now         time.Time
+	totalReqs   int
+	totalBytes  int64
+	s2, s3, s4, s5 int
+	ipCounts    map[string]int
+	onlineIPs   map[string]bool
+	pathCounts  map[string]int
+	hostCounts  map[string]int
+	refCounts     map[string]int
+	countryCounts map[string]int
+	devCounts     map[string]int
+	geoBudget     int
+	brCounts    map[string]int
+	osCounts    map[string]int
+	bucketViews map[string]int
+	bucketBytes map[string]int64
+	bucketIPs   map[string]map[string]bool
+	recent      []analyticsHit
+}
+
+func newAnalyticsAggregator(rangeKey string) *analyticsAggregator {
+	now := time.Now().UTC()
+	var cutoff time.Time
+	hourly := false
+	switch rangeKey {
+	case "24h":
+		cutoff = now.Add(-24 * time.Hour)
+		hourly = true
+	case "30d":
+		cutoff = now.Add(-30 * 24 * time.Hour)
+	case "all":
+		cutoff = time.Time{}
+	default:
+		rangeKey = "7d"
+		cutoff = now.Add(-7 * 24 * time.Hour)
+	}
+	return &analyticsAggregator{
+		rangeKey:    rangeKey,
+		cutoff:      cutoff,
+		onlineCut:   now.Add(-5 * time.Minute),
+		hourly:      hourly,
+		now:         now,
+		ipCounts:    map[string]int{},
+		onlineIPs:   map[string]bool{},
+		pathCounts:  map[string]int{},
+		hostCounts:  map[string]int{},
+		refCounts:     map[string]int{},
+		countryCounts: map[string]int{},
+		devCounts:     map[string]int{},
+		geoBudget:     5,
+		brCounts:    map[string]int{},
+		osCounts:    map[string]int{},
+		bucketViews: map[string]int{},
+		bucketBytes: map[string]int64{},
+		bucketIPs:   map[string]map[string]bool{},
+	}
+}
+
+func (ag *analyticsAggregator) ingest(domain string, r io.Reader) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 512*1024)
 	for sc.Scan() {
@@ -770,7 +1009,11 @@ func parseNginxAccessLog(domain string, r io.Reader) websiteAnalytics {
 			continue
 		}
 		ip := m[1]
-		ts := m[2]
+		tsRaw := m[2]
+		parsedTime, tErr := time.Parse("02/Jan/2006:15:04:05 -0700", tsRaw)
+		if tErr == nil && !ag.cutoff.IsZero() && parsedTime.Before(ag.cutoff) {
+			continue
+		}
 		method := m[3]
 		reqPath := m[4]
 		if q := strings.IndexByte(reqPath, '?'); q >= 0 {
@@ -778,34 +1021,149 @@ func parseNginxAccessLog(domain string, r io.Reader) websiteAnalytics {
 		}
 		status, _ := strconv.Atoi(m[5])
 		nbytes, _ := strconv.ParseInt(m[6], 10, 64)
+		referer := ""
+		ua := ""
+		if len(m) >= 8 {
+			referer = m[7]
+		}
+		if len(m) >= 9 {
+			ua = m[8]
+		}
+		cfCountry := ""
+		if len(m) >= 10 {
+			cfCountry = isoCountryName(m[9])
+		}
+		if cfCountry == "" {
+			cfCountry = lookupCountryForIP(ip, &ag.geoBudget)
+		}
+		ag.countryCounts[cfCountry]++
 
-		out.TotalRequests++
-		out.TotalBytes += nbytes
-		ipCounts[ip]++
-		pathCounts[reqPath]++
+		ag.totalReqs++
+		ag.totalBytes += nbytes
+		ag.ipCounts[ip]++
+		if tErr == nil && !parsedTime.Before(ag.onlineCut) {
+			ag.onlineIPs[ip] = true
+		}
+		ag.pathCounts[reqPath]++
+		if domain != "" {
+			ag.hostCounts[domain]++
+		}
+		ag.refCounts[extractRefererHost(referer)]++
+		dev, br, osName := classifyUA(ua)
+		ag.devCounts[dev]++
+		ag.brCounts[br]++
+		ag.osCounts[osName]++
+
 		switch {
 		case status >= 200 && status < 300:
-			out.Status2xx++
+			ag.s2++
 		case status >= 300 && status < 400:
-			out.Status3xx++
+			ag.s3++
 		case status >= 400 && status < 500:
-			out.Status4xx++
+			ag.s4++
 		case status >= 500:
-			out.Status5xx++
+			ag.s5++
 		}
-		recent = append(recent, analyticsHit{IP: ip, Time: ts, Method: method, Path: reqPath, Status: status, Bytes: nbytes})
-		if len(recent) > 40 {
-			recent = recent[len(recent)-40:]
+
+		if tErr == nil {
+			bKey := parsedTime.UTC().Format("2006-01-02")
+			if ag.hourly {
+				bKey = parsedTime.UTC().Format("2006-01-02 15")
+			}
+			ag.bucketViews[bKey]++
+			ag.bucketBytes[bKey] += nbytes
+			if ag.bucketIPs[bKey] == nil {
+				ag.bucketIPs[bKey] = map[string]bool{}
+			}
+			ag.bucketIPs[bKey][ip] = true
+		}
+
+		ag.recent = append(ag.recent, analyticsHit{Domain: domain, IP: ip, Time: tsRaw, Method: method, Path: reqPath, Status: status, Bytes: nbytes})
+		if len(ag.recent) > 40 {
+			ag.recent = ag.recent[len(ag.recent)-40:]
 		}
 	}
-	out.UniqueVisitors = len(ipCounts)
-	out.TopPaths = topBuckets(pathCounts, 10)
-	out.TopIPs = topBuckets(ipCounts, 10)
-	// Reverse recent so newest first
-	for i := len(recent) - 1; i >= 0; i-- {
-		out.Recent = append(out.Recent, recent[i])
+}
+
+func (ag *analyticsAggregator) build(domain string, websitesCount int) websiteAnalytics {
+	singleHit := 0
+	for _, cnt := range ag.ipCounts {
+		if cnt == 1 {
+			singleHit++
+		}
 	}
-	return out
+	bounce := 0
+	if len(ag.ipCounts) > 0 {
+		bounce = (singleHit * 100) / len(ag.ipCounts)
+	}
+
+	// Build continuous time-series points
+	var series []analyticsPoint
+	if ag.hourly {
+		for i := 23; i >= 0; i-- {
+			t := ag.now.Add(-time.Duration(i) * time.Hour)
+			k := t.Format("2006-01-02 15")
+			series = append(series, analyticsPoint{
+				Label:    t.Format("15:00"),
+				Visitors: len(ag.bucketIPs[k]),
+				Views:    ag.bucketViews[k],
+				Bytes:    ag.bucketBytes[k],
+			})
+		}
+	} else {
+		days := 7
+		if ag.rangeKey == "30d" {
+			days = 30
+		} else if ag.rangeKey == "all" {
+			days = 14
+		}
+		for i := days - 1; i >= 0; i-- {
+			t := ag.now.AddDate(0, 0, -i)
+			k := t.Format("2006-01-02")
+			series = append(series, analyticsPoint{
+				Label:    t.Format("Jan 2"),
+				Visitors: len(ag.bucketIPs[k]),
+				Views:    ag.bucketViews[k],
+				Bytes:    ag.bucketBytes[k],
+			})
+		}
+	}
+
+	recent := make([]analyticsHit, 0, len(ag.recent))
+	for i := len(ag.recent) - 1; i >= 0; i-- {
+		recent = append(recent, ag.recent[i])
+	}
+
+	return websiteAnalytics{
+		Domain:         domain,
+		Range:          ag.rangeKey,
+		WebsitesCount:  websitesCount,
+		OnlineNow:      len(ag.onlineIPs),
+		TotalRequests:  ag.totalReqs,
+		UniqueVisitors: len(ag.ipCounts),
+		BounceRate:     bounce,
+		TotalBytes:     ag.totalBytes,
+		Status2xx:      ag.s2,
+		Status3xx:      ag.s3,
+		Status4xx:      ag.s4,
+		Status5xx:      ag.s5,
+		Series:         series,
+		TopPaths:       topBuckets(ag.pathCounts, 12),
+		TopHostnames:   topBuckets(ag.hostCounts, 12),
+		TopReferrers:   topBuckets(ag.refCounts, 10),
+		TopIPs:         topBuckets(ag.ipCounts, 10),
+		Countries:      topBuckets(ag.countryCounts, 10),
+		Devices:        topBuckets(ag.devCounts, 6),
+		Browsers:       topBuckets(ag.brCounts, 6),
+		OS:             topBuckets(ag.osCounts, 6),
+		Recent:         recent,
+	}
+}
+
+func parseNginxAccessLog(domain string, r io.Reader) websiteAnalytics {
+	ag := newAnalyticsAggregator("all")
+	ag.ingest(domain, r)
+	return ag.build(domain, 1)
 }
 
 func topBuckets(m map[string]int, limit int) []analyticsBucket {
@@ -825,35 +1183,111 @@ func topBuckets(m map[string]int, limit int) []analyticsBucket {
 	return list
 }
 
+func demoAnalyticsData(domain, rangeKey string, sites []Website) websiteAnalytics {
+	ag := newAnalyticsAggregator(rangeKey)
+	now := time.Now().UTC()
+	var series []analyticsPoint
+	n := 7
+	if rangeKey == "24h" {
+		n = 24
+	} else if rangeKey == "30d" {
+		n = 30
+	}
+	for i := n - 1; i >= 0; i-- {
+		lbl := now.AddDate(0, 0, -i).Format("Jan 2")
+		if rangeKey == "24h" {
+			lbl = now.Add(-time.Duration(i) * time.Hour).Format("15:00")
+		}
+		v := 18 + (i*7)%34
+		series = append(series, analyticsPoint{Label: lbl, Visitors: v, Views: v * 3, Bytes: int64(v * 42000)})
+	}
+	hosts := []analyticsBucket{}
+	for idx, w := range sites {
+		hosts = append(hosts, analyticsBucket{Key: w.Domain, Count: 420 - idx*65})
+	}
+	return websiteAnalytics{
+		Domain: domain, Range: ag.rangeKey, WebsitesCount: len(sites), OnlineNow: 4,
+		TotalRequests: 1284, UniqueVisitors: 312, BounceRate: 34, TotalBytes: 42 * 1024 * 1024,
+		Status2xx: 1180, Status3xx: 64, Status4xx: 36, Status5xx: 4,
+		Series:       series,
+		TopPaths:     []analyticsBucket{{Key: "/", Count: 610}, {Key: "/about", Count: 190}, {Key: "/pricing", Count: 155}},
+		TopHostnames: hosts,
+		TopReferrers: []analyticsBucket{{Key: "Direct", Count: 740}, {Key: "google.com", Count: 310}, {Key: "github.com", Count: 144}},
+		TopIPs:       []analyticsBucket{{Key: "203.0.113.10", Count: 84}, {Key: "198.51.100.42", Count: 51}},
+		Devices:      []analyticsBucket{{Key: "Desktop", Count: 820}, {Key: "Mobile", Count: 390}, {Key: "Tablet", Count: 54}, {Key: "Bot / CLI", Count: 20}},
+		Browsers:     []analyticsBucket{{Key: "Chrome", Count: 710}, {Key: "Safari", Count: 290}, {Key: "Firefox", Count: 160}, {Key: "Edge", Count: 124}},
+		OS:           []analyticsBucket{{Key: "Windows", Count: 540}, {Key: "macOS", Count: 310}, {Key: "Android", Count: 240}, {Key: "iOS", Count: 150}, {Key: "Linux", Count: 44}},
+		Recent:       []analyticsHit{{Domain: domain, IP: "203.0.113.10", Time: now.Format("02/Jan/2006:15:04:05 +0000"), Method: "GET", Path: "/", Status: 200, Bytes: 4820}},
+	}
+}
+
 func (a *app) handleWebsiteAnalytics(w http.ResponseWriter, r *http.Request) {
 	site, ok := a.websiteForUser(w, r)
 	if !ok {
 		return
 	}
+	rangeKey := r.URL.Query().Get("range")
 	if a.prov == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"data": websiteAnalytics{
-			Domain: site.Domain, TotalRequests: 1284, UniqueVisitors: 312, TotalBytes: 42 * 1024 * 1024,
-			Status2xx: 1180, Status3xx: 64, Status4xx: 36, Status5xx: 4,
-			TopPaths: []analyticsBucket{{Key: "/", Count: 610}, {Key: "/about", Count: 190}, {Key: "/assets/app.css", Count: 155}},
-			TopIPs:   []analyticsBucket{{Key: "203.0.113.10", Count: 84}, {Key: "198.51.100.42", Count: 51}},
-			Recent:   []analyticsHit{{IP: "203.0.113.10", Time: time.Now().UTC().Format("02/Jan/2006:15:04:05 +0000"), Method: "GET", Path: "/", Status: 200, Bytes: 4820}},
-		}})
+		writeJSON(w, http.StatusOK, map[string]any{"data": demoAnalyticsData(site.Domain, rangeKey, []Website{*site})})
 		return
 	}
+	ag := newAnalyticsAggregator(rangeKey)
 	logPath := filepath.Join(a.prov.siteDir(site.Domain), "logs", "access.log")
-	f, err := os.Open(logPath)
-	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"data": websiteAnalytics{
-			Domain: site.Domain, TopPaths: []analyticsBucket{}, TopIPs: []analyticsBucket{}, Recent: []analyticsHit{},
-		}})
+	if f, err := os.Open(logPath); err == nil {
+		if st, err := f.Stat(); err == nil && st.Size() > 4<<20 {
+			_, _ = f.Seek(st.Size()-(4<<20), io.SeekStart)
+		}
+		ag.ingest(site.Domain, f)
+		_ = f.Close()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": ag.build(site.Domain, 1)})
+}
+
+func (a *app) handleCombinedAnalytics(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	rangeKey := r.URL.Query().Get("range")
+	var owned []Website
+	for _, site := range a.store.Websites() {
+		if a.canAccessOwner(actor, site.OrganizationID, site.OwnerID) {
+			owned = append(owned, site)
+		}
+	}
+	if a.prov == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"data": demoAnalyticsData("All Websites", rangeKey, owned)})
 		return
 	}
-	defer f.Close()
-	// Read at most last 4 MiB for snappy response
-	if st, err := f.Stat(); err == nil && st.Size() > 4<<20 {
-		_, _ = f.Seek(st.Size()-(4<<20), io.SeekStart)
+	ag := newAnalyticsAggregator(rangeKey)
+	count := len(owned)
+	for _, site := range owned {
+		logPath := filepath.Join(a.prov.siteDir(site.Domain), "logs", "access.log")
+		if f, err := os.Open(logPath); err == nil {
+			if st, err := f.Stat(); err == nil && st.Size() > 2<<20 {
+				_, _ = f.Seek(st.Size()-(2<<20), io.SeekStart)
+			}
+			ag.ingest(site.Domain, f)
+			_ = f.Close()
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": parseNginxAccessLog(site.Domain, f)})
+	for _, appRes := range a.store.Resources("apps") {
+		if !a.canAccessOwner(actor, appRes.OrganizationID, appRes.OwnerID) {
+			continue
+		}
+		count++
+		slug := fieldStr(appRes, "slug")
+		domain := fieldStr(appRes, "domain")
+		if slug == "" || domain == "" {
+			continue
+		}
+		logPath := filepath.Join(a.prov.appDir(slug), "logs", "access.log")
+		if f, err := os.Open(logPath); err == nil {
+			if st, err := f.Stat(); err == nil && st.Size() > 2<<20 {
+				_, _ = f.Seek(st.Size()-(2<<20), io.SeekStart)
+			}
+			ag.ingest(domain, f)
+			_ = f.Close()
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": ag.build("All Websites", count)})
 }
 
 // =========================================================================

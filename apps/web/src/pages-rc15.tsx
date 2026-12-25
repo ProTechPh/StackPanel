@@ -21,6 +21,7 @@
 // GET /api/v1/me/dashboard data passed in by App (no admin endpoints).
 // Light/day by default; dark only when the user selects it.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Calendar, ChevronDown, ChevronUp, Info } from "lucide-react";
 import {
   api, demoMetrics, demoServices,
   type DockerStatus, type MailQueue, type MailStatus, type NotificationsResponse,
@@ -41,8 +42,6 @@ const fmtGb = (gb: number) =>
   gb >= 1024 ? `${(gb / 1024).toFixed(2)} TB`
     : gb < 1 ? `${Math.round(gb * 1024)} MB`
       : `${gb.toFixed(gb >= 100 ? 0 : 1)} GB`;
-const fmtMb = (mb: number) =>
-  mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${Math.round(mb)} MB`;
 
 /** Defensive numeric picker for optional/newer backend fields. */
 function pickNum(obj: unknown, keys: string[]): number | undefined {
@@ -504,70 +503,210 @@ export function DashboardRail({ demo, go, overview, servers, websites, metrics: 
   );
 }
 
-/* ---------------- customer / reseller rail (own quotas) ---------------- */
+/* ---------------- customer / reseller rail (Vercel-style expandable Usage) ---------------- */
+function UsageRing({ pct }: { pct: number }) {
+  const clamped = Math.max(0, Math.min(100, pct));
+  const r = 7;
+  const circ = 2 * Math.PI * r;
+  const stroke = clamped >= 95 ? "#ef4444" : clamped >= 80 ? "#f59e0b" : "#3b82f6";
+  return (
+    <svg width={18} height={18} viewBox="0 0 18 18" className="shrink-0" aria-hidden>
+      <circle cx="9" cy="9" r={r} fill="none" stroke="currentColor" strokeOpacity="0.16" strokeWidth="2.2" />
+      {clamped > 0 && (
+        <circle cx="9" cy="9" r={r} fill="none" stroke={stroke} strokeWidth="2.2"
+          strokeDasharray={`${Math.max(2, (clamped / 100) * circ)} ${circ}`}
+          strokeLinecap="round" transform="rotate(-90 9 9)" />
+      )}
+    </svg>
+  );
+}
+
+function fmtCompactCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(n % 1_000_000 === 0 ? 0 : 1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1)}K`;
+  return String(n);
+}
+
+function fmtStorageMb(mb: number): string {
+  if (mb >= 1024 * 1024) return `${(mb / (1024 * 1024)).toFixed(mb % (1024 * 1024) === 0 ? 0 : 1)} TB`;
+  if (mb >= 1024) return `${(mb / 1024).toFixed(mb % 1024 === 0 ? 0 : 2)} GB`;
+  return `${Number.isInteger(mb) ? mb : mb.toFixed(2)} MB`;
+}
+
 export function UserDashboardRail({ demo, go, dashboard }: {
   demo: boolean; go: Go; dashboard: UserDashboard | null;
 }) {
+  const [expanded, setExpanded] = useState(true);
   const usage = dashboard?.usage;
-  const quota = (label: string, used: number | null, limit: number, format: (n: number) => string) => {
-    const unlimited = limit === 0;
-    const pct = used === null || unlimited ? null : (used / Math.max(1, limit)) * 100;
-    return (
-      <Meter key={label} label={label} pct={pct}
-        value={used === null ? "not reported yet"
-          : `${format(used)} / ${unlimited ? "Unlimited" : format(limit)}`} />
-    );
-  };
   const topSites = [...(dashboard?.websites ?? [])]
     .sort((a, b) => (b.disk_mb ?? 0) - (a.disk_mb ?? 0)).slice(0, 5);
   const topDisk = Math.max(1, ...topSites.map((w) => w.disk_mb ?? 0));
   const noSsl = (dashboard?.websites ?? []).filter((w) => !w.ssl);
 
+  type UsageRow = { label: string; tip: string; used: string; limit: string; pct: number; page?: string };
+  const rows: UsageRow[] = usage ? [
+    {
+      label: "HTTP Requests",
+      tip: "Total HTTP requests across your websites and apps in the last 30 days.",
+      used: fmtCompactCount(usage.requests_30d ?? 0),
+      limit: (usage.requests_limit_30d ?? 0) > 0 ? fmtCompactCount(usage.requests_limit_30d ?? 0) : "∞",
+      pct: (usage.requests_limit_30d ?? 0) > 0 ? ((usage.requests_30d ?? 0) / (usage.requests_limit_30d ?? 1)) * 100 : (usage.requests_30d ?? 0) > 0 ? 8 : 0,
+      page: "websites:visitors",
+    },
+    {
+      label: "Data Transfer",
+      tip: "Outbound HTTP traffic across your websites and apps over the last 30 days.",
+      used: usage.bandwidth_reported && usage.bandwidth_mb !== null ? fmtStorageMb(usage.bandwidth_mb) : "0 MB",
+      limit: usage.bandwidth_limit_mb > 0 ? fmtStorageMb(usage.bandwidth_limit_mb) : "∞",
+      pct: usage.bandwidth_limit_mb > 0 && usage.bandwidth_mb !== null ? (usage.bandwidth_mb / usage.bandwidth_limit_mb) * 100 : (usage.bandwidth_mb ?? 0) > 0 ? 6 : 0,
+      page: "websites:visitors",
+    },
+    {
+      label: "Deployment Storage",
+      tip: "Total disk space used by your websites, uploads, and app releases.",
+      used: fmtStorageMb(usage.disk_mb),
+      limit: usage.disk_limit_mb > 0 ? fmtStorageMb(usage.disk_limit_mb) : "∞",
+      pct: usage.disk_limit_mb > 0 ? (usage.disk_mb / usage.disk_limit_mb) * 100 : usage.disk_mb > 0 ? 10 : 0,
+      page: "files",
+    },
+    {
+      label: "Websites",
+      tip: "Active PHP / CMS websites hosted on your account.",
+      used: String(usage.websites),
+      limit: usage.websites_limit > 0 ? String(usage.websites_limit) : "∞",
+      pct: usage.websites_limit > 0 ? (usage.websites / usage.websites_limit) * 100 : usage.websites > 0 ? 12 : 0,
+      page: "websites",
+    },
+    {
+      label: "Apps (Next.js / Node / Py)",
+      tip: "Multi-language apps deployed via Git (Next.js, Node, Python, Go, Bun, Static).",
+      used: String(usage.apps ?? 0),
+      limit: (usage.apps_limit ?? 0) > 0 ? String(usage.apps_limit) : "∞",
+      pct: (usage.apps_limit ?? 0) > 0 ? ((usage.apps ?? 0) / (usage.apps_limit ?? 1)) * 100 : (usage.apps ?? 0) > 0 ? 12 : 0,
+      page: "developer",
+    },
+    {
+      label: "Databases",
+      tip: "MariaDB databases created on your account.",
+      used: String(usage.databases),
+      limit: usage.databases_limit > 0 ? String(usage.databases_limit) : "∞",
+      pct: usage.databases_limit > 0 ? (usage.databases / usage.databases_limit) * 100 : usage.databases > 0 ? 12 : 0,
+      page: "databases",
+    },
+    {
+      label: "Mailboxes",
+      tip: "Email accounts configured under your domains.",
+      used: String(usage.email_accounts),
+      limit: usage.email_limit > 0 ? String(usage.email_limit) : "∞",
+      pct: usage.email_limit > 0 ? (usage.email_accounts / usage.email_limit) * 100 : usage.email_accounts > 0 ? 12 : 0,
+      page: "email",
+    },
+    {
+      label: "Backups",
+      tip: "Stored backup archives on your account.",
+      used: String(usage.backups),
+      limit: (usage.backups_limit ?? 0) > 0 ? String(usage.backups_limit) : "∞",
+      pct: (usage.backups_limit ?? 0) > 0 ? (usage.backups / (usage.backups_limit ?? 1)) * 100 : usage.backups > 0 ? 10 : 0,
+      page: "backups",
+    },
+    {
+      label: "Domains & Aliases",
+      tip: "Primary domains, addon domains, subdomains, and aliases.",
+      used: String(usage.domains),
+      limit: "∞",
+      pct: usage.domains > 0 ? 10 : 0,
+      page: "domains",
+    },
+    {
+      label: "Scheduled Cron Jobs",
+      tip: "Automated cron tasks running for your account.",
+      used: String(usage.cron_jobs),
+      limit: "∞",
+      pct: usage.cron_jobs > 0 ? 10 : 0,
+      page: "cron",
+    },
+  ] : [];
+  const visibleRows = expanded ? rows : rows.slice(0, 4);
+
   return (
-    <aside aria-label="Your usage" className="min-w-0 space-y-4">
-      <div className="flex items-center gap-2 px-1">
-        <h2 className="text-[13px] font-extrabold uppercase tracking-wider text-slate-400">Your usage</h2>
-        {demo && <Badge tone="amber">Demo data</Badge>}
-        {dashboard?.plan && <span className="ml-auto"><Badge tone="teal">{dashboard.plan.name} plan</Badge></span>}
+    <aside aria-label="Usage" className="min-w-0 space-y-5">
+      <div>
+        <div className="mb-2.5 flex items-center justify-between px-0.5">
+          <h2 className="text-[13.5px] font-medium text-[var(--ds-gray-1000)]">Usage</h2>
+          {demo && <Badge tone="amber">Demo</Badge>}
+        </div>
+
+        <div className="relative rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] pb-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--ds-gray-alpha-400)] px-4 py-3">
+            <span className="flex items-center gap-2 text-[12.5px] font-medium text-[var(--ds-gray-900)]">
+              <Calendar size={14} className="text-[var(--ds-gray-700)]" />
+              Last 30 days
+            </span>
+            <div className="flex items-center gap-2">
+              {dashboard?.plan && (
+                <span className="text-[11.5px] font-medium text-emerald-500">{dashboard.plan.name}</span>
+              )}
+              <button type="button" onClick={() => go("support")}
+                className="rounded-md bg-[var(--ds-gray-1000)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85">
+                Upgrade
+              </button>
+            </div>
+          </div>
+
+          {usage ? (
+            <div className="px-4 py-1.5 text-[13px]">
+              {visibleRows.map((row) => (
+                <div key={row.label} className="flex items-center justify-between gap-2 py-2">
+                  <button type="button" onClick={() => row.page && go(row.page)}
+                    className="flex min-w-0 items-center gap-2.5 text-left text-[var(--ds-gray-900)] transition-colors hover:text-[var(--ds-gray-1000)]">
+                    <UsageRing pct={row.pct} />
+                    <span className="truncate">{row.label}</span>
+                    <span title={row.tip} className="shrink-0 text-[var(--ds-gray-700)]">
+                      <Info size={12} />
+                    </span>
+                  </button>
+                  <span className="shrink-0 font-mono text-[12px] tabular-nums text-[var(--ds-gray-1000)]">
+                    {row.used} <span className="text-[var(--ds-gray-700)]">/ {row.limit}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className={`px-4 py-4 ${noteCls}`}>Usage will appear here once your dashboard loads.</p>
+          )}
+
+          {rows.length > 4 && (
+            <button type="button" onClick={() => setExpanded((v) => !v)}
+              aria-label={expanded ? "Collapse usage metrics" : "Expand all usage metrics"}
+              className="absolute -bottom-3.5 left-1/2 grid h-7 w-7 -translate-x-1/2 place-items-center rounded-full border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] shadow-sm transition-colors hover:bg-[var(--ds-gray-100)] hover:text-[var(--ds-gray-1000)]">
+              {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          )}
+        </div>
       </div>
 
-      <RailCard icon="data-backup" title="Storage & quotas">
-        {usage ? (
-          <div className="space-y-3">
-            {quota("Disk space", usage.disk_mb, usage.disk_limit_mb, fmtMb)}
-            {quota("Bandwidth", usage.bandwidth_reported ? usage.bandwidth_mb : null,
-              usage.bandwidth_limit_mb, fmtMb)}
-            {quota("Websites", usage.websites, usage.websites_limit, String)}
-            {quota("Databases", usage.databases, usage.databases_limit, String)}
-            {quota("Email accounts", usage.email_accounts, usage.email_limit, String)}
-          </div>
-        ) : (
-          <p className={noteCls}>Usage will appear here once your dashboard data loads.</p>
-        )}
-        {topSites.length > 0 && (
-          <div className="mt-3.5 border-t border-slate-900/[.06] pt-3 dark:border-white/10">
-            <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Top websites by disk</p>
-            <ul className="space-y-2">
-              {topSites.map((w) => (
-                <li key={w.id}>
-                  <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-                    <span className="min-w-0 truncate font-semibold" title={w.domain}>{w.domain}</span>
-                    <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400">
-                      {fmtBytes((w.disk_mb ?? 0) * 1024 * 1024)}
-                    </span>
-                  </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" aria-hidden>
-                    <div className="h-full rounded-full bg-teal-500"
-                      style={{ width: `${Math.max(2, ((w.disk_mb ?? 0) / topDisk) * 100)}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </RailCard>
+      {topSites.length > 0 && (
+        <RailCard icon="data-backup" title="Top websites by storage">
+          <ul className="space-y-2.5">
+            {topSites.map((w) => (
+              <li key={w.id}>
+                <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
+                  <span className="min-w-0 truncate font-semibold" title={w.domain}>{w.domain}</span>
+                  <span className="shrink-0 font-mono text-[11.5px] tabular-nums text-[var(--ds-gray-900)]">
+                    {fmtBytes((w.disk_mb ?? 0) * 1024 * 1024)}
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--ds-gray-200)]" aria-hidden>
+                  <div className="h-full rounded-full bg-[var(--ds-gray-1000)]"
+                    style={{ width: `${Math.max(2, ((w.disk_mb ?? 0) / topDisk) * 100)}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </RailCard>
+      )}
 
-      <RailCard icon="mailbox" title="Email & more">
+      <RailCard icon="mailbox" title="Quick counts">
         {usage ? (
           <div className="space-y-0.5">
             <CountRow icon="mailbox" label="Email accounts" go={go} page="email"

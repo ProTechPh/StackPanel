@@ -31,8 +31,17 @@
   --color-pine-800: #262626;
   --color-pine-700: #171717;
   --color-pine-600: #333333;
-  --color-mint-500: #0070f3;
-  --color-mint-400: #52a8ff;
+  --color-mint-500: #525252;
+  --color-mint-400: #a1a1a1;
+  --color-teal-100: #f2f2f2;
+  --color-teal-200: #e5e5e5;
+  --color-teal-300: #d4d4d4;
+  --color-teal-400: #a1a1a1;
+  --color-teal-500: #737373;
+  --color-teal-600: #525252;
+  --color-teal-700: #404040;
+  --color-teal-800: #262626;
+  --color-teal-900: #171717;
   --color-sand-50: #fafafa;
   --color-sand-100: #f2f2f2;
   --color-sand-200: #ebebeb;
@@ -84,7 +93,7 @@
   --ds-shadow-border: 0 0 0 1px var(--ds-gray-alpha-400);
   --ds-shadow-small: 0 0 0 1px var(--ds-gray-alpha-400), 0 1px 2px rgba(0, 0, 0, 0.04);
   --ds-shadow-menu: 0 0 0 1px var(--ds-gray-alpha-400), 0 4px 12px rgba(0, 0, 0, 0.08);
-  --ds-focus-ring: 0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-blue-700);
+  --ds-focus-ring: 0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-gray-600);
 }
 
 .dark {
@@ -128,7 +137,7 @@
   --ds-shadow-border: 0 0 0 1px var(--ds-gray-alpha-400);
   --ds-shadow-small: 0 0 0 1px var(--ds-gray-alpha-400);
   --ds-shadow-menu: 0 0 0 1px var(--ds-gray-alpha-400), 0 8px 24px rgba(0, 0, 0, 0.6);
-  --ds-focus-ring: 0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-blue-900);
+  --ds-focus-ring: 0 0 0 2px var(--ds-background-100), 0 0 0 4px var(--ds-gray-500);
 }
 
 /*
@@ -158,8 +167,8 @@ code, pre, kbd, .font-mono {
   font-family: var(--font-mono);
 }
 ::selection {
-  background: var(--ds-blue-700);
-  color: #ffffff;
+  background: var(--ds-gray-300);
+  color: var(--ds-gray-1000);
 }
 
 /* Monochrome Geist icons */

@@ -38,7 +38,9 @@ export interface Account {
 }
 export interface Plan {
   id: string; name: string; disk_mb: number; bandwidth_mb: number;
-  max_websites: number; max_databases: number; max_email: number;
+  max_requests_30d?: number;
+  max_websites: number; max_apps?: number; max_databases: number; max_email: number;
+  max_backups?: number; auto_backup_limit?: number; max_customers?: number;
 }
 export interface Job {
   id: string; type: string; status: string; target: string; message: string;
@@ -53,10 +55,12 @@ export type PanelRole = "super_admin" | "reseller" | "customer";
 export interface DashboardUsage {
   disk_mb: number; disk_limit_mb: number;
   bandwidth_mb: number | null; bandwidth_reported: boolean; bandwidth_limit_mb: number;
+  requests_30d?: number; requests_limit_30d?: number;
   websites: number; websites_limit: number;
+  apps?: number; apps_limit?: number;
   databases: number; databases_limit: number;
   email_accounts: number; email_limit: number;
-  ftp_accounts: number; backups: number; domains: number; cron_jobs: number;
+  ftp_accounts: number; backups: number; backups_limit?: number; domains: number; cron_jobs: number;
 }
 export interface DashboardCustomer extends Account {
   plan_name?: string;
@@ -772,14 +776,36 @@ export const api = {
   siteDiskUsage: (websiteId: string) =>
     request<ApiResponse<{ domain: string; total_bytes: number; total_files: number; folders: { name: string; path: string; bytes: number; files: number; pct: number }[] }>>(
       `/api/v1/websites/${enc(websiteId)}/disk-usage`),
-  siteAnalytics: (websiteId: string) =>
+  siteAnalytics: (websiteId: string, range = "7d") =>
     request<ApiResponse<{
-      domain: string; total_requests: number; unique_visitors: number; total_bytes: number;
+      domain: string; range: string; websites_count: number; online_now: number;
+      total_requests: number; unique_visitors: number; bounce_rate: number; total_bytes: number;
       status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
+      series: { label: string; visitors: number; views: number; bytes: number }[];
       top_paths: { key: string; count: number }[];
+      top_hostnames: { key: string; count: number }[];
+      top_referrers: { key: string; count: number }[];
       top_ips: { key: string; count: number }[];
-      recent: { ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
-    }>>(`/api/v1/websites/${enc(websiteId)}/analytics`),
+      devices: { key: string; count: number }[];
+      browsers: { key: string; count: number }[];
+      os: { key: string; count: number }[];
+      recent: { domain?: string; ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
+    }>>(`/api/v1/websites/${enc(websiteId)}/analytics?range=${enc(range)}`),
+  combinedAnalytics: (range = "7d") =>
+    request<ApiResponse<{
+      domain: string; range: string; websites_count: number; online_now: number;
+      total_requests: number; unique_visitors: number; bounce_rate: number; total_bytes: number;
+      status_2xx: number; status_3xx: number; status_4xx: number; status_5xx: number;
+      series: { label: string; visitors: number; views: number; bytes: number }[];
+      top_paths: { key: string; count: number }[];
+      top_hostnames: { key: string; count: number }[];
+      top_referrers: { key: string; count: number }[];
+      top_ips: { key: string; count: number }[];
+      devices: { key: string; count: number }[];
+      browsers: { key: string; count: number }[];
+      os: { key: string; count: number }[];
+      recent: { domain?: string; ip: string; time: string; method: string; path: string; status: number; bytes: number }[];
+    }>>(`/api/v1/analytics?range=${enc(range)}`),
   getSiteGit: (websiteId: string) =>
     request<ApiResponse<{
       site_id: string; domain: string; repo_url: string; branch: string; subfolder: string;
@@ -848,6 +874,7 @@ export const api = {
     request<ApiResponse<unknown> & { generated_password?: string }>(`/api/v1/accounts/${enc(id)}/reset-password`, { method: "POST", ...json({}) }),
   plans: () => request<ApiResponse<Plan[]>>("/api/v1/plans"),
   createPlan: (body: Record<string, unknown>) => request<ApiResponse<Plan>>("/api/v1/plans", { method: "POST", ...json(body) }),
+  patchPlan: (id: string, body: Record<string, unknown>) => request<ApiResponse<Plan>>(`/api/v1/plans/${enc(id)}`, { method: "PATCH", ...json(body) }),
   deletePlan: (id: string) => request<ApiResponse<unknown>>(`/api/v1/plans/${enc(id)}`, { method: "DELETE" }),
   changePassword: (current_password: string, new_password: string) =>
     request<ApiResponse<unknown>>("/api/v1/auth/change-password", { method: "POST", ...json({ current_password, new_password }) }),
@@ -1195,10 +1222,12 @@ export const demoAccounts: Account[] = [
   { id: "usr_customer", name: "Demo Customer", email: "customer@stackpanel.local", role: "customer", status: "active", plan_id: "plan_starter", websites_count: 1, databases_count: 1 },
 ];
 export const demoPlans: Plan[] = [
-  { id: "plan_starter", name: "Starter", disk_mb: 5120, bandwidth_mb: 51200, max_websites: 1, max_databases: 2, max_email: 5 },
-  { id: "plan_growth", name: "Growth", disk_mb: 25600, bandwidth_mb: 256000, max_websites: 10, max_databases: 20, max_email: 50 },
-  { id: "plan_business", name: "Business", disk_mb: 102400, bandwidth_mb: 1024000, max_websites: 50, max_databases: 100, max_email: 250 },
-  { id: "plan_unlimited", name: "Unlimited", disk_mb: 0, bandwidth_mb: 0, max_websites: 0, max_databases: 0, max_email: 0 },
+  { id: "plan_starter", name: "Starter", disk_mb: 5120, bandwidth_mb: 51200, max_requests_30d: 100000, max_websites: 1, max_apps: 2, max_databases: 2, max_email: 5, max_backups: 5, auto_backup_limit: 2 },
+  { id: "plan_growth", name: "Growth", disk_mb: 25600, bandwidth_mb: 256000, max_requests_30d: 1000000, max_websites: 10, max_apps: 10, max_databases: 20, max_email: 50, max_backups: 25, auto_backup_limit: 5 },
+  { id: "plan_business", name: "Business", disk_mb: 102400, bandwidth_mb: 1024000, max_requests_30d: 5000000, max_websites: 50, max_apps: 25, max_databases: 100, max_email: 250, max_backups: 100, auto_backup_limit: 10 },
+  { id: "plan_reseller_starter", name: "Reseller Starter", disk_mb: 51200, bandwidth_mb: 512000, max_requests_30d: 2000000, max_websites: 25, max_apps: 15, max_databases: 50, max_email: 100, max_backups: 50, auto_backup_limit: 7, max_customers: 10 },
+  { id: "plan_reseller_pro", name: "Reseller Pro", disk_mb: 204800, bandwidth_mb: 2048000, max_requests_30d: 10000000, max_websites: 100, max_apps: 50, max_databases: 200, max_email: 500, max_backups: 200, auto_backup_limit: 15, max_customers: 50 },
+  { id: "plan_unlimited", name: "Unlimited", disk_mb: 0, bandwidth_mb: 0, max_requests_30d: 0, max_websites: 0, max_apps: 0, max_databases: 0, max_email: 0, max_backups: 0, auto_backup_limit: 14 },
 ];
 
 /* ---------------- Demo fallback (explicit opt-in, always badged) ---------------- */
@@ -1253,8 +1282,20 @@ export const demoCatalog: AppRecipe[] = [
   { id: "nextcloud", name: "Nextcloud", category: "Files", status: "ready", needs_database: true, description: "Your own file cloud — official zip, MariaDB and config.php." },
   { id: "opencart", name: "OpenCart", category: "E-commerce", status: "ready", needs_database: true, description: "OpenCart store — release zip, MariaDB and config files created." },
   { id: "mediawiki", name: "MediaWiki", category: "Wiki", status: "ready", needs_database: true, description: "MediaWiki — official tarball and MariaDB, finish in the web installer." },
-  { id: "prestashop", name: "PrestaShop", category: "E-commerce", status: "coming", needs_database: true, description: "Recipe coming — install manually via Files + Databases for now." },
-  { id: "moodle", name: "Moodle", category: "Education", status: "coming", needs_database: true, description: "Recipe coming — install manually via Files + Databases for now." },
+  { id: "prestashop", name: "PrestaShop", category: "E-commerce", status: "ready", needs_database: true, description: "PrestaShop e-commerce — official release + nested archive extracted + MariaDB created." },
+  { id: "moodle", name: "Moodle", category: "Education", status: "ready", needs_database: true, description: "Moodle LMS — official release + moodledata outside public_html + config.php + MariaDB created." },
+  { id: "grav", name: "Grav", category: "CMS", status: "ready", needs_database: false, description: "Fast flat-file PHP CMS with Admin panel — no database required." },
+  { id: "classicpress", name: "ClassicPress", category: "CMS", status: "ready", needs_database: true, description: "Lightweight WordPress-compatible CMS — wp-config.php and MariaDB created." },
+  { id: "wintercms", name: "Winter CMS", category: "CMS", status: "ready", needs_database: true, description: "Laravel-based PHP CMS — official release extracted + MariaDB created." },
+  { id: "phpbb", name: "phpBB", category: "Forum", status: "ready", needs_database: true, description: "Classic open-source bulletin board forum — release extracted + MariaDB created." },
+  { id: "mybb", name: "MyBB", category: "Forum", status: "ready", needs_database: true, description: "Lightweight, extensible community forum — Upload/ files extracted + MariaDB created." },
+  { id: "dokuwiki", name: "DokuWiki", category: "Wiki", status: "ready", needs_database: false, description: "Simple flat-file documentation wiki — no database needed, finish at install.php." },
+  { id: "osticket", name: "osTicket", category: "Support", status: "ready", needs_database: true, description: "Open-source helpdesk & support ticketing — upload/ extracted + ost-config.php + MariaDB." },
+  { id: "dolibarr", name: "Dolibarr", category: "Business", status: "ready", needs_database: true, description: "All-in-one ERP & CRM (invoicing, inventory, HR) — htdocs extracted + MariaDB created." },
+  { id: "suitecrm", name: "SuiteCRM", category: "Business", status: "ready", needs_database: true, description: "Enterprise open-source CRM — official release extracted + MariaDB created." },
+  { id: "limesurvey", name: "LimeSurvey", category: "Surveys", status: "ready", needs_database: true, description: "Self-hosted surveys, forms & polls — official release extracted + MariaDB created." },
+  { id: "piwigo", name: "Piwigo", category: "Gallery", status: "ready", needs_database: true, description: "Self-hosted photo gallery & media archive — official zip extracted + MariaDB created." },
+  { id: "yourls", name: "YOURLS", category: "Utility", status: "ready", needs_database: true, description: "Self-hosted URL shortener with click analytics — user/config.php + MariaDB preconfigured." },
 ];
 export const demoFiles: FileList = {
   path: "/",
@@ -1333,12 +1374,15 @@ export function demoUserDashboard(role: "customer" | "reseller"): UserDashboard 
     plan,
     usage: {
       disk_mb: diskMb, disk_limit_mb: plan?.disk_mb ?? 0,
-      bandwidth_mb: null, bandwidth_reported: false,
+      bandwidth_mb: 325.4, bandwidth_reported: true,
       bandwidth_limit_mb: plan?.bandwidth_mb ?? 0,
+      requests_30d: role === "customer" ? 12400 : 54200,
+      requests_limit_30d: plan?.max_requests_30d ?? 0,
       websites: sites.length, websites_limit: plan?.max_websites ?? 0,
+      apps: role === "customer" ? 1 : 3, apps_limit: plan?.max_apps ?? 0,
       databases: role === "customer" ? 1 : 2, databases_limit: plan?.max_databases ?? 0,
       email_accounts: role === "customer" ? 2 : 6, email_limit: plan?.max_email ?? 0,
-      ftp_accounts: 1, backups: role === "customer" ? 1 : 2,
+      ftp_accounts: 1, backups: role === "customer" ? 1 : 2, backups_limit: plan?.max_backups ?? 0,
       domains: sites.length, cron_jobs: 1,
     },
     websites: sites,

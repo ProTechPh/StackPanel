@@ -585,14 +585,29 @@ func (s *memoryStore) UpdatePlan(id string, patch map[string]any) (*Plan, bool) 
 			if v, ok := patch["bandwidth_mb"].(int64); ok {
 				s.plans[i].BandwidthMB = v
 			}
+			if v, ok := patch["max_requests_30d"].(int64); ok {
+				s.plans[i].MaxRequests30d = v
+			}
 			if v, ok := patch["max_websites"].(int); ok {
 				s.plans[i].MaxWebsites = v
+			}
+			if v, ok := patch["max_apps"].(int); ok {
+				s.plans[i].MaxApps = v
 			}
 			if v, ok := patch["max_databases"].(int); ok {
 				s.plans[i].MaxDatabases = v
 			}
 			if v, ok := patch["max_email"].(int); ok {
 				s.plans[i].MaxEmail = v
+			}
+			if v, ok := patch["max_backups"].(int); ok {
+				s.plans[i].MaxBackups = v
+			}
+			if v, ok := patch["auto_backup_limit"].(int); ok {
+				s.plans[i].AutoBackupLimit = v
+			}
+			if v, ok := patch["max_customers"].(int); ok {
+				s.plans[i].MaxCustomers = v
 			}
 			s.plans[i].UpdatedAt = time.Now().UTC()
 			return &s.plans[i], true

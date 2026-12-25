@@ -1611,18 +1611,249 @@ func dockerCatalog() []catalogApp {
 				return mergeCatalogEnv(map[string]string{"ADMIN_TOKEN": pass, "SIGNUPS_ALLOWED": "false"},
 					catalogPublicEnv("vaultwarden", publicURL))
 			}, []string{"vault-data:/data"}, "")},
+		{ID: "gitea", Name: "Gitea", Icon: "gitea", Category: "Developer",
+			Description: "Self-hosted Git server with pull requests, issues and CI.",
+			Image:       "gitea/gitea:latest", ContainerPort: 3000, Username: "admin",
+			Warning: "Finish the initial Gitea setup wizard on first visit — SQLite works out of the box.",
+			compose: simple("gitea/gitea:latest", 3000, true, func(user, pass, publicURL string) map[string]string {
+				env := map[string]string{"GITEA__security__INSTALL_LOCK": "false"}
+				if publicURL != "" {
+					env["GITEA__server__ROOT_URL"] = publicURL
+				}
+				return env
+			}, []string{"gitea-data:/data"}, "")},
+		{ID: "code-server", Name: "Code-Server", Icon: "code-server", Category: "Developer",
+			Description: "VS Code running in your browser for remote coding.",
+			Image:       "codercom/code-server:latest", ContainerPort: 8080, Username: "coder",
+			Warning: "Sign in with the password shown once. Uses ~512 MB RAM.",
+			compose: simple("codercom/code-server:latest", 8080, true, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"PASSWORD": pass}
+			}, []string{"codeserver-data:/home/coder"}, "")},
+		{ID: "mongodb", Name: "MongoDB", Icon: "mongodb", Category: "Database",
+			Description: "MongoDB 7 NoSQL document database in Docker.",
+			Image:       "mongo:7", ContainerPort: 27017, Username: "root",
+			Warning: "Database port is bound to localhost only — connect from apps on this server or via SSH tunnel.",
+			compose: simple("mongo:7", 27017, false, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"MONGO_INITDB_ROOT_USERNAME": user, "MONGO_INITDB_ROOT_PASSWORD": pass}
+			}, []string{"mongo-data:/data/db"}, "")},
+		{ID: "minio", Name: "MinIO", Icon: "minio", Category: "Storage",
+			Description: "S3-compatible object storage with web console.",
+			Image:       "minio/minio:latest", ContainerPort: 9001, Username: "minioadmin",
+			Warning: "Sign in to the MinIO Console with the root username/password shown once.",
+			compose: simple("minio/minio:latest", 9001, true, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"MINIO_ROOT_USER": user, "MINIO_ROOT_PASSWORD": pass}
+			}, []string{"minio-data:/data"}, `["server", "/data", "--console-address", ":9001"]`)},
+		{ID: "adminer", Name: "Adminer", Icon: "adminer", Category: "Database",
+			Description: "Lightweight DB manager for MySQL, PostgreSQL and SQLite.",
+			Image:       "adminer:latest", ContainerPort: 8080, Username: "",
+			Warning: "Sign in with any database username/password. Use host.docker.internal for databases on this host.",
+			compose: func(name string, hostPort int, user, pass, dbPass, publicURL string) string {
+				yaml := catalogCompose("adminer:latest", hostPort, 8080, true,
+					map[string]string{"ADMINER_DESIGN": "nette"}, nil, "")
+				return yaml + "    extra_hosts:\n      - \"host.docker.internal:host-gateway\"\n"
+			}},
+		{ID: "grafana", Name: "Grafana", Icon: "grafana", Category: "Monitoring",
+			Description: "Metrics dashboards, alerts and observability.",
+			Image:       "grafana/grafana-oss:latest", ContainerPort: 3000, Username: "admin",
+			Warning: "Sign in with the admin username/password shown once.",
+			compose: simple("grafana/grafana-oss:latest", 3000, true, func(user, pass, publicURL string) map[string]string {
+				env := map[string]string{"GF_SECURITY_ADMIN_USER": user, "GF_SECURITY_ADMIN_PASSWORD": pass}
+				if publicURL != "" {
+					env["GF_SERVER_ROOT_URL"] = publicURL
+				}
+				return env
+			}, []string{"grafana-data:/var/lib/grafana"}, "")},
+		{ID: "umami", Name: "Umami", Icon: "umami", Category: "Analytics",
+			Description: "Lightweight, cookie-free web analytics + PostgreSQL.",
+			Image:       "ghcr.io/umami-software/umami:postgresql-latest", ContainerPort: 3000, NeedsDB: true, Username: "admin",
+			Warning: "Default initial login is admin / umami — change the password immediately after signing in.",
+			compose: func(name string, hostPort int, user, pass, dbPass, publicURL string) string {
+				return catalogWithDB("ghcr.io/umami-software/umami:postgresql-latest", hostPort, 3000, true,
+					map[string]string{
+						"DATABASE_URL":  "postgresql://umami:" + dbPass + "@db:5432/umami",
+						"DATABASE_TYPE": "postgresql",
+						"APP_SECRET":    pass,
+					},
+					nil,
+					"postgres:16-alpine",
+					map[string]string{"POSTGRES_DB": "umami", "POSTGRES_USER": "umami", "POSTGRES_PASSWORD": dbPass},
+					"db-data:/var/lib/postgresql/data")
+			}},
+		{ID: "open-webui", Name: "Open WebUI", Icon: "open-webui", Category: "AI",
+			Description: "Self-hosted ChatGPT-style interface for Ollama and OpenAI APIs.",
+			Image:       "ghcr.io/open-webui/open-webui:main", ContainerPort: 8080, Username: "admin",
+			Warning: "Uses ~512 MB RAM. Create the admin account on first visit and connect your Ollama or API key in Settings.",
+			compose: func(name string, hostPort int, user, pass, dbPass, publicURL string) string {
+				yaml := catalogCompose("ghcr.io/open-webui/open-webui:main", hostPort, 8080, true,
+					map[string]string{"WEBUI_SECRET_KEY": pass},
+					[]string{"openwebui-data:/app/backend/data"}, "")
+				return yaml + "    extra_hosts:\n      - \"host.docker.internal:host-gateway\"\nvolumes:\n  openwebui-data:\n"
+			}},
+		{ID: "flowise", Name: "Flowise", Icon: "flowise", Category: "AI",
+			Description: "Drag-and-drop builder for LLM workflows and AI agents.",
+			Image:       "flowiseai/flowise:latest", ContainerPort: 3000, Username: "admin",
+			Warning: "Sign in with the Flowise username/password shown once. Uses ~512 MB RAM.",
+			compose: simple("flowiseai/flowise:latest", 3000, true, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"FLOWISE_USERNAME": user, "FLOWISE_PASSWORD": pass, "PORT": "3000"}
+			}, []string{"flowise-data:/root/.flowise"}, "")},
+		{ID: "directus", Name: "Directus", Icon: "directus", Category: "CMS",
+			Description: "Headless CMS and instant REST/GraphQL API platform.",
+			Image:       "directus/directus:latest", ContainerPort: 8055, Username: "admin@example.com",
+			Warning: "Sign in with the admin email/password shown once. Uses SQLite with persistent volumes.",
+			compose: simple("directus/directus:latest", 8055, true, func(user, pass, publicURL string) map[string]string {
+				email := user
+				if !strings.Contains(email, "@") {
+					email = email + "@example.com"
+				}
+				env := map[string]string{
+					"SECRET":         pass,
+					"ADMIN_EMAIL":    email,
+					"ADMIN_PASSWORD": pass,
+					"DB_CLIENT":      "sqlite3",
+					"DB_FILENAME":    "/directus/database/data.db",
+				}
+				if publicURL != "" {
+					env["PUBLIC_URL"] = strings.TrimSuffix(publicURL, "/")
+				}
+				return env
+			}, []string{"directus-data:/directus/database", "directus-uploads:/directus/uploads"}, "")},
+		{ID: "nocodb", Name: "NocoDB", Icon: "nocodb", Category: "Productivity",
+			Description: "Open-source Airtable alternative and smart database UI.",
+			Image:       "nocodb/nocodb:latest", ContainerPort: 8080, Username: "admin",
+			Warning: "Create your super-admin account on first visit — data is stored in a persistent SQLite volume.",
+			compose: simple("nocodb/nocodb:latest", 8080, true, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"NC_AUTH_JWT_SECRET": pass}
+			}, []string{"nocodb-data:/usr/app/data"}, "")},
+		{ID: "bookstack", Name: "BookStack", Icon: "bookstack", Category: "Wiki",
+			Description: "Organized team wiki and documentation platform + MariaDB.",
+			Image:       "lscr.io/linuxserver/bookstack:latest", ContainerPort: 80, NeedsDB: true, Username: "admin@admin.com",
+			Warning: "Default initial login is admin@admin.com / password — change it immediately after signing in.",
+			compose: func(name string, hostPort int, user, pass, dbPass, publicURL string) string {
+				appURL := strings.TrimSuffix(publicURL, "/")
+				if appURL == "" {
+					appURL = "http://localhost:" + strconv.Itoa(hostPort)
+				}
+				return catalogWithDB("lscr.io/linuxserver/bookstack:latest", hostPort, 80, true,
+					map[string]string{
+						"APP_URL":     appURL,
+						"DB_HOST":     "db",
+						"DB_PORT":     "3306",
+						"DB_USER":     "bookstack",
+						"DB_PASS":     dbPass,
+						"DB_DATABASE": "bookstack",
+					},
+					[]string{"bookstack-config:/config"},
+					"mariadb:11",
+					map[string]string{"MARIADB_DATABASE": "bookstack", "MARIADB_USER": "bookstack",
+						"MARIADB_PASSWORD": dbPass, "MARIADB_RANDOM_ROOT_PASSWORD": "1"},
+					"db-data:/var/lib/mysql")
+			}},
+		{ID: "stirling-pdf", Name: "Stirling-PDF", Icon: "stirling-pdf", Category: "Utility",
+			Description: "All-in-one self-hosted PDF merge, split, OCR and convert tool.",
+			Image:       "frooodle/s-pdf:latest", ContainerPort: 8080, Username: "",
+			Warning: "Runs locally in Docker — no files ever leave your server.",
+			compose: simple("frooodle/s-pdf:latest", 8080, true, nil,
+				[]string{"stirling-data:/configs"}, "")},
+		{ID: "metabase", Name: "Metabase", Icon: "metabase", Category: "Analytics",
+			Description: "Open-source BI dashboards and visual SQL analytics.",
+			Image:       "metabase/metabase:latest", ContainerPort: 3000, Username: "admin",
+			Warning: "Uses ~1 GB RAM (JVM). First boot takes ~60 seconds before the setup wizard appears.",
+			compose: simple("metabase/metabase:latest", 3000, true, func(user, pass, publicURL string) map[string]string {
+				return map[string]string{"MB_DB_FILE": "/metabase-data/metabase.db"}
+			}, []string{"metabase-data:/metabase-data"}, "")},
 	}
 }
 
+// dockerCatalogHostBuiltin reports whether a Docker catalog app already has a
+// native built-in counterpart managed by StackPanel on the host server.
+func dockerCatalogHostBuiltin(id string) (bool, string) {
+	switch id {
+	case "nginx":
+		return true, "Nginx is already built-in and running on this host server. Only install the Docker version if you need a separate isolated container."
+	case "mysql":
+		return true, "MariaDB / MySQL is already built-in on this host (Databases module). Only install the Docker version if you need an isolated MySQL 8 instance."
+	case "phpmyadmin":
+		return true, "phpMyAdmin with 1-click SSO is already built-in on this host (Databases module). Only install the Docker version if you need a standalone container."
+	}
+	return false, ""
+}
+
 func (a *app) handleDockerCatalog(w http.ResponseWriter, r *http.Request) {
+	stacksByApp := map[string][]string{}
+	usedNames := map[string]bool{}
+	for _, rec := range a.store.Resources("docker_stacks") {
+		sname := strings.ToLower(strings.TrimSpace(fieldStr(rec, "name")))
+		if sname == "" {
+			continue
+		}
+		usedNames[sname] = true
+		cid := strings.ToLower(strings.TrimSpace(fieldStr(rec, "catalog_id")))
+		if cid != "" {
+			stacksByApp[cid] = append(stacksByApp[cid], sname)
+		}
+	}
+	websitesByApp := map[string]int{}
+	for _, rec := range a.store.Resources("websites") {
+		appKey := strings.ToLower(strings.TrimSpace(fieldStr(rec, "app")))
+		if appKey == "" {
+			appKey = strings.ToLower(strings.TrimSpace(fieldStr(rec, "cms")))
+		}
+		if appKey != "" && appKey != "none" {
+			websitesByApp[appKey]++
+		}
+	}
+	for _, rec := range a.store.Resources("installed_apps") {
+		appKey := strings.ToLower(strings.TrimSpace(fieldStr(rec, "app_id")))
+		if appKey == "" {
+			appKey = strings.ToLower(strings.TrimSpace(fieldStr(rec, "app")))
+		}
+		if appKey != "" {
+			websitesByApp[appKey]++
+		}
+	}
 	var out []map[string]any
 	for _, app := range dockerCatalog() {
+		stacks := append([]string(nil), stacksByApp[app.ID]...)
+		// Also match manually-named stacks that equal app.ID or start with app.ID + "-".
+		seen := map[string]bool{}
+		for _, s := range stacks {
+			seen[s] = true
+		}
+		for sname := range usedNames {
+			if seen[sname] {
+				continue
+			}
+			if sname == app.ID || strings.HasPrefix(sname, app.ID+"-") {
+				stacks = append(stacks, sname)
+				seen[sname] = true
+			}
+		}
+		sort.Strings(stacks)
+		nextName := app.ID
+		if usedNames[nextName] {
+			for n := 2; n < 100; n++ {
+				cand := fmt.Sprintf("%s-%d", app.ID, n)
+				if !usedNames[cand] {
+					nextName = cand
+					break
+				}
+			}
+		}
+		onHost, hostNote := dockerCatalogHostBuiltin(app.ID)
+		webCount := websitesByApp[app.ID]
 		out = append(out, map[string]any{
 			"id": app.ID, "name": app.Name, "description": app.Description,
 			"icon": app.Icon, "category": app.Category, "image": app.Image,
 			"default_port": app.ContainerPort, "port": app.ContainerPort,
 			"needs_db": app.NeedsDB, "resource_warning": app.Warning,
 			"warning": app.Warning, "status": "ready",
+			"installed":             len(stacks) > 0,
+			"installed_count":       len(stacks),
+			"installed_stacks":      stacks,
+			"next_suggested_name":   nextName,
+			"running_on_host":       onHost,
+			"host_note":             hostNote,
+			"installed_in_websites": webCount,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": out, "catalog": out, "total": len(out)})

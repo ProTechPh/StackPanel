@@ -457,16 +457,12 @@ func TestRC1Workers(t *testing.T) {
 // --- Marketplace MediaWiki + OpenCart -----------------------------------------
 
 func TestRC1MarketplaceMediaWikiOpenCart(t *testing.T) {
-	// Catalog: both ready; prestashop/moodle coming with exact blockers.
+	// Catalog: mediawiki, opencart, prestashop, moodle are all ready with URLs.
 	for _, r := range appCatalog() {
 		switch r.ID {
-		case "mediawiki", "opencart":
+		case "mediawiki", "opencart", "prestashop", "moodle":
 			if r.Status != "ready" || r.URL == "" {
 				t.Fatalf("%s not ready: %+v", r.ID, r)
-			}
-		case "prestashop", "moodle":
-			if r.Status != "coming" || !strings.Contains(r.Description, "blocker") {
-				t.Fatalf("%s coming without blocker: %+v", r.ID, r)
 			}
 		}
 	}

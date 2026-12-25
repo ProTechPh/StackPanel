@@ -7,6 +7,7 @@ package main
 // a.registerV9(mux, auth, admin) from routes() in main.go.
 
 import (
+	"context"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ed25519"
@@ -17,6 +18,8 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"sort"
@@ -46,6 +49,8 @@ func (a *app) registerV9(mux *http.ServeMux, auth, admin func(http.HandlerFunc) 
 	mux.HandleFunc("GET /api/v1/system/store", admin(a.handleSystemStore))
 	mux.HandleFunc("GET /api/v1/system/versions", auth(a.handleSystemVersions))
 	mux.HandleFunc("GET /api/v1/system/update-check", admin(a.handleUpdateCheck))
+	mux.HandleFunc("POST /api/v1/system/update-apply", admin(a.handleUpdateApply))
+	mux.HandleFunc("GET /api/v1/system/update-log", admin(a.handleUpdateLog))
 	mux.HandleFunc("GET /api/v1/system/security", auth(a.handleSystemSecurity))
 	mux.HandleFunc("GET /api/v1/system/config/export", admin(a.handleConfigExport))
 	mux.HandleFunc("POST /api/v1/system/config/import", admin(a.handleConfigImport))
@@ -413,9 +418,94 @@ func compareVersions(a, b string) int {
 	return 0
 }
 
+type updateManifest struct {
+	Version     string
+	URL         string
+	Notes       string
+	DownloadURL string
+	AssetName   string
+}
+
+func fetchUpdateManifest(ctx context.Context, updateURL string) (*updateManifest, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, updateURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "StackPanel/"+version)
+	req.Header.Set("Accept", "application/json")
+	resp, err := externalHTTP.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("Cannot fetch STACK_UPDATE_URL: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("STACK_UPDATE_URL returned %d", resp.StatusCode)
+	}
+	var doc struct {
+		Version     string `json:"version"`
+		TagName     string `json:"tag_name"`
+		URL         string `json:"url"`
+		HTMLURL     string `json:"html_url"`
+		Notes       string `json:"notes"`
+		Body        string `json:"body"`
+		DownloadURL string `json:"download_url"`
+		Assets      []struct {
+			Name               string `json:"name"`
+			BrowserDownloadURL string `json:"browser_download_url"`
+		} `json:"assets"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return nil, fmt.Errorf("STACK_UPDATE_URL did not return valid JSON")
+	}
+	ver := strings.TrimSpace(doc.Version)
+	if ver == "" && doc.TagName != "" {
+		ver = strings.TrimPrefix(strings.TrimSpace(doc.TagName), "v")
+	}
+	if ver == "" {
+		return nil, fmt.Errorf(`STACK_UPDATE_URL did not return JSON with a "version" field`)
+	}
+	pageURL := strings.TrimSpace(doc.HTMLURL)
+	if pageURL == "" {
+		pageURL = strings.TrimSpace(doc.URL)
+	}
+	notes := strings.TrimSpace(doc.Notes)
+	if notes == "" {
+		notes = strings.TrimSpace(doc.Body)
+	}
+	dlURL := strings.TrimSpace(doc.DownloadURL)
+	assetName := ""
+	if dlURL == "" {
+		for _, a := range doc.Assets {
+			n := strings.ToLower(a.Name)
+			if strings.HasSuffix(n, "-node.zip") && a.BrowserDownloadURL != "" {
+				dlURL = a.BrowserDownloadURL
+				assetName = a.Name
+				break
+			}
+		}
+		if dlURL == "" {
+			for _, a := range doc.Assets {
+				if strings.HasSuffix(strings.ToLower(a.Name), ".zip") && a.BrowserDownloadURL != "" {
+					dlURL = a.BrowserDownloadURL
+					assetName = a.Name
+					break
+				}
+			}
+		}
+	}
+	if assetName == "" && dlURL != "" {
+		assetName = filepath.Base(dlURL)
+	}
+	return &updateManifest{
+		Version: ver, URL: pageURL, Notes: notes,
+		DownloadURL: dlURL, AssetName: assetName,
+	}, nil
+}
+
 // handleUpdateCheck is manual only: it fetches STACK_UPDATE_URL (JSON
-// {version, url, notes}) when configured and reports whether a newer
-// version exists. It never downloads or installs anything.
+// {version, url, notes} or GitHub Releases latest) when configured and
+// reports whether a newer version exists.
 func (a *app) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 	updateURL := strings.TrimSpace(getenv("STACK_UPDATE_URL"))
 	if updateURL == "" {
@@ -432,40 +522,154 @@ func (a *app) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
 			"STACK_UPDATE_URL must be https (http only for loopback)")
 		return
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, updateURL, nil)
+	doc, err := fetchUpdateManifest(r.Context(), updateURL)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+		writeError(w, r, http.StatusBadGateway, "update_check_failed", err.Error())
 		return
 	}
-	resp, err := externalHTTP.Do(req)
-	if err != nil {
-		writeError(w, r, http.StatusBadGateway, "update_check_failed",
-			"Cannot fetch STACK_UPDATE_URL: "+err.Error())
-		return
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode >= 300 {
-		writeError(w, r, http.StatusBadGateway, "update_check_failed",
-			fmt.Sprintf("STACK_UPDATE_URL returned %d", resp.StatusCode))
-		return
-	}
-	var doc struct {
-		Version string `json:"version"`
-		URL     string `json:"url"`
-		Notes   string `json:"notes"`
-	}
-	if json.Unmarshal(raw, &doc) != nil || doc.Version == "" {
-		writeError(w, r, http.StatusBadGateway, "update_check_failed",
-			`STACK_UPDATE_URL did not return JSON with a "version" field`)
-		return
+	cmd := ""
+	if doc.DownloadURL != "" && doc.AssetName != "" {
+		cmd = fmt.Sprintf("curl -fsSLO %s && sudo bash scripts/update.sh %s", doc.DownloadURL, doc.AssetName)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{
 		"configured": true, "current_version": version,
 		"latest_version": doc.Version, "url": doc.URL, "notes": doc.Notes,
+		"download_url": doc.DownloadURL, "asset_name": doc.AssetName,
+		"update_command":   cmd,
 		"update_available": compareVersions(doc.Version, version) > 0,
-		"note":             "Manual check only — nothing was downloaded or installed.",
+		"note":             "Manual check only — click Update now or run the server-side command below.",
 	}})
+}
+
+const panelUpdateLogPath = "/var/log/stackpanel-update.log"
+
+func (a *app) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
+	if a.prov == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "demo_mode", "1-click panel update requires a live server install")
+		return
+	}
+	updateURL := strings.TrimSpace(getenv("STACK_UPDATE_URL"))
+	if updateURL == "" || !issuerURLAllowed(updateURL) {
+		writeError(w, r, http.StatusBadRequest, "validation", "STACK_UPDATE_URL is not configured")
+		return
+	}
+	doc, err := fetchUpdateManifest(r.Context(), updateURL)
+	if err != nil {
+		writeError(w, r, http.StatusBadGateway, "update_check_failed", err.Error())
+		return
+	}
+	if doc.DownloadURL == "" || !strings.HasPrefix(doc.DownloadURL, "https://") {
+		writeError(w, r, http.StatusBadRequest, "no_release_asset", "No downloadable HTTPS .zip release asset found for v"+doc.Version)
+		return
+	}
+	stamp := time.Now().UTC().Format("20060102-150405")
+	backupPath := "/root/stackpanel-before-update-" + stamp + ".tgz"
+	_ = os.WriteFile(panelUpdateLogPath, []byte(fmt.Sprintf("[%s] Starting StackPanel update to v%s...\n", stamp, doc.Version)), 0o644)
+
+	dlURL := doc.DownloadURL
+	targetVer := doc.Version
+	go func() {
+		logf := func(msg string) {
+			f, err := os.OpenFile(panelUpdateLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+			if err == nil {
+				_, _ = f.WriteString(msg + "\n")
+				_ = f.Close()
+			}
+		}
+		logf("1/4 Creating backup: " + backupPath)
+		backupArgs := []string{"-czf", backupPath}
+		for _, p := range []string{"/var/lib/stackpanel", "/etc/stackpanel", "/opt/stackpanel"} {
+			if _, err := os.Stat(p); err == nil {
+				backupArgs = append(backupArgs, p)
+			}
+		}
+		if out, err := exec.Command("tar", backupArgs...).CombinedOutput(); err != nil {
+			logf("ERROR: Backup failed: " + err.Error() + " " + string(out))
+			return
+		}
+		logf("2/4 Downloading release package: " + dlURL)
+		zipPath := filepath.Join(os.TempDir(), "stackpanel-update-"+stamp+".zip")
+		defer func() { _ = os.Remove(zipPath) }()
+		req, err := http.NewRequest(http.MethodGet, dlURL, nil)
+		if err != nil {
+			logf("ERROR: " + err.Error())
+			return
+		}
+		req.Header.Set("User-Agent", "StackPanel/"+version)
+		resp, err := (&http.Client{Timeout: 5 * time.Minute}).Do(req)
+		if err != nil || resp.StatusCode >= 300 {
+			logf("ERROR: Download failed")
+			return
+		}
+		zf, err := os.Create(zipPath)
+		if err != nil {
+			_ = resp.Body.Close()
+			logf("ERROR: " + err.Error())
+			return
+		}
+		_, copyErr := io.Copy(zf, resp.Body)
+		_ = resp.Body.Close()
+		_ = zf.Close()
+		if copyErr != nil {
+			logf("ERROR: Write zip failed: " + copyErr.Error())
+			return
+		}
+		logf("3/4 Extracting & verifying package...")
+		tmpDir, err := os.MkdirTemp("", "sp-upd-*")
+		if err != nil {
+			logf("ERROR: " + err.Error())
+			return
+		}
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+		if out, err := exec.Command("unzip", "-q", zipPath, "-d", tmpDir).CombinedOutput(); err != nil {
+			logf("ERROR: unzip failed: " + err.Error() + " " + string(out))
+			return
+		}
+		installDir := tmpDir
+		if _, err := os.Stat(filepath.Join(tmpDir, "install.sh")); err != nil {
+			if entries, _ := os.ReadDir(tmpDir); len(entries) == 1 && entries[0].IsDir() {
+				installDir = filepath.Join(tmpDir, entries[0].Name())
+			}
+		}
+		if _, err := os.Stat(filepath.Join(installDir, "SHA256SUMS")); err == nil {
+			c := exec.Command("sha256sum", "-c", "SHA256SUMS")
+			c.Dir = installDir
+			if out, err := c.CombinedOutput(); err != nil {
+				logf("ERROR: SHA256 verification failed: " + string(out))
+				return
+			}
+			logf("SHA256SUMS verified OK.")
+		}
+		logf("4/4 Running install.sh --non-interactive (service will restart)...")
+		ic := exec.Command("bash", "install.sh", "--non-interactive")
+		ic.Dir = installDir
+		out, err := ic.CombinedOutput()
+		logf(tailText(string(out), 4000))
+		if err != nil {
+			logf("ERROR: install.sh failed: " + err.Error())
+			return
+		}
+		logf("DONE: StackPanel updated to v" + targetVer + " successfully!")
+	}()
+
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"data": map[string]any{
+			"status":      "started",
+			"version":     doc.Version,
+			"backup_path": backupPath,
+			"log_path":    panelUpdateLogPath,
+		},
+		"message": "Update to v" + doc.Version + " started in background (backup: " + backupPath + ").",
+	})
+}
+
+func (a *app) handleUpdateLog(w http.ResponseWriter, r *http.Request) {
+	b, err := os.ReadFile(panelUpdateLogPath)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"log": ""}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": map[string]any{"log": tailText(string(b), 8000)}})
 }
 
 func (a *app) handleSystemSecurity(w http.ResponseWriter, r *http.Request) {

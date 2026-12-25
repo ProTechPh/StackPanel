@@ -118,6 +118,10 @@ func (p *Provisioner) nginxVhostOpts(domain string, o SiteOpts) string {
 	if phpLim.UploadMB > upload {
 		upload = phpLim.UploadMB
 	}
+	logFmt := ""
+	if _, err := os.Stat("/etc/nginx/conf.d/stackpanel-analytics.conf"); err == nil {
+		logFmt = " stackpanel_combined"
+	}
 	return fmt.Sprintf(`# Managed by StackPanel — do not edit manually.
 server {
     listen 80;
@@ -125,7 +129,7 @@ server {
     server_name %s;
     root %s;
     index index.php index.html;
-    access_log %s/access.log;
+    access_log %s/access.log%s;
     error_log %s/error.log;
     client_max_body_size %dm;
     include %s/nginx-extras*.conf;
@@ -143,7 +147,7 @@ server {
     }
     location ~ /\.ht { deny all; }
 }
-`, names, doc, logs, logs, upload, siteDir, sock)
+`, names, doc, logs, logFmt, logs, upload, siteDir, sock)
 }
 
 func (p *Provisioner) phpPoolOpts(domain string, s PHPSettings) string {

@@ -331,6 +331,34 @@ func catalogLoginHint(id string) string {
 		return "No web UI: PostgreSQL is bound to 127.0.0.1 on this server only. Connect from apps on this server or via an SSH tunnel with the username/password shown once (database \"app\")."
 	case "redis":
 		return "No web UI: Redis is bound to 127.0.0.1 on this server only. Connect with redis-cli -h 127.0.0.1 -p <port> and AUTH with the password shown once, or via an SSH tunnel."
+	case "mongodb":
+		return "No web UI: MongoDB is bound to 127.0.0.1 on this server only. Connect from apps on this server or via an SSH tunnel with the root username/password shown once."
+	case "gitea":
+		return "Open the access URL to finish the Gitea initial setup wizard (SQLite works out of the box) and create your admin account." + firstAdminRace
+	case "code-server":
+		return "Open the access URL and sign in with the password shown once to start coding in VS Code."
+	case "minio":
+		return "Open the access URL and sign in to the MinIO Console with the root username/password shown once."
+	case "adminer":
+		return "Open the access URL and sign in with any MySQL, PostgreSQL, or SQLite credentials. Use host.docker.internal for databases on this host."
+	case "grafana":
+		return "Open the access URL and sign in to Grafana with the admin username/password shown once."
+	case "umami":
+		return "Open the access URL and sign in with admin / umami, then change the default password immediately."
+	case "open-webui":
+		return "Open the access URL to create your admin account, then connect Ollama or your OpenAI-compatible API key in Settings." + firstAdminRace
+	case "flowise":
+		return "Open the access URL and sign in to Flowise with the username/password shown once."
+	case "directus":
+		return "Open the access URL and sign in to Directus with the admin email/password shown once."
+	case "nocodb":
+		return "Open the access URL to create your NocoDB super-admin account." + firstAdminRace
+	case "bookstack":
+		return "Open the access URL and sign in with admin@admin.com / password, then change the default password immediately."
+	case "stirling-pdf":
+		return "Open the access URL to use Stirling-PDF directly — all processing stays local on your server."
+	case "metabase":
+		return "Wait ~60 seconds on first boot, then open the access URL to finish the Metabase setup wizard." + firstAdminRace
 	}
 	return "Open the access URL and follow the app's first-run setup with the credentials shown once."
 }
@@ -340,7 +368,7 @@ func catalogLoginHint(id string) string {
 // tcp apps (databases/cache) stay localhost-only by design.
 func catalogAccessType(id string) string {
 	switch id {
-	case "mysql", "postgresql", "redis":
+	case "mysql", "postgresql", "redis", "mongodb":
 		return "tcp"
 	}
 	return "http"

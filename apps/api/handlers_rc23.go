@@ -59,13 +59,13 @@ type dockerAccessChoice struct {
 // honoured for one catalog app — honestly, per app.
 func catalogCredentialKind(catalogID string) string {
 	switch catalogID {
-	case "nextcloud":
+	case "nextcloud", "code-server", "minio", "grafana", "flowise", "directus":
 		return "app_admin"
-	case "mysql", "postgresql", "redis":
+	case "mysql", "postgresql", "redis", "mongodb":
 		return "database"
 	case "vaultwarden":
 		return "admin_token"
-	default: // wordpress, uptime-kuma, n8n, ghost, matomo, phpmyadmin, nginx
+	default: // wordpress, uptime-kuma, n8n, ghost, matomo, phpmyadmin, nginx, gitea, adminer, umami, open-webui, nocodb, bookstack, stirling-pdf, metabase
 		return "basic_auth"
 	}
 }

@@ -463,7 +463,11 @@ func (a *app) websiteForUser(w http.ResponseWriter, r *http.Request) (*Website, 
 
 func (a *app) handleGetWebsite(w http.ResponseWriter, r *http.Request) {
 	if web, ok := a.websiteForUser(w, r); ok {
-		writeJSON(w, http.StatusOK, map[string]any{"data": web})
+		cp := *web
+		if cp.Domain != "" && cp.ID != "" {
+			cp.PreviewURL = "/api/v1/websites/" + cp.ID + "/preview/" + previewTokenForApp(cp.ID, cp.Domain) + "/"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": cp})
 	}
 }
 
@@ -558,6 +562,8 @@ func (a *app) handleDeleteWebsite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.store.DeleteWebsite(web.ID)
+	a.store.SetSetting("project_crons:"+web.ID, "")
+	a.store.SetSetting("site_controls:"+web.ID, "")
 	msg := "Website removed; files kept on server"
 	if deleteFiles {
 		msg = "Website and files deleted"

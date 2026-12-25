@@ -32,14 +32,17 @@ func (a *app) registerV8Routes(mux *http.ServeMux, auth, admin, adminReseller fu
 	mux.HandleFunc("POST /api/v1/websites/{id}/php-version", auth(a.requirePermission("websites.php")(a.handleSwitchPHPVersion)))
 	mux.HandleFunc("GET /api/v1/ai/settings", auth(a.handleGetAISettings))
 	mux.HandleFunc("PUT /api/v1/ai/settings", admin(a.handlePutAISettings))
+	mux.HandleFunc("POST /api/v1/ai/test", admin(a.handleTestAI))
 	mux.HandleFunc("POST /api/v1/ai/chat", auth(a.requirePermission("ai.use")(a.handleAIChat)))
 	mux.HandleFunc("POST /api/v1/ai/actions", auth(a.handleAIAction))
-	mux.HandleFunc("GET /api/v1/cloud/providers", auth(a.handleCloudProviders))
+	mux.HandleFunc("GET /api/v1/cloud/providers", admin(a.handleCloudProviders))
 	mux.HandleFunc("PUT /api/v1/cloud/providers/{provider}", admin(a.handlePutCloudToken))
 	mux.HandleFunc("DELETE /api/v1/cloud/providers/{provider}", admin(a.handleDeleteCloudToken))
-	mux.HandleFunc("GET /api/v1/cloud/{provider}/servers", auth(a.handleCloudListServers))
+	mux.HandleFunc("POST /api/v1/cloud/providers/{provider}/test", admin(a.handleTestCloudProvider))
+	mux.HandleFunc("GET /api/v1/cloud/{provider}/servers", admin(a.handleCloudListServers))
 	mux.HandleFunc("POST /api/v1/cloud/{provider}/servers", admin(a.requirePermission("cloud.create")(a.handleCloudCreateServer)))
-	mux.HandleFunc("GET /api/v1/cloud/requests", auth(a.handleCloudRequests))
+	mux.HandleFunc("GET /api/v1/cloud/requests", admin(a.handleCloudRequests))
+	mux.HandleFunc("GET /api/v1/cloud/cloudflare/zones", adminReseller(a.handleCloudflareZones))
 	mux.HandleFunc("POST /api/v1/cloud/cloudflare/dns-sync", adminReseller(a.handleCloudflareSync))
 	a.registerV8bRoutes(mux, auth, admin, adminReseller)
 }
@@ -174,18 +177,44 @@ func redactContext(s string) string {
 }
 
 func (a *app) aiContextSummary(actor *User) string {
-	m := collectMetrics()
 	var b strings.Builder
+	sites := []string{}
+	for _, s := range a.store.Websites() {
+		if a.canAccessWebsite(actor, s) {
+			sslLabel := "no-ssl"
+			if s.SSL {
+				sslLabel = "https"
+			}
+			sites = append(sites, fmt.Sprintf("%s (PHP %s, %s)", s.Domain, s.PHPVersion, sslLabel))
+		}
+	}
+	appsList := []string{}
+	for _, res := range a.store.Resources("apps") {
+		if a.canAccessOwner(actor, res.OrganizationID, res.OwnerID) {
+			appsList = append(appsList, fmt.Sprintf("%s (%s, %s)", fieldStr(res, "domain"), fieldStr(res, "runtime"), fieldStr(res, "start_preset")))
+		}
+	}
+
+	if actor.Role != RoleSuperAdmin {
+		planName := "Standard"
+		if actor.PlanID != "" {
+			if p, ok := a.store.Plan(actor.PlanID); ok {
+				planName = fmt.Sprintf("%s (max %d websites, %d apps, %d DBs, %d MB disk)", p.Name, p.MaxWebsites, p.MaxApps, p.MaxDatabases, p.DiskMB)
+			}
+		}
+		fmt.Fprintf(&b, "Account role: %s. Hosting plan: %s.\n", actor.Role, planName)
+		fmt.Fprintf(&b, "Websites (%d): %s\n", len(sites), strings.Join(sites, ", "))
+		fmt.Fprintf(&b, "Apps (%d): %s\n", len(appsList), strings.Join(appsList, ", "))
+		fmt.Fprintf(&b, "Helper note: Only assist with this account's websites, apps, domains, SSL, DNS, email, databases, and files. Never expose host server internals.\n")
+		return redactContext(b.String())
+	}
+
+	m := collectMetrics()
 	fmt.Fprintf(&b, "Server %s (%s, %s): CPU %.0f%%, memory %.0f%% (%d/%d MB), disk %.0f%%, load %.2f/%.2f/%.2f, uptime %ds.\n",
 		m.Hostname, m.OS, m.Arch, m.CPUPercent, m.MemoryPercent, m.MemoryUsedMB, m.MemoryTotalMB,
 		m.DiskPercent, m.Load1, m.Load5, m.Load15, m.UptimeSeconds)
-	webs := 0
-	for _, s := range a.store.Websites() {
-		if a.canAccessWebsite(actor, s) {
-			webs++
-		}
-	}
-	fmt.Fprintf(&b, "Panel: %d websites visible, %d servers registered.\n", webs, len(a.store.Servers()))
+	fmt.Fprintf(&b, "Panel: %d websites (%s), %d apps (%s), %d servers registered.\n",
+		len(sites), strings.Join(sites, ", "), len(appsList), strings.Join(appsList, ", "), len(a.store.Servers()))
 	events := a.visibleResources(actor, "alert_events")
 	if len(events) > 5 {
 		events = events[len(events)-5:]
@@ -281,7 +310,11 @@ func (a *app) handleAIChat(w http.ResponseWriter, r *http.Request) {
 		model = "gpt-4o-mini"
 	}
 	ctxSummary := ""
-	system := "You are the StackPanel server-troubleshooting assistant. Be concise. Never ask for passwords/keys. " +
+	system := "You are the StackPanel Web Control hosting assistant. STRICT SCOPE RULE: You ONLY help with StackPanel hosting and server management — " +
+		"websites, deploying apps (PHP/CMS, Next.js, Node, Python, Go, Bun, Static), domains, DNS, SSL, email, databases, FTP, File Manager, backups, cron, hosting plans, and troubleshooting server/deployment errors inside StackPanel. " +
+		"If the user asks for general coding (e.g., 'write a Python script', 'code an app', homework, algorithms), general chat, essays, math, or ANYTHING outside managing StackPanel, " +
+		"politely refuse in 1-2 sentences and explain that you are strictly a StackPanel hosting assistant (never write general-purpose code or act as a general chatbot). " +
+		"Be concise, use Markdown formatting, and never ask for passwords or API keys. " +
 		"If a fix needs a panel action, append a ```json block " +
 		`{"actions":[{"action":"service.restart|website.suspend|website.activate|backup.create","label":"...","params":{}}]} ` +
 		"— actions always require human confirmation."
@@ -486,6 +519,156 @@ func (a *app) handleDeleteCloudToken(w http.ResponseWriter, r *http.Request) {
 	a.store.SetSetting("cloud."+provider+".token_encrypted", "")
 	a.recordAudit(userFrom(r.Context()), "cloud.token.delete", provider, "", clientIP(r))
 	writeJSON(w, 200, map[string]any{"ok": true, "message": provider + " token removed"})
+}
+
+func (a *app) handleTestCloudProvider(w http.ResponseWriter, r *http.Request) {
+	provider := r.PathValue("provider")
+	meta, ok := cloudProviders[provider]
+	if !ok {
+		writeError(w, r, 400, "validation", "unknown provider")
+		return
+	}
+	if provider == "cloudflare" {
+		code, raw, err := a.cloudCall(r.Context(), "cloudflare", "GET", "/user/tokens/verify", nil)
+		if err != nil {
+			writeError(w, r, 502, "test_failed", err.Error())
+			return
+		}
+		if code >= 300 {
+			writeError(w, r, 502, "test_failed", fmt.Sprintf("Cloudflare rejected token (HTTP %d): %s", code, tailText(string(raw), 180)))
+			return
+		}
+		var vdoc struct {
+			Success bool `json:"success"`
+			Result  struct {
+				Status string `json:"status"`
+			} `json:"result"`
+		}
+		_ = json.Unmarshal(raw, &vdoc)
+		if !vdoc.Success {
+			writeError(w, r, 502, "test_failed", "Cloudflare token verification returned success=false")
+			return
+		}
+		// Also check accessible zones (best effort)
+		zonesMsg := ""
+		if zCode, zRaw, zErr := a.cloudCall(r.Context(), "cloudflare", "GET", "/zones?per_page=5", nil); zErr == nil && zCode < 300 {
+			var zdoc struct {
+				Result []struct {
+					Name string `json:"name"`
+				} `json:"result"`
+				ResultInfo struct {
+					TotalCount int `json:"total_count"`
+				} `json:"result_info"`
+			}
+			if json.Unmarshal(zRaw, &zdoc) == nil {
+				names := []string{}
+				for _, z := range zdoc.Result {
+					names = append(names, z.Name)
+				}
+				if zdoc.ResultInfo.TotalCount > 0 {
+					zonesMsg = fmt.Sprintf(" — %d zone(s) accessible (%s)", zdoc.ResultInfo.TotalCount, strings.Join(names, ", "))
+				} else {
+					zonesMsg = " — 0 zones found on this token"
+				}
+			}
+		}
+		status := vdoc.Result.Status
+		if status == "" {
+			status = "active"
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "message": fmt.Sprintf("Cloudflare token verified (%s)%s.", status, zonesMsg)})
+		return
+	}
+	path := map[string]string{"hetzner": "/servers?per_page=5", "digitalocean": "/droplets?per_page=5", "vultr": "/instances?per_page=5"}[provider]
+	code, raw, err := a.cloudCall(r.Context(), provider, "GET", path, nil)
+	if err != nil {
+		writeError(w, r, 502, "test_failed", err.Error())
+		return
+	}
+	if code >= 300 {
+		writeError(w, r, 502, "test_failed", fmt.Sprintf("%s rejected token (HTTP %d): %s", meta.Label, code, tailText(string(raw), 180)))
+		return
+	}
+	servers, _ := normalizeCloudServers(provider, raw)
+	writeJSON(w, 200, map[string]any{"ok": true, "message": fmt.Sprintf("%s connected! API verified — %d server(s) visible.", meta.Label, len(servers))})
+}
+
+func (a *app) handleCloudflareZones(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.cloudToken("cloudflare"); !ok {
+		writeJSON(w, 200, map[string]any{"data": map[string]any{"connected": false, "zones": []any{}}})
+		return
+	}
+	code, raw, err := a.cloudCall(r.Context(), "cloudflare", "GET", "/zones?per_page=50", nil)
+	if err != nil {
+		writeError(w, r, 502, "cloudflare_error", err.Error())
+		return
+	}
+	if code >= 300 {
+		writeError(w, r, 502, "cloudflare_error", fmt.Sprintf("Cloudflare returned HTTP %d", code))
+		return
+	}
+	var zdoc struct {
+		Result []struct {
+			ID          string   `json:"id"`
+			Name        string   `json:"name"`
+			Status      string   `json:"status"`
+			NameServers []string `json:"name_servers"`
+		} `json:"result"`
+	}
+	_ = json.Unmarshal(raw, &zdoc)
+	zones := make([]map[string]any, 0, len(zdoc.Result))
+	for _, z := range zdoc.Result {
+		zones = append(zones, map[string]any{
+			"id": z.ID, "name": z.Name, "status": z.Status, "name_servers": z.NameServers,
+		})
+	}
+	writeJSON(w, 200, map[string]any{"data": map[string]any{"connected": true, "zones": zones}})
+}
+
+func (a *app) handleTestAI(w http.ResponseWriter, r *http.Request) {
+	base := a.store.Setting("ai.base_url")
+	if base == "" {
+		base = "https://api.openai.com/v1"
+	}
+	key, _ := decryptSecret(a.store.Setting("ai.api_key_encrypted"))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, strings.TrimSuffix(base, "/")+"/models", nil)
+	if err != nil {
+		writeError(w, r, 400, "validation", err.Error())
+		return
+	}
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := externalHTTP.Do(req)
+	if err != nil {
+		writeError(w, r, 502, "test_failed", "AI endpoint unreachable: "+err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	if resp.StatusCode >= 300 {
+		writeError(w, r, 502, "test_failed", fmt.Sprintf("AI provider rejected credentials (HTTP %d): %s", resp.StatusCode, tailText(string(raw), 180)))
+		return
+	}
+	var mdoc struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	models := []string{}
+	if json.Unmarshal(raw, &mdoc) == nil {
+		for _, m := range mdoc.Data {
+			if m.ID != "" {
+				models = append(models, m.ID)
+			}
+		}
+		sort.Strings(models)
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":      true,
+		"models":  models,
+		"message": fmt.Sprintf("AI provider connection verified! %d model(s) available.", len(models)),
+	})
 }
 
 func (a *app) cloudCall(ctx context.Context, provider, method, path string, payload any) (int, []byte, error) {

@@ -8,6 +8,7 @@
 // parses responses tolerantly (array, {data:[...]}, nested `fields`).
 // Demo mode never fakes a change.
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CheckCircle2, CircleAlert, Copy, Eye, EyeOff, KeyRound, Plus, RefreshCw, Rocket, Trash2, Webhook, X } from "lucide-react";
 import { DEMO_TOKEN, getToken } from "./api";
 import { brand } from "./config/brand";
 
@@ -158,54 +159,191 @@ function SectionHead({ title, onRefresh }: { title: string; onRefresh?: () => vo
 /* ---------------- Developer: apps + deployments ---------------- */
 
 const START_PRESETS: Record<string, string[]> = {
-  node: ["node-server", "node-index", "node-app", "npm-start"],
-  python: ["gunicorn-app", "uvicorn-main", "python-app"],
+  node: ["next-start", "nuxt-start", "astro-start", "sveltekit-start", "nestjs-start", "node-server", "node-index", "node-app", "npm-start"],
+  python: ["fastapi-uvicorn", "django-gunicorn", "flask-gunicorn", "gunicorn-app", "uvicorn-main", "python-app"],
   ruby: ["ruby-puma", "ruby-app"],
   go: ["go-app", "go-run"],
-  bun: ["bun-start", "bun-index"],
+  bun: ["bun-start", "bun-index", "bun-server"],
+  static: ["static-dist", "static-out", "static-root"],
 };
 const WORKER_PRESETS = ["laravel-queue", "node-worker", "python-worker"];
-const BUILD_PRESETS = ["none", "npm-ci", "npm-install", "pip-requirements", "composer-install"];
+const BUILD_PRESETS = [
+  "none", "npm-build", "npm-install-build", "npm-ci", "npm-install",
+  "bun-build", "pip-requirements", "go-build", "ruby-bundle", "composer-install",
+];
+
+interface FrameworkTemplate {
+  id: string;
+  label: string;
+  runtime: string;
+  startPreset: string;
+  buildPreset: string;
+  port: string;
+  tag: string;
+}
+
+const FRAMEWORKS: FrameworkTemplate[] = [
+  { id: "nextjs", label: "Next.js", runtime: "node", startPreset: "next-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "vite", label: "Vite / React / Vue", runtime: "static", startPreset: "static-dist", buildPreset: "npm-build", port: "0", tag: "SPA" },
+  { id: "nuxt", label: "Nuxt", runtime: "node", startPreset: "nuxt-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "astro", label: "Astro", runtime: "node", startPreset: "astro-start", buildPreset: "npm-build", port: "4321", tag: "SSR" },
+  { id: "sveltekit", label: "SvelteKit", runtime: "node", startPreset: "sveltekit-start", buildPreset: "npm-build", port: "3000", tag: "SSR" },
+  { id: "express", label: "Node / Express", runtime: "node", startPreset: "node-server", buildPreset: "npm-ci", port: "3000", tag: "API" },
+  { id: "nestjs", label: "NestJS", runtime: "node", startPreset: "nestjs-start", buildPreset: "npm-build", port: "3000", tag: "API" },
+  { id: "fastapi", label: "FastAPI", runtime: "python", startPreset: "fastapi-uvicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "django", label: "Django", runtime: "python", startPreset: "django-gunicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "flask", label: "Flask", runtime: "python", startPreset: "flask-gunicorn", buildPreset: "pip-requirements", port: "8000", tag: "Python" },
+  { id: "go", label: "Go", runtime: "go", startPreset: "go-app", buildPreset: "go-build", port: "8080", tag: "Binary" },
+  { id: "bun", label: "Bun", runtime: "bun", startPreset: "bun-start", buildPreset: "bun-build", port: "3000", tag: "TS/JS" },
+  { id: "ruby", label: "Ruby / Rails", runtime: "ruby", startPreset: "ruby-puma", buildPreset: "ruby-bundle", port: "3000", tag: "Puma" },
+  { id: "static", label: "Static HTML", runtime: "static", startPreset: "static-root", buildPreset: "none", port: "0", tag: "Nginx" },
+];
+
+interface RuntimeStatus { id: string; name: string; available: boolean; version: string }
+interface QuotaInfo { apps_used: number; apps_limit: number; plan_name: string }
+interface EnvEntry { key: string; value: string }
+
+function parseDotEnvEntries(text: string): EnvEntry[] {
+  const out: EnvEntry[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith("#")) continue;
+    const stripped = line.startsWith("export ") ? line.slice(7).trim() : line;
+    const eq = stripped.indexOf("=");
+    if (eq <= 0) continue;
+    const key = stripped.slice(0, eq).trim();
+    let value = stripped.slice(eq + 1).trim();
+    if ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    }
+    if (key) out.push({ key, value });
+  }
+  return out;
+}
 
 export function DeveloperPage({ demo }: { demo: boolean }) {
   const [msg, setMsg] = useState<Msg>(null);
   const [apps, setApps] = useState<Row[]>([]);
   const [deployments, setDeployments] = useState<Row[]>([]);
+  const [runtimes, setRuntimes] = useState<RuntimeStatus[]>([]);
+  const [quota, setQuota] = useState<QuotaInfo | null>(null);
   const [logs, setLogs] = useState("");
   const [logsFor, setLogsFor] = useState("");
   const { busy, run } = useRunner(demo, setMsg);
 
   // create-app form
+  const [framework, setFramework] = useState("nextjs");
   const [name, setName] = useState("");
   const [domain, setDomain] = useState("");
   const [runtime, setRuntime] = useState("node");
   const [port, setPort] = useState("3000");
-  const [startPreset, setStartPreset] = useState(START_PRESETS.node[0]);
+  const [startPreset, setStartPreset] = useState("next-start");
   const [envText, setEnvText] = useState("");
 
   // deploy form
   const [deployAppId, setDeployAppId] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
   const [branch, setBranch] = useState("main");
-  const [buildPreset, setBuildPreset] = useState(BUILD_PRESETS[1]);
+  const [buildPreset, setBuildPreset] = useState("npm-build");
+
+  // Vercel-style Env Vars modal state
+  const [envApp, setEnvApp] = useState<Row | null>(null);
+  const [envLoading, setEnvLoading] = useState(false);
+  const [envEntries, setEnvEntries] = useState<EnvEntry[]>([]);
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [newKey, setNewKey] = useState("");
+  const [newVal, setNewVal] = useState("");
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkText, setBulkText] = useState("");
+
+  // Auto-deploy Webhook modal state
+  const [hookApp, setHookApp] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
-    const [a, d] = await Promise.allSettled([req("/api/v1/apps"), req("/api/v1/deployments")]);
+    const [a, d, rt] = await Promise.allSettled([
+      req("/api/v1/apps"),
+      req("/api/v1/deployments"),
+      req("/api/v1/developer/runtimes"),
+    ]);
     if (a.status === "fulfilled") setApps(listOf(a.value.data));
     else setMsg({ kind: "err", text: errText(a.reason) });
     if (d.status === "fulfilled") setDeployments(listOf(d.value.data));
+    if (rt.status === "fulfilled") {
+      const dObj = asRow(rt.value.data);
+      if (Array.isArray(dObj.runtimes)) setRuntimes(dObj.runtimes as RuntimeStatus[]);
+      if (dObj.quota && typeof dObj.quota === "object") setQuota(dObj.quota as QuotaInfo);
+    }
   }, []);
   useEffect(() => { if (!demo) void load(); }, [demo, load]);
   useEffect(() => {
     if (!deployAppId && apps.length) setDeployAppId(idOf(apps[0]));
   }, [apps, deployAppId]);
 
+  function applyFramework(fw: FrameworkTemplate) {
+    setFramework(fw.id);
+    setRuntime(fw.runtime);
+    setStartPreset(fw.startPreset);
+    setBuildPreset(fw.buildPreset);
+    setPort(fw.port);
+  }
+
+  async function openEnvModal(app: Row) {
+    setEnvApp(app);
+    setRevealed({});
+    setNewKey("");
+    setNewVal("");
+    setBulkOpen(false);
+    setBulkText("");
+    if (demo) {
+      setEnvEntries([{ key: "NODE_ENV", value: "production" }, { key: "DATABASE_URL", value: "postgres://user:pass@127.0.0.1:5432/app" }]);
+      return;
+    }
+    setEnvLoading(true);
+    try {
+      const res = await req(`/api/v1/apps/${enc(idOf(app))}/env`);
+      const envObj = asRow(asRow(res.data).env);
+      const entries = Object.entries(envObj)
+        .map(([k, v]) => ({ key: k, value: String(v ?? "") }))
+        .sort((a, b) => a.key.localeCompare(b.key));
+      setEnvEntries(entries);
+    } catch (e) {
+      setMsg({ kind: "err", text: errText(e) });
+      setEnvEntries([]);
+    } finally {
+      setEnvLoading(false);
+    }
+  }
+
+  async function saveEnvVars(restartAfter: boolean) {
+    if (!envApp) return;
+    const id = idOf(envApp);
+    const map: Record<string, string> = {};
+    for (const row of envEntries) {
+      const k = row.key.trim();
+      if (k) map[k] = row.value;
+    }
+    const ok = await run(`env-${id}`, async () => {
+      const r = await req(`/api/v1/apps/${enc(id)}`, "PATCH", { env: map });
+      if (restartAfter && s(envApp, "runtime") !== "static") {
+        await req(`/api/v1/apps/${enc(id)}/restart`, "POST", {}).catch(() => null);
+      }
+      return r;
+    }, restartAfter && s(envApp, "runtime") !== "static"
+      ? "Environment variables saved and app restarted."
+      : "Environment variables saved.");
+    if (ok) {
+      setEnvApp(null);
+      await load();
+    }
+  }
+
   async function createApp(e: FormEvent) {
     e.preventDefault();
     const res = await run("create-app", () => req("/api/v1/apps", "POST", {
-      name, domain, runtime,
-      port: Number(port) || 0,
+      name, domain, runtime, framework,
+      port: runtime === "static" ? 0 : (Number(port) || 0),
       start_preset: startPreset,
+      build_preset: buildPreset,
       env: parseEnv(envText),
     }), "App created.");
     if (res) { setName(""); setDomain(""); setEnvText(""); await load(); }
@@ -216,66 +354,134 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
     if (!deployAppId) { setMsg({ kind: "err", text: "Create an app first, then deploy to it." }); return; }
     const res = await run("deploy", () => req("/api/v1/deployments", "POST", {
       app_id: deployAppId, repo_url: repoUrl, branch, build_preset: buildPreset,
-    }), "Deployment started.");
+    }), "Deployment finished.");
     if (res) { setRepoUrl(""); await load(); }
   }
+
+  const atLimit = Boolean(quota && quota.apps_limit > 0 && quota.apps_used >= quota.apps_limit);
 
   return (
     <div className="space-y-5">
       <Banner msg={msg} />
-      {demo && <Banner msg={{ kind: "err", text: "Demo mode — Developer apps need a real install (Node: --with-node, Python venv is on by default)." }} />}
+      {demo && <Banner msg={{ kind: "err", text: "Demo mode — Developer apps need a real install (Node, Python, Go, Bun, Ruby, or Static Nginx)." }} />}
+
+      {/* Runtime Readiness & Plan Quota Bar */}
+      {(runtimes.length > 0 || quota) && (
+        <section className={`${card} flex flex-wrap items-center justify-between gap-3 px-5 py-3.5`}>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12px] font-semibold uppercase tracking-wide text-[var(--ds-gray-900)]">Runtimes</span>
+            {runtimes.map((rt) => (
+              <span key={rt.id} title={rt.available ? (rt.version || "Available") : "Not installed on this server"}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium ${
+                  rt.available
+                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                    : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-gray-100)] text-[var(--ds-gray-800)] opacity-70"
+                }`}>
+                {rt.available ? <CheckCircle2 className="h-3 w-3" /> : <CircleAlert className="h-3 w-3" />}
+                {rt.name}
+              </span>
+            ))}
+          </div>
+          {quota && (
+            <div className="flex items-center gap-2 text-[12.5px]">
+              <span className="text-[var(--ds-gray-900)]">Plan ({quota.plan_name}):</span>
+              <Badge tone={atLimit ? "amber" : "slate"}>
+                {quota.apps_limit > 0 ? `${quota.apps_used} / ${quota.apps_limit} apps` : `${quota.apps_used} / ∞ apps`}
+              </Badge>
+            </div>
+          )}
+        </section>
+      )}
 
       <section data-section="apps" className={`${card} overflow-hidden`}>
-        <SectionHead title="Apps (Node.js / Python / Ruby / Go / Bun)" onRefresh={() => void load()} />
+        <SectionHead title="Apps (Next.js / Node / Python / Go / Bun / Ruby / Static)" onRefresh={() => void load()} />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] text-left text-[13.5px]">
-            {tableHead(["App", "Domain", "Runtime", "Port", "Status", "Actions"])}
+          <table className="w-full min-w-[880px] text-left text-[13.5px]">
+            {tableHead(["App", "Domain", "Runtime & Preset", "Env Vars", "Status", "Actions"])}
             <tbody>
               {apps.length ? apps.map((a) => {
                 const id = idOf(a);
                 const status = s(a, "status", "state") || "unknown";
+                const envKeys = Array.isArray(a.env_keys) ? a.env_keys : [];
+                const isStatic = s(a, "runtime") === "static";
+                const hasRepo = Boolean(s(a, "repo_url"));
                 return (
                   <tr key={id} className="border-b border-slate-900/5 last:border-0 dark:border-white/5">
-                    <td className={tdCls}><div className="font-semibold">{s(a, "name") || id}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{id}</div></td>
-                    <td className={tdCls}>{s(a, "domain") || "—"}</td>
-                    <td className={tdCls}><Badge tone="teal">{s(a, "runtime") || "—"}</Badge>
-                      <span className="ml-2 font-mono text-[12px] text-slate-400">{s(a, "start_preset")}</span></td>
-                    <td className={`${tdCls} font-mono text-[12.5px]`}>{s(a, "port") || "—"}</td>
+                    <td className={tdCls}>
+                      <div className="font-semibold">{s(a, "name") || id}</div>
+                      <div className="font-mono text-[11px] text-slate-400">
+                        {s(a, "framework") ? `${s(a, "framework")} · ` : ""}{id}
+                      </div>
+                    </td>
+                    <td className={tdCls}>
+                      <div>{s(a, "domain") || "—"}</div>
+                      {!isStatic && s(a, "port") && <div className="font-mono text-[11px] text-slate-400">127.0.0.1:{s(a, "port")}</div>}
+                    </td>
+                    <td className={tdCls}>
+                      <Badge tone="slate">{s(a, "runtime") || "—"}</Badge>
+                      <span className="ml-2 font-mono text-[12px] text-slate-400">{s(a, "start_preset")}</span>
+                    </td>
+                    <td className={tdCls}>
+                      <button type="button" className={btnGhost} onClick={() => void openEnvModal(a)}>
+                        <KeyRound className="h-3.5 w-3.5" />
+                        {envKeys.length} var{envKeys.length === 1 ? "" : "s"}
+                      </button>
+                    </td>
                     <td className={tdCls}><Badge tone={tone(status)}>● {status}</Badge></td>
                     <td className={tdCls}><div className="flex flex-wrap gap-1.5">
-                      <button className={btnGhost} disabled={busy === id} onClick={async () => {
-                        if (await run(id, () => req(`/api/v1/apps/${enc(id)}/restart`, "POST", {}), "App restarted.")) await load();
-                      }}>Restart</button>
-                      <button className={btnGhost} disabled={busy === `logs-${id}`} onClick={async () => {
-                        const res = await run(`logs-${id}`, () => req(`/api/v1/apps/${enc(id)}/logs`), "Logs loaded.");
-                        if (res) {
-                          const d = res.data;
-                          setLogsFor(s(a, "name") || id);
-                          setLogs(typeof d === "string" ? d
-                            : s(asRow(d), "logs", "output", "text") || JSON.stringify(d, null, 2) || "(no logs)");
-                        }
-                      }}>Logs</button>
-                      <button className={btnDanger} disabled={busy === id} onClick={async () => {
-                        if (!window.confirm(`Delete app ${s(a, "name") || id}? Its service and proxy vhost are removed; deployed files may be deleted by the backend.`)) return;
+                      {hasRepo && (
+                        <button type="button" className={btnGhost} disabled={busy === `redeploy-${id}`}
+                          onClick={async () => {
+                            if (await run(`redeploy-${id}`, () => req("/api/v1/deployments", "POST", {
+                              app_id: id, repo_url: s(a, "repo_url"),
+                              branch: s(a, "branch") || "main",
+                              build_preset: s(a, "build_preset") || "none",
+                            }), "Redeploy finished.")) await load();
+                          }}>
+                          <Rocket className="h-3.5 w-3.5" /> Redeploy
+                        </button>
+                      )}
+                      <button type="button" className={btnGhost} onClick={() => setHookApp(a)} title="Auto-deploy webhook URL">
+                        <Webhook className="h-3.5 w-3.5" /> Hook
+                      </button>
+                      {!isStatic && (
+                        <button type="button" className={btnGhost} disabled={busy === id} onClick={async () => {
+                          if (await run(id, () => req(`/api/v1/apps/${enc(id)}/restart`, "POST", {}), "App restarted.")) await load();
+                        }}><RefreshCw className="h-3.5 w-3.5" /> Restart</button>
+                      )}
+                      {!isStatic && (
+                        <button type="button" className={btnGhost} disabled={busy === `logs-${id}`} onClick={async () => {
+                          const res = await run(`logs-${id}`, () => req(`/api/v1/apps/${enc(id)}/logs`), "Logs loaded.");
+                          if (res) {
+                            const d = res.data;
+                            setLogsFor(s(a, "name") || id);
+                            setLogs(typeof d === "string" ? d
+                              : s(asRow(d), "logs", "output", "text") || JSON.stringify(d, null, 2) || "(no logs)");
+                          }
+                        }}>Logs</button>
+                      )}
+                      <button type="button" className={btnDanger} disabled={busy === id} onClick={async () => {
+                        if (!window.confirm(`Delete app ${s(a, "name") || id}? Its service and proxy vhost are removed.`)) return;
                         if (await run(id, () => req(`/api/v1/apps/${enc(id)}`, "DELETE"), "App deleted.")) await load();
                       }}>Delete</button>
                     </div></td>
                   </tr>
                 );
-              }) : emptyRow(6, "No apps yet — create one below. Node needs the installer flag --with-node; Python venv support is installed by default.")}
+              }) : emptyRow(6, "No apps yet — pick a framework below (Next.js, Vite, FastAPI, Go, Bun, Static) to create your first app.")}
             </tbody>
           </table>
         </div>
         <p className={`px-5 pb-4 ${noteCls}`}>
-          Apps listen on 127.0.0.1 only — nginx reverse-proxies the domain to the app port.
-          App ports are deliberately <strong>not</strong> opened in the firewall.
+          Dynamic apps listen on <code>127.0.0.1:$PORT</code> behind an Nginx reverse proxy; Static/SPA apps are served directly by Nginx with SPA fallback routing.
         </p>
       </section>
 
       {logs && (
         <section className={`${card} p-5`}>
-          <h2 className="text-[15px] font-bold">Logs{logsFor ? ` — ${logsFor}` : ""}</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-[15px] font-bold">Logs{logsFor ? ` — ${logsFor}` : ""}</h2>
+            <button type="button" className={btnGhost} onClick={() => setLogs("")}><X className="h-3.5 w-3.5" /> Close</button>
+          </div>
           <pre className={`${preCls} mt-3`}>{logs}</pre>
         </section>
       )}
@@ -283,54 +489,71 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
       <div className="grid gap-4 lg:grid-cols-2">
         <section data-section="create-app" className={`${card} p-5`}>
           <h2 className="text-[15px] font-bold">Create app</h2>
+          <p className={`mt-1 ${noteCls}`}>Pick a framework preset — runtime, start command, build command, and port are pre-filled automatically.</p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {FRAMEWORKS.map((fw) => (
+              <button key={fw.id} type="button" onClick={() => applyFramework(fw)}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-medium transition ${
+                  framework === fw.id
+                    ? "border-[var(--ds-gray-1000)] bg-[var(--ds-gray-1000)] text-[var(--ds-background-100)]"
+                    : "border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] hover:border-[var(--ds-gray-500)] hover:text-[var(--ds-gray-1000)]"
+                }`}>
+                <span>{fw.label}</span>
+                <span className="opacity-65 text-[10.5px]">{fw.tag}</span>
+              </button>
+            ))}
+          </div>
           <form onSubmit={createApp} className="mt-4 space-y-3">
+            {atLimit && (
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-[12.5px] text-amber-800 dark:text-amber-200">
+                Your plan ({quota?.plan_name}) allows {quota?.apps_limit} app(s) and you already have {quota?.apps_used}. Delete an app or upgrade your plan to add more.
+              </p>
+            )}
             <div className="grid gap-3 sm:grid-cols-2">
-              <label><span className={labelCls}>Name</span>
-                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="my-api" className={inputCls} /></label>
+              <label><span className={labelCls}>App name</span>
+                <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="my-nextjs-app" className={inputCls} /></label>
               <label><span className={labelCls}>Domain</span>
-                <input required value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="api.example.com" className={inputCls} /></label>
+                <input required value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="app.example.com" className={inputCls} /></label>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
               <label><span className={labelCls}>Runtime</span>
-                <select value={runtime} onChange={(e) => { setRuntime(e.target.value); setStartPreset(START_PRESETS[e.target.value][0]); setPort(e.target.value === "python" ? "8000" : "3000"); }} className={inputCls}>
+                <select value={runtime} onChange={(e) => {
+                  const nextRt = e.target.value;
+                  setRuntime(nextRt);
+                  setStartPreset(START_PRESETS[nextRt][0]);
+                  setPort(nextRt === "static" ? "0" : nextRt === "python" ? "8000" : nextRt === "go" ? "8080" : "3000");
+                }} className={inputCls}>
                   <option value="node">Node.js</option>
                   <option value="python">Python</option>
-                  <option value="ruby">Ruby</option>
                   <option value="go">Go</option>
                   <option value="bun">Bun</option>
+                  <option value="ruby">Ruby</option>
+                  <option value="static">Static / SPA (Nginx)</option>
                 </select></label>
-              <label><span className={labelCls}>Port (localhost)</span>
-                <input required type="number" min={1024} max={65535} value={port} onChange={(e) => setPort(e.target.value)} className={inputCls} /></label>
+              <label><span className={labelCls}>{runtime === "static" ? "Port (Nginx)" : "Port (0 = auto)"}</span>
+                <input type="number" min={0} max={65535} disabled={runtime === "static"} value={runtime === "static" ? "0" : port}
+                  onChange={(e) => setPort(e.target.value)} className={inputCls} /></label>
               <label><span className={labelCls}>Start preset</span>
                 <select value={startPreset} onChange={(e) => setStartPreset(e.target.value)} className={inputCls}>
-                  {START_PRESETS[runtime].map((p) => <option key={p} value={p}>{p}</option>)}
+                  {(START_PRESETS[runtime] ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
                 </select></label>
             </div>
-            <label className="block"><span className={labelCls}>Environment (one KEY=value per line)</span>
-              <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} rows={3} placeholder={"NODE_ENV=production"} className={`${inputCls} font-mono`} /></label>
-            <button className={btnPrimary} disabled={busy === "create-app"}>{busy === "create-app" ? "Creating…" : "Create app"}</button>
-            <p className={noteCls}>
-              Honest notes: Node.js comes from the Ubuntu <code>nodejs</code>+<code>npm</code> packages
-              (installer flag <code>--with-node</code>) — that version can lag upstream Node LTS; check
-              <code> node --version</code> on the server. Python apps run in a per-app venv
-              (<code>python3-venv</code>, on by default; <code>--no-python</code> skips it).
-              Ruby needs <code>--with-ruby</code>, Go <code>go run</code> needs <code>--with-golang</code>
-              (a prebuilt <code>./app</code> binary needs neither), and Bun is manual-install only
-              (<code>--with-bun</code> prints the steps — no Ubuntu package).
-              Point the domain's DNS A record at this server before expecting it to answer.
-            </p>
+            <label className="block"><span className={labelCls}>Initial Environment Variables (optional — paste .env, editable anytime)</span>
+              <textarea value={envText} onChange={(e) => setEnvText(e.target.value)} rows={3} placeholder={"NODE_ENV=production\nNEXT_PUBLIC_API_URL=https://api.example.com"} className={`${inputCls} font-mono text-[12.5px]`} /></label>
+            <button className={btnPrimary} disabled={busy === "create-app" || atLimit}>{busy === "create-app" ? "Creating…" : "Create app"}</button>
           </form>
         </section>
 
         <section data-section="deploy" className={`${card} p-5`}>
           <h2 className="text-[15px] font-bold">Deploy from Git</h2>
+          <p className={`mt-1 ${noteCls}`}>Clone from GitHub, GitLab, or Bitbucket, inject your app's environment variables at build time, build, and switch live atomically.</p>
           <form onSubmit={createDeployment} className="mt-4 space-y-3">
             <label className="block"><span className={labelCls}>App</span>
               <select required value={deployAppId} onChange={(e) => setDeployAppId(e.target.value)} className={inputCls}>
                 <option value="">— choose an app —</option>
                 {apps.map((a) => <option key={idOf(a)} value={idOf(a)}>{s(a, "name") || idOf(a)} ({s(a, "runtime")})</option>)}
               </select></label>
-            <label className="block"><span className={labelCls}>Repository URL</span>
+            <label className="block"><span className={labelCls}>Repository URL (HTTPS .git)</span>
               <input required value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} placeholder="https://github.com/you/your-app.git" className={inputCls} /></label>
             <div className="grid gap-3 sm:grid-cols-2">
               <label><span className={labelCls}>Branch</span>
@@ -340,13 +563,10 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
                   {BUILD_PRESETS.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select></label>
             </div>
-            <button className={btnPrimary} disabled={busy === "deploy"}>{busy === "deploy" ? "Deploying…" : "Deploy"}</button>
+            <button className={btnPrimary} disabled={busy === "deploy"}>{busy === "deploy" ? "Building & Deploying…" : "Deploy now"}</button>
             <p className={noteCls}>
-              This release deploys <strong>public</strong> HTTPS repositories only
-              (github.com / gitlab.com / bitbucket.org, ending .git). Private repositories need
-              SSH deploy-key support, which is not in this release yet — never put a token in
-              the repo URL; URLs with credentials are rejected. Rollback below returns the app
-              to the previous successful deployment.
+              Your app's saved <strong>Environment Variables</strong> (e.g. <code>NEXT_PUBLIC_*</code>, <code>VITE_*</code>) are injected automatically during build.
+              After your first deploy, use <strong>Hook</strong> on any app to auto-deploy on every <code>git push</code>.
             </p>
           </form>
         </section>
@@ -356,27 +576,33 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
         <SectionHead title="Deployments" onRefresh={() => void load()} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-[13.5px]">
-            {tableHead(["Deployment", "App", "Repository", "Branch", "Status", "When", "Actions"])}
+            {tableHead(["Deployment", "App", "Repository", "Branch & Preset", "Status", "When", "Actions"])}
             <tbody>
               {deployments.length ? deployments.map((d) => {
                 const id = idOf(d);
                 const status = s(d, "status", "state") || "unknown";
                 const appName = s(apps.find((a) => idOf(a) === s(d, "app_id")) ?? {}, "name");
+                const buildLog = s(d, "log_tail");
                 return (
                   <tr key={id} className="border-b border-slate-900/5 last:border-0 dark:border-white/5">
                     <td className={`${tdCls} font-mono text-[12px]`}>{id.slice(0, 18)}</td>
                     <td className={tdCls}>{appName || s(d, "app_id") || "—"}</td>
-                    <td className={`${tdCls} max-w-[260px] truncate font-mono text-[12px]`} title={s(d, "repo_url")}>{s(d, "repo_url") || "—"}</td>
-                    <td className={tdCls}>{s(d, "branch") || "—"}
-                      <span className="ml-2 font-mono text-[11px] text-slate-400">{s(d, "commit", "sha", "revision").slice(0, 10)}</span></td>
+                    <td className={`${tdCls} max-w-[240px] truncate font-mono text-[12px]`} title={s(d, "repo_url")}>{s(d, "repo_url") || "—"}</td>
+                    <td className={tdCls}>
+                      <span>{s(d, "branch") || "—"}</span>
+                      {s(d, "build_preset") && <span className="ml-2 font-mono text-[11px] text-slate-400">{s(d, "build_preset")}</span>}
+                    </td>
                     <td className={tdCls}><Badge tone={tone(status)}>● {status}</Badge></td>
                     <td className={tdCls}>{when(d, "created_at", "started_at", "finished_at")}</td>
-                    <td className={tdCls}>
-                      <button className={btnGhost} disabled={busy === id} onClick={async () => {
+                    <td className={tdCls}><div className="flex flex-wrap gap-1.5">
+                      {buildLog && (
+                        <button type="button" className={btnGhost} onClick={() => { setLogsFor(`Build ${id.slice(0, 12)}`); setLogs(buildLog); }}>Build log</button>
+                      )}
+                      <button type="button" className={btnGhost} disabled={busy === id} onClick={async () => {
                         if (!window.confirm("Roll back to this deployment? The app restarts on this release.")) return;
-                        if (await run(id, () => req(`/api/v1/deployments/${enc(id)}/rollback`, "POST", {}), "Rollback started.")) await load();
-                      }}>Rollback to this</button>
-                    </td>
+                        if (await run(id, () => req(`/api/v1/deployments/${enc(id)}/rollback`, "POST", {}), "Rollback finished.")) await load();
+                      }}>Rollback</button>
+                    </div></td>
                   </tr>
                 );
               }) : emptyRow(7, "No deployments yet — deploy an app from Git above.")}
@@ -384,6 +610,158 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
           </table>
         </div>
       </section>
+
+      {/* Vercel-style Environment Variables & Credentials Modal */}
+      {envApp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setEnvApp(null)}>
+          <div className={`${card} w-full max-w-2xl overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-400)] px-5 py-4">
+              <div>
+                <h3 className="text-[15px] font-bold">Environment Variables — {s(envApp, "name")}</h3>
+                <p className={noteCls}>Encrypted at rest, injected at build time and runtime. <code>PORT</code> is managed automatically.</p>
+              </div>
+              <button type="button" className={btnGhost} onClick={() => setEnvApp(null)}><X className="h-4 w-4" /></button>
+            </div>
+            <div className="max-h-[65vh] space-y-4 overflow-y-auto p-5">
+              {/* Add single env var */}
+              <div className="grid gap-2 sm:grid-cols-[1fr_1.4fr_auto]">
+                <input value={newKey} onChange={(e) => setNewKey(e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ""))}
+                  placeholder="KEY (e.g. DATABASE_URL)" className={`${inputCls} font-mono text-[12.5px]`} />
+                <input value={newVal} onChange={(e) => setNewVal(e.target.value)}
+                  placeholder="Value or secret" className={`${inputCls} font-mono text-[12.5px]`} />
+                <button type="button" className={btnPrimary} onClick={() => {
+                  const k = newKey.trim();
+                  if (!k) return;
+                  setEnvEntries((prev) => {
+                    const idx = prev.findIndex((x) => x.key === k);
+                    if (idx >= 0) return prev.map((x, i) => (i === idx ? { key: k, value: newVal } : x));
+                    return [...prev, { key: k, value: newVal }];
+                  });
+                  setNewKey(""); setNewVal("");
+                }}><Plus className="h-3.5 w-3.5" /> Add</button>
+              </div>
+
+              {/* Bulk .env paste */}
+              <div>
+                <button type="button" className="text-[12px] font-medium text-[var(--ds-gray-900)] underline-offset-2 hover:underline"
+                  onClick={() => setBulkOpen((v) => !v)}>
+                  {bulkOpen ? "Hide .env bulk paste" : "Paste .env file (bulk import)"}
+                </button>
+                {bulkOpen && (
+                  <div className="mt-2 space-y-2">
+                    <textarea rows={4} value={bulkText} onChange={(e) => setBulkText(e.target.value)}
+                      placeholder={"DATABASE_URL=postgres://...\nOPENAI_API_KEY=sk-...\nNEXT_PUBLIC_SITE_URL=https://..."}
+                      className={`${inputCls} font-mono text-[12px]`} />
+                    <button type="button" className={btnGhost} onClick={() => {
+                      const parsed = parseDotEnvEntries(bulkText);
+                      if (!parsed.length) return;
+                      setEnvEntries((prev) => {
+                        const map = new Map(prev.map((x) => [x.key, x.value]));
+                        for (const p of parsed) map.set(p.key, p.value);
+                        return [...map.entries()].map(([key, value]) => ({ key, value })).sort((a, b) => a.key.localeCompare(b.key));
+                      });
+                      setBulkText("");
+                      setBulkOpen(false);
+                    }}>Import {parseDotEnvEntries(bulkText).length || ""} variable(s)</button>
+                  </div>
+                )}
+              </div>
+
+              {/* Existing variables list */}
+              {envLoading ? (
+                <p className={noteCls}>Decrypting environment variables…</p>
+              ) : envEntries.length === 0 ? (
+                <p className={`${noteCls} rounded-lg border border-dashed border-[var(--ds-gray-alpha-400)] p-4 text-center`}>
+                  No environment variables yet. Add one above or paste a <code>.env</code> file.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--ds-gray-alpha-400)] rounded-lg border border-[var(--ds-gray-alpha-400)]">
+                  {envEntries.map((entry, idx) => {
+                    const isShown = Boolean(revealed[entry.key]);
+                    return (
+                      <div key={`${entry.key}-${idx}`} className="flex flex-wrap items-center gap-2 px-3.5 py-2.5">
+                        <span className="min-w-[150px] font-mono text-[12.5px] font-semibold text-[var(--ds-gray-1000)]">{entry.key}</span>
+                        <input
+                          type={isShown ? "text" : "password"}
+                          value={entry.value}
+                          onChange={(e) => setEnvEntries((prev) => prev.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)))}
+                          className="min-w-[180px] flex-1 rounded bg-transparent px-2 py-1 font-mono text-[12.5px] text-[var(--ds-gray-900)] outline-none focus:bg-[var(--ds-gray-100)]"
+                        />
+                        <button type="button" className={btnGhost} title={isShown ? "Hide value" : "Reveal value"}
+                          onClick={() => setRevealed((r) => ({ ...r, [entry.key]: !r[entry.key] }))}>
+                          {isShown ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                        </button>
+                        <button type="button" className={btnGhost} title="Copy value"
+                          onClick={() => { void navigator.clipboard?.writeText(entry.value); setMsg({ kind: "ok", text: `Copied ${entry.key}` }); }}>
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" className={btnDanger} title="Remove variable"
+                          onClick={() => setEnvEntries((prev) => prev.filter((_, i) => i !== idx))}>
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--ds-gray-alpha-400)] px-5 py-3.5">
+              <button type="button" className={btnGhost} onClick={() => setEnvApp(null)}>Cancel</button>
+              <button type="button" className={btnGhost} disabled={busy === `env-${idOf(envApp)}`} onClick={() => void saveEnvVars(false)}>Save only</button>
+              <button type="button" className={btnPrimary} disabled={busy === `env-${idOf(envApp)}`} onClick={() => void saveEnvVars(true)}>
+                {s(envApp, "runtime") === "static" ? "Save variables" : "Save & Restart app"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Auto-Deploy Webhook Modal */}
+      {hookApp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm" onClick={() => setHookApp(null)}>
+          <div className={`${card} w-full max-w-xl overflow-hidden shadow-2xl`} onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-[var(--ds-gray-alpha-400)] px-5 py-4">
+              <div>
+                <h3 className="text-[15px] font-bold">Auto-Deploy Webhook — {s(hookApp, "name")}</h3>
+                <p className={noteCls}>Add this URL to GitHub / GitLab Webhooks (or call via POST) to auto-build &amp; redeploy on push.</p>
+              </div>
+              <button type="button" className={btnGhost} onClick={() => setHookApp(null)}><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-3 p-5">
+              {s(hookApp, "webhook_token") ? (
+                <>
+                  <div>
+                    <span className={labelCls}>Deploy Hook URL (POST)</span>
+                    <div className="flex gap-2">
+                      <input readOnly value={`${window.location.origin}/api/v1/webhooks/app/${s(hookApp, "webhook_token")}`}
+                        className={`${inputCls} font-mono text-[12px]`} />
+                      <button type="button" className={btnPrimary} onClick={() => {
+                        void navigator.clipboard?.writeText(`${window.location.origin}/api/v1/webhooks/app/${s(hookApp, "webhook_token")}`);
+                        setMsg({ kind: "ok", text: "Webhook URL copied." });
+                      }}><Copy className="h-3.5 w-3.5" /> Copy</button>
+                    </div>
+                  </div>
+                  <p className={noteCls}>
+                    Repository configured: <code>{s(hookApp, "repo_url") || "none yet — run one manual Git deploy first"}</code> ({s(hookApp, "branch") || "main"}, preset <code>{s(hookApp, "build_preset") || "none"}</code>).
+                  </p>
+                </>
+              ) : (
+                <p className={noteCls}>Click <strong>Generate / Rotate token</strong> below to create a deploy hook URL for this app.</p>
+              )}
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" className={btnGhost} disabled={busy === `hook-${idOf(hookApp)}`} onClick={async () => {
+                  const res = await run(`hook-${idOf(hookApp)}`, () => req(`/api/v1/apps/${enc(idOf(hookApp))}/webhook/rotate`, "POST", {}), "Webhook token rotated.");
+                  if (res) {
+                    setHookApp(asRow(res.data));
+                    await load();
+                  }
+                }}><RefreshCw className="h-3.5 w-3.5" /> {s(hookApp, "webhook_token") ? "Rotate token" : "Generate token"}</button>
+                <button type="button" className={btnPrimary} onClick={() => setHookApp(null)}>Done</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <WorkersSection demo={demo} />
     </div>
@@ -489,7 +867,8 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
   // schedule form
   const [schedWebsiteId, setSchedWebsiteId] = useState("");
   const [frequency, setFrequency] = useState("daily");
-  const [retention, setRetention] = useState("7");
+  const [retention, setRetention] = useState("3");
+  const [nextRunDate, setNextRunDate] = useState("");
   const [schedEnabled, setSchedEnabled] = useState(true);
 
   // destination form
@@ -562,11 +941,17 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
 
   async function createSchedule(e: FormEvent) {
     e.preventDefault();
-    const res = await run("sched", () => req("/api/v1/backup-schedules", "POST", {
+    const payload: Record<string, unknown> = {
       website_id: schedWebsiteId, frequency,
-      retention: Number(retention) || 7, enabled: schedEnabled,
-    }), "Backup schedule created.");
-    if (res) await load();
+      retention: Math.min(30, Math.max(1, Number(retention) || 3)),
+      enabled: schedEnabled,
+    };
+    if (nextRunDate) {
+      const dt = new Date(nextRunDate);
+      if (!Number.isNaN(dt.getTime())) payload.next_run = dt.toISOString();
+    }
+    const res = await run("sched", () => req("/api/v1/backup-schedules", "POST", payload), "Auto backup schedule created.");
+    if (res) { setNextRunDate(""); await load(); }
   }
 
   async function createDestination(e: FormEvent) {
@@ -645,8 +1030,8 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
       <section data-section="schedules" className={`${card} overflow-hidden`}>
         <SectionHead title="Backup schedules" onRefresh={() => void load()} />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-[13.5px]">
-            {tableHead(["Website", "Frequency", "Retention", "Enabled", "Last run", "Actions"])}
+          <table className="w-full min-w-[820px] text-left text-[13.5px]">
+            {tableHead(["Website", "Frequency", "Keep (max 30)", "Next run", "Last run", "Enabled", "Actions"])}
             <tbody>
               {schedules.length ? schedules.map((sc) => {
                 const id = idOf(sc);
@@ -655,8 +1040,9 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
                     <td className={tdCls}>{websiteLabel(s(sc, "website_id"))}</td>
                     <td className={tdCls}>{s(sc, "frequency") || "—"}</td>
                     <td className={tdCls}>{s(sc, "retention") || "—"} backups</td>
-                    <td className={tdCls}><Badge tone={b(sc, "enabled") ? "green" : "slate"}>{b(sc, "enabled") ? "enabled" : "disabled"}</Badge></td>
+                    <td className={tdCls}>{when(sc, "next_run")}</td>
                     <td className={tdCls}>{when(sc, "last_run_at", "last_run")}</td>
+                    <td className={tdCls}><Badge tone={b(sc, "enabled") ? "green" : "slate"}>{b(sc, "enabled") ? "enabled" : "disabled"}</Badge></td>
                     <td className={tdCls}><div className="flex flex-wrap gap-1.5">
                       <button className={btnGhost} disabled={busy === id} onClick={async () => {
                         if (await run(id, () => req(`/api/v1/backup-schedules/${enc(id)}/run`, "POST", {}), "Backup started.")) await load();
@@ -668,22 +1054,23 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
                     </div></td>
                   </tr>
                 );
-              }) : emptyRow(6, "No backup schedules yet — add one below.")}
+              }) : emptyRow(7, "No auto backup schedules yet — add one below.")}
             </tbody>
           </table>
         </div>
-        <form onSubmit={createSchedule} className="grid gap-3 border-t border-slate-900/5 px-5 py-4 dark:border-white/10 sm:grid-cols-2 lg:grid-cols-5">
+        <form onSubmit={createSchedule} className="grid gap-3 border-t border-slate-900/5 px-5 py-4 dark:border-white/10 sm:grid-cols-2 lg:grid-cols-6">
           <label><span className={labelCls}>Website</span>
             <select required value={schedWebsiteId} onChange={(e) => setSchedWebsiteId(e.target.value)} className={inputCls}>{websiteOptions}</select></label>
           <label><span className={labelCls}>Frequency</span>
             <select value={frequency} onChange={(e) => setFrequency(e.target.value)} className={inputCls}>
-              <option value="hourly">Hourly</option>
               <option value="daily">Daily</option>
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
             </select></label>
-          <label><span className={labelCls}>Retention (keep)</span>
-            <input type="number" min={1} max={365} value={retention} onChange={(e) => setRetention(e.target.value)} className={inputCls} /></label>
+          <label><span className={labelCls}>Custom date &amp; time (next run)</span>
+            <input type="datetime-local" value={nextRunDate} onChange={(e) => setNextRunDate(e.target.value)} className={inputCls} /></label>
+          <label><span className={labelCls}>Retention (1–30 max)</span>
+            <input type="number" min={1} max={30} value={retention} onChange={(e) => setRetention(e.target.value)} className={inputCls} /></label>
           <label className="flex items-end gap-2.5 pb-2.5">
             <input type="checkbox" checked={schedEnabled} onChange={(e) => setSchedEnabled(e.target.checked)} />
             <span className="text-[13.5px] font-semibold">Enabled</span>

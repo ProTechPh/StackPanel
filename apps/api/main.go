@@ -222,11 +222,13 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/websites/{id}/maintenance", auth(a.handleToggleMaintenance))
 	mux.HandleFunc("GET /api/v1/websites/{id}/disk-usage", auth(a.handleDiskUsageBreakdown))
 	mux.HandleFunc("GET /api/v1/websites/{id}/analytics", auth(a.handleWebsiteAnalytics))
+	mux.HandleFunc("GET /api/v1/analytics", auth(a.handleCombinedAnalytics))
 	mux.HandleFunc("GET /api/v1/websites/{id}/git", auth(a.handleGetSiteGit))
 	mux.HandleFunc("PUT /api/v1/websites/{id}/git", auth(a.handleSaveSiteGit))
 	mux.HandleFunc("DELETE /api/v1/websites/{id}/git", auth(a.handleDeleteSiteGit))
 	mux.HandleFunc("POST /api/v1/websites/{id}/git/deploy", auth(a.handleDeploySiteGit))
 	mux.HandleFunc("POST /api/v1/webhooks/git/{token}", a.handleGitWebhook)
+	mux.HandleFunc("POST /api/v1/webhooks/app/{token}", a.handleAppWebhook)
 	mux.HandleFunc("POST /api/v1/websites/{id}/terminal", auth(a.handleSiteTerminal))
 	mux.HandleFunc("POST /api/v1/websites/{id}/staging", auth(a.handleCreateStagingSite))
 	mux.HandleFunc("GET /api/v1/websites/{id}/files", auth(requireFeature("STACK_FEATURE_FILEMANAGER", "File Manager", "--without-filemanager")(a.handleListFilesRC7)))
@@ -598,6 +600,7 @@ func main() {
 		// rc6 upgrade backfill: mail domain + DNS defaults + app
 		// records for websites created before rc6 (idempotent).
 		go a.backfillOnStartupRC6(context.Background())
+		go a.ensureNginxBuiltinConfs(context.Background())
 		a.startMonitoringLoop()
 		go func() { // v0.6.0 scheduled backups ticker
 			t := time.NewTicker(time.Minute)
@@ -606,6 +609,7 @@ func main() {
 				if backupsEnabled() { // v1.1.1 --without-backups
 					a.runDueBackupSchedules(context.Background())
 				}
+				a.runDueProjectCrons(context.Background())
 			}
 		}()
 	}
