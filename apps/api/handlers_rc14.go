@@ -20,6 +20,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -331,12 +332,133 @@ func (a *app) rc14Notifications(actor *User) []rc14Notification {
 			add("suspended:"+s.ID, "website_suspended", "danger",
 				s.Domain+" is suspended",
 				"Visitors cannot reach this website until it is activated again.",
-				"websites", s.UpdatedAt)
+				"websites:project#"+s.ID, s.UpdatedAt)
 		} else if !s.SSL {
 			add("ssl:"+s.ID, "website_no_ssl", "warning",
 				s.Domain+" has no SSL certificate",
 				"Issue a free Let's Encrypt certificate so visitors get HTTPS.",
-				"websites", s.CreatedAt)
+				"websites:project#"+s.ID, s.CreatedAt)
+		}
+		if ctrl := a.loadSiteControls(s.ID); ctrl.MaintenanceMode {
+			add("maint:web:"+s.ID, "maintenance", "warning",
+				s.Domain+" is in Maintenance Mode",
+				"Visitors currently receive an HTTP 503 Maintenance page.",
+				"websites:project#"+s.ID, s.UpdatedAt)
+		}
+		if a.prov != nil && s.Domain != "" {
+			logPath := filepath.Join(a.prov.siteDir(s.Domain), "logs", "access.log")
+			if al := scanLogForAttack(logPath, s.ID, s.Domain, "php"); al != nil {
+				add("attack:web:"+s.ID, "security_attack", "danger",
+					"Attack / traffic spike on "+s.Domain,
+					al.Reason, "websites:project#"+s.ID, time.Now().UTC())
+			}
+		}
+		for _, cj := range a.loadProjectCrons(s.ID) {
+			if cj.LastError != "" || cj.LastStatus >= 400 {
+				add("cron:fail:"+cj.ID, "cron_failed", "warning",
+					"Cron failed on "+s.Domain+" ("+cj.Path+")",
+					cj.LastError, "websites:project#"+s.ID, time.Now().UTC())
+			}
+		}
+	}
+
+	// Apps: suspended, maintenance, failed deployments, active attacks, failed crons.
+	latestDepByApp := map[string]Resource{}
+	for _, dep := range a.store.Resources("deployments") {
+		aid := fieldStr(dep, "app_id")
+		if aid == "" {
+			continue
+		}
+		if prev, ok := latestDepByApp[aid]; !ok || dep.CreatedAt.After(prev.CreatedAt) {
+			latestDepByApp[aid] = dep
+		}
+	}
+	for _, ar := range rc14ScopedResources(a, actor, "apps") {
+		dom := fieldStr(ar, "domain")
+		name := fieldStr(ar, "name")
+		if dom == "" {
+			dom = name
+		}
+		st := fieldStr(ar, "status")
+		if st == "suspended" {
+			add("suspended:app:"+ar.ID, "app_suspended", "danger",
+				dom+" (App) is suspended",
+				"Visitors cannot reach this app until it is activated or renewed.",
+				"websites:project#"+ar.ID, ar.UpdatedAt)
+		}
+		if mm, _ := ar.Fields["maintenance_mode"].(bool); mm {
+			add("maint:app:"+ar.ID, "maintenance", "warning",
+				dom+" is in Maintenance Mode",
+				"Visitors currently receive an HTTP 503 Maintenance page.",
+				"websites:project#"+ar.ID, ar.UpdatedAt)
+		}
+		if dep, ok := latestDepByApp[ar.ID]; ok && fieldStr(dep, "status") == "failed" {
+			add("deploy:fail:"+dep.ID, "deploy_failed", "danger",
+				"Build failed on "+dom,
+				"Open Build Logs to inspect the error and redeploy.",
+				"websites:project#"+ar.ID, dep.CreatedAt)
+		}
+		if a.prov != nil && fieldStr(ar, "slug") != "" && dom != "" {
+			logPath := filepath.Join(a.prov.appDir(fieldStr(ar, "slug")), "logs", "access.log")
+			if al := scanLogForAttack(logPath, ar.ID, dom, "app"); al != nil {
+				add("attack:app:"+ar.ID, "security_attack", "danger",
+					"Attack / traffic spike on "+dom,
+					al.Reason, "websites:project#"+ar.ID, time.Now().UTC())
+			}
+		}
+		for _, cj := range a.loadProjectCrons(ar.ID) {
+			if cj.LastError != "" || cj.LastStatus >= 400 {
+				add("cron:fail:"+cj.ID, "cron_failed", "warning",
+					"Cron failed on "+dom+" ("+cj.Path+")",
+					cj.LastError, "websites:project#"+ar.ID, time.Now().UTC())
+			}
+		}
+	}
+
+	// Billing renewal / overdue notices (self for customer/reseller; managed accounts for admin/reseller).
+	now := time.Now().UTC()
+	if actor.Role != RoleSuperAdmin && actor.ExpiresAt != "" {
+		if exp, err := time.Parse(time.RFC3339, actor.ExpiresAt); err == nil {
+			daysLeft := int(math.Ceil(exp.Sub(now).Hours() / 24))
+			if daysLeft <= 0 {
+				add("billing:overdue:"+actor.ID, "billing", "danger",
+					fmt.Sprintf("Hosting plan expired (%dd overdue)", -daysLeft),
+					"Please settle payment via Support / Billing to restore suspended sites & apps.",
+					"support", exp)
+			} else if daysLeft <= 7 {
+				add("billing:due:"+actor.ID, "billing", "warning",
+					fmt.Sprintf("Hosting plan renews in %d day(s)", daysLeft),
+					"Due on "+exp.Format("Jan 2, 2006")+". Settle payment on time to avoid interruption.",
+					"support", now)
+			}
+		}
+	}
+	if actor.Role == RoleSuperAdmin || actor.Role == RoleReseller {
+		for _, u := range a.visibleAccounts(actor) {
+			if u.ID == actor.ID || u.Role == RoleSuperAdmin || u.ExpiresAt == "" {
+				continue
+			}
+			exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
+			if err != nil {
+				continue
+			}
+			daysLeft := int(math.Ceil(exp.Sub(now).Hours() / 24))
+			if daysLeft <= -30 {
+				add("billing:term:"+u.ID, "billing", "danger",
+					fmt.Sprintf("%s eligible for termination (%dd overdue)", u.Email, -daysLeft),
+					"Account is 30+ days overdue. Review in Customers to renew or delete.",
+					"users", exp)
+			} else if daysLeft <= 0 {
+				add("billing:overdue:"+u.ID, "billing", "danger",
+					fmt.Sprintf("%s is overdue (%dd)", u.Email, -daysLeft),
+					"Click +1 Mo or +1 Yr in Customers once payment is received.",
+					"users", exp)
+			} else if daysLeft <= 3 {
+				add("billing:due:"+u.ID, "billing", "warning",
+					fmt.Sprintf("%s renews in %d day(s)", u.Email, daysLeft),
+					"Due on "+exp.Format("Jan 2, 2006")+".",
+					"users", now)
+			}
 		}
 	}
 	if !actor.TOTPEnabled {

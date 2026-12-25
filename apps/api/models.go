@@ -16,6 +16,8 @@ type User struct {
 	OrganizationID     string    `json:"organization_id"`
 	ParentID           string    `json:"parent_id,omitempty"` // reseller who owns a customer
 	PlanID             string    `json:"plan_id,omitempty"`
+	BillingCycle       string    `json:"billing_cycle,omitempty"` // monthly, yearly
+	ExpiresAt          string    `json:"expires_at,omitempty"`    // RFC3339 renewal due date
 	CustomRoleID       string    `json:"custom_role_id,omitempty"` // v0.8.0 custom RBAC role
 	Status             string    `json:"status"`                   // active, suspended
 	MustChangePassword bool      `json:"must_change_password,omitempty"`

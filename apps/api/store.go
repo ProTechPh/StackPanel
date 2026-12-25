@@ -505,6 +505,12 @@ func (s *memoryStore) UpdateUser(id string, patch map[string]any) (*User, bool) 
 			if v, ok := patch["plan_id"].(string); ok {
 				u.PlanID = v
 			}
+			if v, ok := patch["billing_cycle"].(string); ok {
+				u.BillingCycle = v
+			}
+			if v, ok := patch["expires_at"].(string); ok {
+				u.ExpiresAt = v
+			}
 			if v, ok := patch["custom_role_id"].(string); ok {
 				u.CustomRoleID = v
 			}

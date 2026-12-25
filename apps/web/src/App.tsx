@@ -40,6 +40,7 @@ import {
 } from "./pages-rc14";
 import { UserDashboardRail } from "./pages-rc15";
 import { ProjectOverviewPage, type ProjectTab } from "./project-view";
+import { TermsModal } from "./terms-modal";
 import { IpManagementPage } from "./pages-rc20";
 import { PanelLogin, WebmailLogin } from "./pages-rc21";
 import { NAV_ICON, StockIcon } from "./stock-icons";
@@ -653,6 +654,7 @@ export default function App() {
     top_attacker_ip?: string; top_attacker_hits?: number; reason: string;
   }[]>([]);
   const [attackDismissed, setAttackDismissed] = useState(false);
+  const [termsOpen, setTermsOpen] = useState(false);
 
   useEffect(() => {
     if (!authed || demo) return;
@@ -1146,11 +1148,16 @@ export default function App() {
               <LogOut size={14} strokeWidth={1.75} />
             </button>
           </div>
-          <p className={`mt-2.5 px-0.5 text-[11px] leading-relaxed text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>
-            {brand.name} {brand.subtitle} · AGPL-3.0
+          <p className={`mt-2.5 flex flex-wrap items-center gap-x-1.5 px-0.5 text-[11px] leading-relaxed text-[var(--ds-gray-700)] ${collapsed ? "lg:hidden" : ""}`}>
+            <span>{brand.name} {brand.subtitle} · AGPL-3.0</span>
+            <span>·</span>
+            <button type="button" onClick={() => setTermsOpen(true)} className="underline decoration-[var(--ds-gray-500)] underline-offset-2 hover:text-[var(--ds-gray-1000)]">
+              Terms &amp; Fair Use
+            </button>
           </p>
         </div>
       </aside>
+      <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} brandName={brand.name} />
       {menuOpen && <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
 
       <div className="min-w-0 flex-1">
@@ -1182,6 +1189,33 @@ export default function App() {
             </div>
           </div>
         )}
+        {(() => {
+          if (!me || me.role === "super_admin" || !me.expires_at) return null;
+          const exp = new Date(me.expires_at);
+          if (Number.isNaN(exp.getTime())) return null;
+          const daysLeft = Math.ceil((exp.getTime() - Date.now()) / 86400000);
+          if (daysLeft > 7) return null;
+          const dueLabel = exp.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+          const overdue = daysLeft <= 0;
+          return (
+            <div role="status" className={`flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-2 text-[13px] font-medium sm:px-6 ${
+              overdue
+                ? "border-red-500/40 bg-red-500/15 text-red-200"
+                : "border-amber-500/30 bg-[var(--ds-amber-100)] text-[var(--ds-amber-900)]"
+            }`}>
+              <span className="flex items-center gap-2">
+                <Calendar size={14} className="shrink-0" />
+                {overdue
+                  ? `Your hosting plan expired on ${dueLabel} (${Math.abs(daysLeft)} day(s) overdue). Please settle payment to avoid service interruption.`
+                  : `Renewal reminder: your ${me.billing_cycle || "monthly"} hosting plan is due in ${daysLeft} day(s) (${dueLabel}).`}
+              </span>
+              <button type="button" onClick={() => safeGo("support")}
+                className="rounded-md border border-current/25 px-2.5 py-0.5 text-[12px] font-medium hover:opacity-80">
+                Contact Billing →
+              </button>
+            </div>
+          );
+        })()}
         {impersonationActive && (
           <div role="status" className="flex flex-wrap items-center gap-2.5 border-b border-amber-500/30 bg-[var(--ds-amber-100)] px-4 py-2 text-[13px] font-medium text-[var(--ds-amber-900)] sm:px-6">
             <span className="min-w-0">
