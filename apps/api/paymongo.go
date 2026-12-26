@@ -267,7 +267,7 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 	promoNote := ""
 	promoResID := ""
 	if strings.TrimSpace(body.PromoCode) != "" {
-		ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), body.PromoCode, phpAmount)
+		ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), actor.ID, body.PromoCode, phpAmount)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "invalid_promo", err.Error())
 			return
@@ -306,13 +306,11 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 			"currency":       "PHP",
 			"reference_no":   "pending",
 			"notes":          "PayMongo Online Checkout (" + view.Mode + ")" + promoNote,
+			"promo_res_id":   promoResID,
 			"status":         "pending",
 			"gateway":        "paymongo",
 		},
 	})
-	if promoResID != "" {
-		a.incrementPromoUsage(promoResID)
-	}
 
 	cycleLabel := "Monthly (+1 month)"
 	if cycle == "yearly" {
@@ -505,7 +503,10 @@ func (a *app) fulfillPayMongoProof(ctx context.Context, proofID, sessionID, paym
 	}
 	a.store.UpdateUser(target.ID, patch)
 	if wasSuspended {
-		a.suspendAccountResources(ctx, map[string]bool{target.ID: true}, false)
+		a.suspendAccountResources(ctx, a.reactivationAffectedIDs(target), false)
+	}
+	if pid := fieldStr(*proof, "promo_res_id"); pid != "" {
+		a.incrementPromoUsage(pid, target.ID)
 	}
 
 	ref := paymentRef

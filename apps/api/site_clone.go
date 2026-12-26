@@ -118,23 +118,30 @@ func (a *app) handleCloneWebsite(w http.ResponseWriter, r *http.Request) {
 					dumpBin = "mysqldump"
 				}
 				if _, err := a.prov.run(r.Context(), "", mysqlBin, "-e", "CREATE DATABASE IF NOT EXISTS `"+newDB+"`;"); err == nil {
-					pipeCmd := exec.CommandContext(r.Context(), "bash", "-c",
-						fmt.Sprintf("%s --single-transaction --quick %s | %s %s", dumpBin, srcDB, mysqlBin, newDB))
-					if err := pipeCmd.Run(); err == nil {
-						clonedDBName = newDB
-						a.store.CreateResource("databases", Resource{
-							OrganizationID: src.OrganizationID,
-							OwnerID:        src.OwnerID,
-							Fields: map[string]any{
-								"name":       newDB,
-								"username":   fieldStr(*dbRes, "username"),
-								"engine":     "mariadb",
-								"host":       "localhost",
-								"status":     "active",
-								"privileges": []string{"ALL PRIVILEGES"},
-								"note":       "Staging clone of " + srcDB,
-							},
-						})
+					dumpCmd := exec.CommandContext(r.Context(), dumpBin, "--single-transaction", "--quick", srcDB)
+					loadCmd := exec.CommandContext(r.Context(), mysqlBin, newDB)
+					if pr, perr := dumpCmd.StdoutPipe(); perr == nil {
+						loadCmd.Stdin = pr
+						if dumpCmd.Start() == nil && loadCmd.Start() == nil {
+							dErr := dumpCmd.Wait()
+							lErr := loadCmd.Wait()
+							if dErr == nil && lErr == nil {
+								clonedDBName = newDB
+								a.store.CreateResource("databases", Resource{
+									OrganizationID: src.OrganizationID,
+									OwnerID:        src.OwnerID,
+									Fields: map[string]any{
+										"name":       newDB,
+										"username":   fieldStr(*dbRes, "username"),
+										"engine":     "mariadb",
+										"host":       "localhost",
+										"status":     "active",
+										"privileges": []string{"ALL PRIVILEGES"},
+										"note":       "Staging clone of " + srcDB,
+									},
+								})
+							}
+						}
 					}
 				}
 			}

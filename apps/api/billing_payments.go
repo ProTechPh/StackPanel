@@ -238,15 +238,19 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 	}
 
 	notesText := strings.TrimSpace(body.Notes)
+	promoResID := ""
 	if strings.TrimSpace(body.PromoCode) != "" {
-		if ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), body.PromoCode, body.Amount); err == nil {
-			a.incrementPromoUsage(ev.ResourceID)
-			promoTag := fmt.Sprintf("Promo %s (%s)", ev.Code, ev.Label)
-			if notesText != "" {
-				notesText += " · " + promoTag
-			} else {
-				notesText = promoTag
-			}
+		ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), actor.ID, body.PromoCode, body.Amount)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_promo", err.Error())
+			return
+		}
+		promoResID = ev.ResourceID
+		promoTag := fmt.Sprintf("Promo %s (%s)", ev.Code, ev.Label)
+		if notesText != "" {
+			notesText += " · " + promoTag
+		} else {
+			notesText = promoTag
 		}
 	}
 
@@ -266,6 +270,7 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 			"currency":       currency,
 			"reference_no":   ref,
 			"notes":          notesText,
+			"promo_res_id":   promoResID,
 			"receipt_image":  strings.TrimSpace(body.ReceiptImage),
 			"status":         "pending",
 		},
@@ -366,7 +371,10 @@ func (a *app) handleReviewPaymentProof(w http.ResponseWriter, r *http.Request) {
 		}
 		a.store.UpdateUser(target.ID, patch)
 		if wasSuspended {
-			a.suspendAccountResources(r.Context(), map[string]bool{target.ID: true}, false)
+			a.suspendAccountResources(r.Context(), a.reactivationAffectedIDs(target), false)
+		}
+		if pid := fieldStr(*res, "promo_res_id"); pid != "" {
+			a.incrementPromoUsage(pid, target.ID)
 		}
 
 		updated, _ := a.store.UpdateResource("payment_proofs", id, map[string]any{
@@ -404,4 +412,19 @@ func (a *app) handleReviewPaymentProof(w http.ResponseWriter, r *http.Request) {
 		"data":    updated,
 		"message": "Payment proof rejected.",
 	})
+}
+
+// reactivationAffectedIDs returns target.ID plus (when target is a Reseller)
+// all non-individually-suspended child customers so their sites resume when
+// the reseller renews.
+func (a *app) reactivationAffectedIDs(target *User) map[string]bool {
+	affected := map[string]bool{target.ID: true}
+	if target.Role == RoleReseller {
+		for _, child := range a.store.Users() {
+			if child.ParentID == target.ID && child.Status != "suspended" {
+				affected[child.ID] = true
+			}
+		}
+	}
+	return affected
 }

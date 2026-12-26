@@ -80,14 +80,95 @@ func (a *app) resolveOwner(w http.ResponseWriter, r *http.Request, requested str
 	return target.ID, true
 }
 
-// quotaCheck enforces plan count quotas for the owner (0 = unlimited).
+// resellerPoolFor returns the governing reseller (either owner itself or its
+// parent reseller) and the set of all account IDs sharing that reseller's
+// wholesale resource pool.
+func (a *app) resellerPoolFor(owner *User) (*User, map[string]bool) {
+	var reseller *User
+	if owner.Role == RoleReseller {
+		reseller = owner
+	} else if owner.ParentID != "" {
+		if p, ok := a.store.UserByID(owner.ParentID); ok && p.Role == RoleReseller {
+			reseller = p
+		}
+	}
+	if reseller == nil {
+		return nil, nil
+	}
+	pool := map[string]bool{reseller.ID: true}
+	for _, u := range a.store.Users() {
+		if u.ParentID == reseller.ID {
+			pool[u.ID] = true
+		}
+	}
+	return reseller, pool
+}
+
+func (a *app) countResourcesForOwners(owners map[string]bool, kind string) int {
+	n := 0
+	switch kind {
+	case "websites":
+		for _, s := range a.store.Websites() {
+			if owners[s.OwnerID] && s.Kind != "redirect" {
+				n++
+			}
+		}
+	case "apps":
+		for _, res := range a.store.Resources("apps") {
+			if owners[res.OwnerID] {
+				n++
+			}
+		}
+	case "databases":
+		for _, res := range a.store.Resources("databases") {
+			if owners[res.OwnerID] {
+				n++
+			}
+		}
+	case "email":
+		for _, res := range a.store.Resources("mailboxes") {
+			if owners[res.OwnerID] {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// quotaCheck enforces plan count quotas for the owner (0 = unlimited) AND
+// pooled wholesale quotas for reseller-managed accounts.
 func (a *app) quotaCheck(ownerID, kind string) error {
 	owner, ok := a.store.UserByID(ownerID)
 	if !ok || owner.Role == RoleSuperAdmin {
 		return nil
 	}
-	if a.isAccountBillingSuspended(ownerID) {
-		return fmt.Errorf("account is past due (>3 days overdue) — please settle payment via Support / Billing before creating new %s", kind)
+	if owner.Status == "suspended" || a.isAccountBillingSuspended(ownerID) {
+		return fmt.Errorf("account is suspended or past due — please settle payment via Billing & Payments before creating new %s", kind)
+	}
+	// Check parent reseller status & pooled wholesale limits
+	if reseller, pool := a.resellerPoolFor(owner); reseller != nil {
+		if reseller.Status == "suspended" || a.isAccountBillingSuspended(reseller.ID) {
+			return fmt.Errorf("reseller account is suspended or past due — please renew the reseller plan before creating new %s", kind)
+		}
+		if rPlan, ok := a.store.Plan(reseller.PlanID); ok {
+			var rLimit int
+			switch kind {
+			case "websites":
+				rLimit = rPlan.MaxWebsites
+			case "apps":
+				rLimit = rPlan.MaxApps
+			case "databases":
+				rLimit = rPlan.MaxDatabases
+			case "email":
+				rLimit = rPlan.MaxEmail
+			}
+			if rLimit > 0 {
+				pooled := a.countResourcesForOwners(pool, kind)
+				if pooled >= rLimit {
+					return fmt.Errorf("reseller plan %q pool limit reached (%d/%d %s across reseller & customers). Upgrade the reseller plan", rPlan.Name, pooled, rLimit, kind)
+				}
+			}
+		}
 	}
 	if owner.PlanID == "" {
 		return nil
@@ -96,53 +177,29 @@ func (a *app) quotaCheck(ownerID, kind string) error {
 	if !ok {
 		return nil
 	}
+	ownSet := map[string]bool{ownerID: true}
 	switch kind {
 	case "websites":
 		if plan.MaxWebsites > 0 {
-			n := 0
-			for _, s := range a.store.Websites() {
-				// Pure redirects don't host files; primary, addon, and subdomain sites all count.
-				if s.OwnerID == ownerID && s.Kind != "redirect" {
-					n++
-				}
-			}
-			if n >= plan.MaxWebsites {
+			if n := a.countResourcesForOwners(ownSet, "websites"); n >= plan.MaxWebsites {
 				return fmt.Errorf("plan %q allows %d website(s); this account already has %d. Upgrade the plan or delete a website", plan.Name, plan.MaxWebsites, n)
 			}
 		}
 	case "apps":
 		if plan.MaxApps > 0 {
-			n := 0
-			for _, res := range a.store.Resources("apps") {
-				if res.OwnerID == ownerID {
-					n++
-				}
-			}
-			if n >= plan.MaxApps {
+			if n := a.countResourcesForOwners(ownSet, "apps"); n >= plan.MaxApps {
 				return fmt.Errorf("plan %q allows %d app(s); this account already has %d. Upgrade the plan or delete an app", plan.Name, plan.MaxApps, n)
 			}
 		}
 	case "databases":
 		if plan.MaxDatabases > 0 {
-			n := 0
-			for _, res := range a.store.Resources("databases") {
-				if res.OwnerID == ownerID {
-					n++
-				}
-			}
-			if n >= plan.MaxDatabases {
+			if n := a.countResourcesForOwners(ownSet, "databases"); n >= plan.MaxDatabases {
 				return fmt.Errorf("plan %q allows %d database(s); this account already has %d", plan.Name, plan.MaxDatabases, n)
 			}
 		}
 	case "email":
 		if plan.MaxEmail > 0 {
-			n := 0
-			for _, res := range a.store.Resources("mailboxes") {
-				if res.OwnerID == ownerID {
-					n++
-				}
-			}
-			if n >= plan.MaxEmail {
+			if n := a.countResourcesForOwners(ownSet, "email"); n >= plan.MaxEmail {
 				return fmt.Errorf("plan %q allows %d mailbox(es); this account already has %d", plan.Name, plan.MaxEmail, n)
 			}
 		}
@@ -151,10 +208,22 @@ func (a *app) quotaCheck(ownerID, kind string) error {
 }
 
 // diskQuotaCheck enforces the owner's hosting plan DiskMB limit (0 = unlimited)
-// before accepting a file upload of addBytes.
+// AND the governing reseller's pooled DiskMB limit before accepting a file upload.
 func (a *app) diskQuotaCheck(ownerID string, addBytes int64) error {
 	owner, ok := a.store.UserByID(ownerID)
-	if !ok || owner.Role == RoleSuperAdmin || owner.PlanID == "" {
+	if !ok || owner.Role == RoleSuperAdmin {
+		return nil
+	}
+	addMB := (addBytes + (1<<20) - 1) >> 20 // ceil to MB
+	if reseller, pool := a.resellerPoolFor(owner); reseller != nil {
+		if rPlan, ok := a.store.Plan(reseller.PlanID); ok && rPlan.DiskMB > 0 {
+			pooledMB := a.diskMBForOwners(pool)
+			if pooledMB+addMB > rPlan.DiskMB {
+				return fmt.Errorf("reseller plan %q disk pool limit reached (%d/%d MB across reseller & customers). Upgrade the reseller plan", rPlan.Name, pooledMB, rPlan.DiskMB)
+			}
+		}
+	}
+	if owner.PlanID == "" {
 		return nil
 	}
 	plan, ok := a.store.Plan(owner.PlanID)
@@ -162,7 +231,6 @@ func (a *app) diskQuotaCheck(ownerID string, addBytes int64) error {
 		return nil
 	}
 	usedMB := a.diskMBForOwners(map[string]bool{ownerID: true})
-	addMB := (addBytes + (1<<20) - 1) >> 20 // ceil to MB
 	if usedMB+addMB > plan.DiskMB {
 		return fmt.Errorf("plan %q allows %d MB of disk; this account is using %d MB. Upgrade the plan or free up space", plan.Name, plan.DiskMB, usedMB)
 	}
@@ -254,6 +322,10 @@ func (a *app) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	if actor.Role == RoleReseller && body.Role != "customer" {
 		writeError(w, r, http.StatusForbidden, "forbidden", "Resellers can only create customer accounts")
+		return
+	}
+	if actor.Role == RoleReseller && (actor.Status == "suspended" || a.isAccountBillingSuspended(actor.ID)) {
+		writeError(w, r, http.StatusForbidden, "account_suspended", "Your reseller account is suspended or past due — renew your plan in Billing & Payments before creating new customers")
 		return
 	}
 	if actor.Role == RoleReseller && actor.PlanID != "" {
@@ -476,47 +548,15 @@ func (a *app) isAccountBillingSuspended(ownerID string) bool {
 // non-admin accounts that are more than 3 days past their expires_at due date,
 // while keeping panel login active so the customer can still open a Billing /
 // Support ticket to submit payment proof.
+// enforceOverdueAccounts runs on startup and delegates to the provider-scoped
+// expiry automation config so Auto-Suspend Overdue & Grace Days toggles are
+// strictly respected.
 func (a *app) enforceOverdueAccounts(ctx context.Context) {
-	now := time.Now().UTC()
-	grace := 3 * 24 * time.Hour
+	_, _ = a.runExpiryAutomationForProvider(ctx, "platform")
 	for _, u := range a.store.Users() {
-		if u.Role == RoleSuperAdmin || u.ExpiresAt == "" {
-			continue
-		}
-		exp, err := time.Parse(time.RFC3339, u.ExpiresAt)
-		if err != nil || now.Sub(exp) <= grace {
-			continue
-		}
-		affected := map[string]bool{u.ID: true}
 		if u.Role == RoleReseller {
-			for _, child := range a.store.Users() {
-				if child.ParentID == u.ID {
-					affected[child.ID] = true
-				}
-			}
+			_, _ = a.runExpiryAutomationForProvider(ctx, u.ID)
 		}
-		// Only run provisioning if at least one site or app is still active.
-		hasActive := false
-		for _, s := range a.store.Websites() {
-			if affected[s.OwnerID] && s.Status != "suspended" {
-				hasActive = true
-				break
-			}
-		}
-		if !hasActive {
-			for _, ar := range a.store.Resources("apps") {
-				if affected[ar.OwnerID] && fieldStr(ar, "status") != "suspended" {
-					hasActive = true
-					break
-				}
-			}
-		}
-		if !hasActive {
-			continue
-		}
-		sites, apps := a.suspendAccountResources(ctx, affected, true)
-		a.job(u.OrganizationID, "account.auto_suspend", u.Email, "succeeded",
-			fmt.Sprintf("Overdue (>3d): %d website(s) and %d app(s) suspended (panel login kept open for billing support)", sites, apps))
 	}
 }
 

@@ -224,7 +224,7 @@ func (a *app) handleAdminerToken(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Best-effort cleanup of expired token files older than 5 minutes
+	// Best-effort cleanup of expired token files older than 5 minutes & expired sp_sso_* PG roles
 	if entries, err := os.ReadDir(adminerSSODir); err == nil {
 		cutoff := time.Now().Add(-5 * time.Minute)
 		for _, e := range entries {
@@ -233,6 +233,12 @@ func (a *app) handleAdminerToken(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cleanupSQL := `DO $$ DECLARE r RECORD; BEGIN FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'sp_sso_%' AND rolvaliduntil < now() LOOP EXECUTE format('DROP ROLE IF EXISTS %I', r.rolname); END LOOP; END $$;`
+		_, _ = runPostgresSQL(ctx, "postgres", cleanupSQL)
+	}()
 
 	a.recordAudit(actor, "database.adminer.sso", dbName, "Issued one-time Adminer SSO login link", clientIP(r))
 	writeJSON(w, http.StatusOK, map[string]any{
