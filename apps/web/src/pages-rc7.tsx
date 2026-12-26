@@ -677,7 +677,7 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
             </button>
             <div className="mt-auto rounded-xl bg-white p-3 ring-1 ring-slate-900/[.06] dark:bg-white/[.04] dark:ring-white/10">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">Disk used</p>
-              <p className="mt-1 text-[15px] font-extrabold">{site ? `${site.disk_mb ?? 0} MB` : fmtBytes(totalSize)}</p>
+              <p className="mt-1 text-[15px] font-extrabold">{site ? ((site.disk_mb ?? 0) >= 1024 ? `${((site.disk_mb ?? 0) / 1024).toFixed(2)} GB` : `${site.disk_mb ?? 0} MB`) : fmtBytes(totalSize)}</p>
               {/* No quota is reported for the site here, so no
                   percentage bar — an invented denominator would lie. */}
               <p className="mt-1.5 text-[11.5px] text-slate-500 dark:text-slate-400">{entries.length} items here · {fmtBytes(totalSize)}</p>

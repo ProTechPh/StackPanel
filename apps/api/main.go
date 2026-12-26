@@ -650,6 +650,7 @@ func main() {
 		a.startUptimeMonitor(context.Background())
 		a.startCloudBackupScheduler(context.Background())
 		a.startExpiryAutomationLoop(context.Background())
+		a.startDiskUsageSync(context.Background())
 		go func() { // v0.6.0 scheduled backups ticker
 			t := time.NewTicker(time.Minute)
 			defer t.Stop()

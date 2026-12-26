@@ -4524,7 +4524,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
         { label: "Websites", value: String(totalSites), sub: `${safeWebsites.filter((w) => w.status === "active").length + appRows.length} active · ${appRows.length} app${appRows.length === 1 ? "" : "s"}`, icon: "laptop" },
         { label: "With SSL", value: `${safeWebsites.filter((w) => w.ssl).length} / ${safeWebsites.length}`, sub: "HTTPS certificates", icon: "letsencrypt" },
         { label: "WordPress", value: String(safeWebsites.filter((w) => w.wordpress).length), sub: "WP sites", icon: "wordpress" },
-        { label: "Disk used", value: `${safeWebsites.reduce((n, w) => n + (w.disk_mb || 0), 0)} MB`, sub: "all websites", icon: "data-backup" },
+        { label: "Disk used", value: (() => { const mb = safeWebsites.reduce((n, w) => n + (w.disk_mb || 0), 0); return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb} MB`; })(), sub: "all websites", icon: "data-backup" },
       ]} />
       <div className="flex flex-wrap items-center gap-2">
         <SearchInput value={query} onChange={setQuery} placeholder="Search websites…" />
@@ -4553,7 +4553,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                 {!sslOnly && <td className={tdCls}><Badge tone="teal">{w.kind || "primary"}</Badge></td>}
                 {!sslOnly && <td className={tdCls}>PHP {w.php_version || "—"}</td>}
                 <td className={tdCls}>{w.ssl ? <Badge tone="green">🔒 HTTPS</Badge> : <Badge tone="amber">No SSL</Badge>}</td>
-                {!sslOnly && <td className={`${tdCls} tabular-nums`}>{w.disk_mb ? `${w.disk_mb} MB` : "—"}</td>}
+                {!sslOnly && <td className={`${tdCls} tabular-nums`}>{w.disk_mb ? (w.disk_mb >= 1024 ? `${(w.disk_mb / 1024).toFixed(2)} GB` : `${w.disk_mb} MB`) : "—"}</td>}
                 <td className={tdCls}><Badge tone={w.status === "active" ? "green" : "amber"}>{w.status ?? "unknown"}</Badge></td>
                 <td className={tdCls}><div className="flex flex-wrap gap-1.5">
                   <button className={sslOnly ? btnAccent : btnGhost} onClick={() => { setSslFor(w); setSslEmail(`admin@${w.domain}`); }}>

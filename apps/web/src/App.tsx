@@ -1760,7 +1760,7 @@ function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggle
 
                       {/* Bottom Footer & Quick Actions */}
                       <div className="mt-4 flex items-center justify-between border-t border-[var(--ds-gray-alpha-200)] pt-3 text-[12px] text-[var(--ds-gray-700)]">
-                        <span className="font-mono tabular-nums">{w.disk_mb ?? 0} MB · {w.kind || "primary"}</span>
+                        <span className="font-mono tabular-nums">{(w.disk_mb ?? 0) >= 1024 ? `${((w.disk_mb ?? 0) / 1024).toFixed(2)} GB` : `${w.disk_mb ?? 0} MB`} · {w.kind || "primary"}</span>
                         <div className="flex items-center gap-1">
                           <a href={href} target="_blank" rel="noreferrer" title={`Open ${w.domain} in a new tab`}
                             className="inline-flex items-center gap-1 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2 py-1 text-[11.5px] font-medium text-[var(--ds-gray-1000)] transition-colors hover:border-[var(--ds-gray-500)] hover:bg-[var(--ds-gray-100)]">
@@ -1839,7 +1839,7 @@ function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggle
                           {w.domain}
                         </button>
                         <span className="font-mono text-[11.5px] text-[var(--ds-gray-700)]">
-                          PHP {w.php_version || "8.5"} · {w.ssl ? "SSL Active" : "HTTP"} · {w.disk_mb ?? 0} MB
+                          PHP {w.php_version || "8.5"} · {w.ssl ? "SSL Active" : "HTTP"} · {(w.disk_mb ?? 0) >= 1024 ? `${((w.disk_mb ?? 0) / 1024).toFixed(2)} GB` : `${w.disk_mb ?? 0} MB`}
                         </span>
                       </div>
                     </div>
