@@ -290,7 +290,7 @@ func fetchLocalPreviewMeta(ctx context.Context, domain string, ssl bool) (status
 		req.Header.Set("User-Agent", "StackPanel-Preview/1.0")
 		tr := &http.Transport{}
 		if scheme == "https" {
-			tr.TLSClientConfig = &tls.Config{ServerName: targetHost, InsecureSkipVerify: true}
+			tr.TLSClientConfig = &tls.Config{ServerName: targetHost, MinVersion: tls.VersionTLS12}
 		}
 		client := &http.Client{
 			Timeout:   5 * time.Second,

@@ -335,9 +335,8 @@ func (a *app) serveDomainPreview(w http.ResponseWriter, r *http.Request, id, dom
 		}
 		tr := &http.Transport{}
 		if scheme == "https" {
-			// Loopback-only (127.0.0.1:443): send SNI for the hosted vhost and
-			// accept self-signed/origin certificates inside the server.
-			tr.TLSClientConfig = &tls.Config{ServerName: host, InsecureSkipVerify: true}
+			// Loopback-only (127.0.0.1:443): send SNI for the hosted vhost.
+			tr.TLSClientConfig = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
 		}
 		client := &http.Client{
 			Timeout:   8 * time.Second,

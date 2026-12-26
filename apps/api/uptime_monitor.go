@@ -3,7 +3,6 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -78,9 +77,6 @@ func (a *app) saveUptimeState(st uptimeState) {
 func probeDomainHTTP(ctx context.Context, domain string, preferSSL bool) uptimeSample {
 	client := &http.Client{
 		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // monitor reachability even on self-signed/origin certs
-		},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
 				return http.ErrUseLastResponse
