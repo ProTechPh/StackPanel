@@ -254,6 +254,10 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusBadRequest, "validation", "Selected hosting plan does not exist")
 		return
 	}
+	if actor.Role == RoleCustomer && plan.MaxCustomers > 0 {
+		writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller plans require a Reseller account — please contact Support to upgrade to Reseller.")
+		return
+	}
 	cycle := strings.ToLower(strings.TrimSpace(body.BillingCycle))
 	if cycle != "yearly" {
 		cycle = "monthly"

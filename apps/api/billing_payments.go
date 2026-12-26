@@ -218,6 +218,10 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", "Receipt image must be PNG, JPEG, or WebP under 2.5 MB")
 		return
 	}
+	if body.Amount <= 0 || body.Amount > 10_000_000 {
+		writeError(w, r, http.StatusBadRequest, "validation", "Payment amount must be greater than 0")
+		return
+	}
 	planID := strings.TrimSpace(body.PlanID)
 	if planID == "" {
 		planID = actor.PlanID
@@ -225,6 +229,10 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 	planName := ""
 	if planID != "" {
 		if pl, ok := a.store.Plan(planID); ok {
+			if actor.Role == RoleCustomer && pl.MaxCustomers > 0 {
+				writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller plans require a Reseller account — please contact Support to upgrade to Reseller.")
+				return
+			}
 			planName = pl.Name
 		} else {
 			writeError(w, r, http.StatusBadRequest, "validation", "Selected plan does not exist")

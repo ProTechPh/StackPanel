@@ -48,19 +48,15 @@ func (a *app) handleCloneWebsite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Enforce website quota for non-super-admin
-	if actor.Role != RoleSuperAdmin && actor.PlanID != "" {
-		if pl, ok := a.store.Plan(actor.PlanID); ok && pl.MaxWebsites > 0 {
-			owned := 0
-			for _, s := range a.store.Websites() {
-				if s.OwnerID == actor.ID {
-					owned++
-				}
-			}
-			if owned >= pl.MaxWebsites {
-				writeError(w, r, http.StatusForbidden, "quota_exceeded", fmt.Sprintf("Website limit reached (%d/%d). Upgrade your plan to create a staging clone.", owned, pl.MaxWebsites))
-				return
-			}
+	// Enforce full website quota (individual + pooled reseller + suspension checks)
+	if err := a.quotaCheck(src.OwnerID, "websites"); err != nil {
+		writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+		return
+	}
+	if strings.TrimSpace(body.DatabaseID) != "" {
+		if err := a.quotaCheck(src.OwnerID, "databases"); err != nil {
+			writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+			return
 		}
 	}
 
