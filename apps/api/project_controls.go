@@ -181,6 +181,13 @@ func (a *app) registerProjectControlRoutes(mux *http.ServeMux, auth func(http.Ha
 	mux.HandleFunc("POST /api/v1/apps/{id}/ssl", auth(a.handleIssueAppSSL))
 	mux.HandleFunc("PUT /api/v1/apps/{id}/routing", auth(a.handleSaveAppRouting))
 	mux.HandleFunc("GET /api/v1/security/attack-status", auth(a.handleAttackStatus))
+	mux.HandleFunc("GET /api/v1/projects/{id}/top-ips", auth(a.handleProjectTopIPs))
+	mux.HandleFunc("POST /api/v1/projects/{id}/quick-firewall", auth(a.handleProjectQuickFirewall))
+	mux.HandleFunc("GET /api/v1/projects/{id}/nginx-rules", auth(a.handleGetProjectNginxRules))
+	mux.HandleFunc("PUT /api/v1/projects/{id}/nginx-rules", auth(a.handlePutProjectNginxRules))
+	mux.HandleFunc("GET /api/v1/projects/{id}/security-scan", auth(a.handleGetProjectSecurityScan))
+	mux.HandleFunc("POST /api/v1/projects/{id}/security-scan", auth(a.handleRunProjectSecurityScan))
+	mux.HandleFunc("POST /api/v1/websites/{id}/staging-clone", auth(a.handleCloneWebsite))
 	mux.HandleFunc("GET /api/v1/projects/{id}/crons", auth(a.handleListProjectCrons))
 	mux.HandleFunc("POST /api/v1/projects/{id}/crons", auth(a.handleCreateProjectCron))
 	mux.HandleFunc("DELETE /api/v1/projects/{id}/crons/{cronId}", auth(a.handleDeleteProjectCron))
@@ -395,10 +402,10 @@ func scanLogForAttack(logPath, projectID, domain, kind string) *attackAlert {
 	case c429 >= 10:
 		severity = "high"
 		reason = fmt.Sprintf("Rate limiter blocked %d flood requests (HTTP 429) in the last 5 minutes", c429)
-	case topHits >= 120:
+	case topHits >= 200:
 		severity = "high"
 		reason = fmt.Sprintf("Single IP (%s) sent %d requests in 5 minutes", topIP, topHits)
-	case reqs >= 500:
+	case reqs >= 1500:
 		severity = "high"
 		reason = fmt.Sprintf("High traffic spike: %d requests in the last 5 minutes", reqs)
 	case c403 >= 25:
@@ -423,6 +430,32 @@ func scanLogForAttack(logPath, projectID, domain, kind string) *attackAlert {
 	}
 }
 
+func (a *app) dispatchAttackAlert(ownerID string, al attackAlert) {
+	if !a.allowPersistentAlertCooldown("attack_domain:"+al.Domain, 15*time.Minute) {
+		return
+	}
+	title := fmt.Sprintf("Attack / Traffic Spike Detected: %s", al.Domain)
+	body := fmt.Sprintf(
+		"Severity: %s\nReason: %s\nRequests (5m): %d | 429: %d | 403: %d | 5xx: %d\nTop IP: %s (%d hits)",
+		strings.ToUpper(al.Severity), al.Reason, al.Requests5m, al.Blocked429, al.Blocked403, al.Errors5xx, al.TopAttackerIP, al.TopAttackerHits,
+	)
+	notified := map[string]bool{}
+	if ownerID != "" {
+		notified[ownerID] = true
+		a.notifyUserChannelsAsync(ownerID, "attacks", title, body)
+		if owner, ok := a.store.UserByID(ownerID); ok && owner.ParentID != "" && !notified[owner.ParentID] {
+			notified[owner.ParentID] = true
+			a.notifyUserChannelsAsync(owner.ParentID, "attacks", title, body)
+		}
+	}
+	for _, u := range a.store.Users() {
+		if u.Role == RoleSuperAdmin && !notified[u.ID] {
+			notified[u.ID] = true
+			a.notifyUserChannelsAsync(u.ID, "attacks", title, body)
+		}
+	}
+}
+
 // handleAttackStatus scans the last 5 minutes of Nginx access logs for all
 // websites & apps accessible to the current user (owner-scoped RBAC).
 func (a *app) handleAttackStatus(w http.ResponseWriter, r *http.Request) {
@@ -436,6 +469,7 @@ func (a *app) handleAttackStatus(w http.ResponseWriter, r *http.Request) {
 			logPath := filepath.Join(a.prov.siteDir(site.Domain), "logs", "access.log")
 			if al := scanLogForAttack(logPath, site.ID, site.Domain, "php"); al != nil {
 				alerts = append(alerts, *al)
+				a.dispatchAttackAlert(site.OwnerID, *al)
 			}
 		}
 		for _, appRes := range a.store.Resources("apps") {
@@ -450,6 +484,7 @@ func (a *app) handleAttackStatus(w http.ResponseWriter, r *http.Request) {
 			logPath := filepath.Join(a.prov.appDir(slug), "logs", "access.log")
 			if al := scanLogForAttack(logPath, appRes.ID, domain, "app"); al != nil {
 				alerts = append(alerts, *al)
+				a.dispatchAttackAlert(appRes.OwnerID, *al)
 			}
 		}
 	}

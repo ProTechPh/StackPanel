@@ -86,6 +86,10 @@ type Plan struct {
 	MaxBackups      int       `json:"max_backups"`
 	AutoBackupLimit int       `json:"auto_backup_limit"`
 	MaxCustomers    int       `json:"max_customers"`
+	PricePHP        float64   `json:"price_php,omitempty"`
+	PriceUSD        float64   `json:"price_usd,omitempty"`
+	AnnualPricePHP  float64   `json:"annual_price_php,omitempty"`
+	AnnualPriceUSD  float64   `json:"annual_price_usd,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }

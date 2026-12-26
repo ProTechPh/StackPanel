@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // rc5 dedicated CUSTOMER / RESELLER dashboard (cPanel-style).
 // Data: GET /api/v1/me/dashboard (see api.ts UserDashboard). Demo mode
@@ -181,7 +182,7 @@ export function UserDashboardPage({ demo, role, me, dashboard, loading, error, g
   const customers = data?.customers ?? [];
 
   async function loginAs(c: DashboardCustomer) {
-    if (!window.confirm(
+    if (!await confirmDialog(
       `Log in as ${c.name} (${c.email})?\n\nYou will see the panel exactly as this customer. ` +
       `This is recorded in the audit log. Use "Return to admin" in the top banner to come back.`)) return;
     setBusyLoginAs(c.id); setLoginAsError("");
@@ -569,7 +570,7 @@ export function AnnouncementsManager({ demo }: { demo: boolean }) {
 
   async function remove(a: Resource) {
     if (demo) return;
-    if (!window.confirm(`Delete announcement "${fStr(a, "title") || a.id}"?`)) return;
+    if (!await confirmDialog(`Delete announcement "${fStr(a, "title") || a.id}"?`)) return;
     setBusy(a.id); setMsg(null);
     try {
       await api.deleteAnnouncement(a.id);

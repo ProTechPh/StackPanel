@@ -42,8 +42,10 @@ jobs:
           VER="$(tr -d '[:space:]' < VERSION)"
           if [ -n "${{ github.event.inputs.tag }}" ]; then
             TAG="${{ github.event.inputs.tag }}"
+            VER="${TAG#v}"
           elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
+            VER="${TAG#v}"
           else
             TAG="v${VER}"
           fi
@@ -53,9 +55,9 @@ jobs:
       - name: Build Linux amd64 binaries
         run: |
           mkdir -p bin
-          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel-api .)
-          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel-agent .)
-          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ../../bin/stackpanel .)
+          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o ../../bin/stackpanel-api .)
+          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o ../../bin/stackpanel-agent .)
+          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o ../../bin/stackpanel .)
           ls -lh bin/
 
       - name: Build Web UI
@@ -70,9 +72,9 @@ jobs:
       - name: Build Linux arm64 binaries
         run: |
           mkdir -p "$RUNNER_TEMP/bin-arm64"
-          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel-api" .)
-          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel-agent" .)
-          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$RUNNER_TEMP/bin-arm64/stackpanel" .)
+          (cd apps/api && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o "$RUNNER_TEMP/bin-arm64/stackpanel-api" .)
+          (cd agents/stackpanel-agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o "$RUNNER_TEMP/bin-arm64/stackpanel-agent" .)
+          (cd apps/cli && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w -X main.version=${{ steps.meta.outputs.version }}" -o "$RUNNER_TEMP/bin-arm64/stackpanel" .)
           ls -lh "$RUNNER_TEMP/bin-arm64/"
 
       - name: Package arm64 release archive

@@ -15,7 +15,7 @@ func TestRC2AgentEnvFallbackAndVersion(t *testing.T) {
 	if got := getenv("STACK_PANEL_URL"); got != "https://new.example.com" {
 		t.Fatalf("primary must win: %q", got)
 	}
-	if version != "1.2.9" {
+	if version != "1.3.1" {
 		t.Fatalf("version = %q", version)
 	}
 	if legacyServiceUnit("velopanel-api") != "stackpanel-api" ||

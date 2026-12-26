@@ -42,6 +42,8 @@ export interface Plan {
   max_requests_30d?: number;
   max_websites: number; max_apps?: number; max_databases: number; max_email: number;
   max_backups?: number; auto_backup_limit?: number; max_customers?: number;
+  price_php?: number; price_usd?: number;
+  annual_price_php?: number; annual_price_usd?: number;
 }
 export interface Job {
   id: string; type: string; status: string; target: string; message: string;
@@ -328,6 +330,20 @@ export interface EasyConnectDetect {
   token_url?: string;
   cname_resolved?: string;
   ips_resolved: string[];
+  expected_ip?: string;
+  status?: "valid" | "pending" | "proxy_detected" | "invalid" | string;
+  proxy_detected?: boolean;
+  record_type?: string;
+  record_name?: string;
+  record_value?: string;
+  message?: string;
+  saas_enabled?: boolean;
+  saas_status?: string;
+  saas_ssl_status?: string;
+  verify_txt_name?: string;
+  verify_txt_value?: string;
+  ssl_txt_name?: string;
+  ssl_txt_value?: string;
 }
 
 export interface SMTPRelayConfig {
@@ -1244,7 +1260,7 @@ export const demoOverview: Overview = {
   source: "demo-fallback",
 };
 export const demoServers: Server[] = [
-  { id: "srv_local", name: "this-server (demo)", hostname: "vps.demo.stackpanel.local", ip: "203.0.113.10", os: "Ubuntu 24.04 LTS", region: "Local (demo)", status: "online", agent_version: "1.2.9", cpu_percent: 24, memory_percent: 46, disk_percent: 38, uptime_seconds: 864000 },
+  { id: "srv_local", name: "this-server (demo)", hostname: "vps.demo.stackpanel.local", ip: "203.0.113.10", os: "Ubuntu 24.04 LTS", region: "Local (demo)", status: "online", agent_version: "1.3.1", cpu_percent: 24, memory_percent: 46, disk_percent: 38, uptime_seconds: 864000 },
 ];
 export const demoWebsites: Website[] = [
   { id: "web_1", server_id: "srv_local", domain: "demo-shop.example.com", php_version: "8.3", status: "active", ssl: true, disk_mb: 1240, wordpress: true, owner_id: "usr_customer" },

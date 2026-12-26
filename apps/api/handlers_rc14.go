@@ -460,6 +460,18 @@ func (a *app) rc14Notifications(actor *User) []rc14Notification {
 					"users", now)
 			}
 		}
+		for _, pr := range a.store.Resources("payment_proofs") {
+			if fieldStr(pr, "status") != "pending" {
+				continue
+			}
+			if actor.Role == RoleReseller && fieldStr(pr, "provider_id") != actor.ID {
+				continue
+			}
+			add("billing:proof:"+pr.ID, "billing", "warning",
+				fmt.Sprintf("Payment proof from %s (%s)", fieldStr(pr, "customer_email"), fieldStr(pr, "method")),
+				fmt.Sprintf("Ref: %s · Plan: %s (%s). Review & approve in Billing.", fieldStr(pr, "reference_no"), fieldStr(pr, "plan_name"), fieldStr(pr, "billing_cycle")),
+				"billing", pr.CreatedAt)
+		}
 	}
 	if !actor.TOTPEnabled {
 		add("security:2fa:"+actor.ID, "security", "warning",

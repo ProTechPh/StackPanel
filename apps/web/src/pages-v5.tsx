@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.5.0 pages: Docker, Monitoring+ (history chart, alert rules/events,
 // notifications, uptime), Support tickets, and the
@@ -158,7 +159,7 @@ export function DockerPage({ demo, embedded = false }: { demo: boolean; embedded
                           if (res) setLogs(res.data.logs || "(no logs)");
                         }}>Logs</button>
                         <button className={btnDanger} disabled={busy === c.id} onClick={async () => {
-                          if (!window.confirm(`Remove container ${c.name}? Its writable layer is deleted (volumes stay).`)) return;
+                          if (!await confirmDialog(`Remove container ${c.name}? Its writable layer is deleted (volumes stay).`)) return;
                           if (await run(c.id, () => api.containerAction(c.name, "remove"), "Removed.")) await load();
                         }}>Remove</button>
                       </div></td>
@@ -763,7 +764,7 @@ export function RemoteServers({ demo, servers, refresh }: {
                       }
                     }}>New token</button>
                     <button className={btnDanger} disabled={busy === s.id} onClick={async () => {
-                      if (!window.confirm(`Remove remote server ${s.name} from the registry?`)) return;
+                      if (!await confirmDialog(`Remove remote server ${s.name} from the registry?`)) return;
                       if (await run(s.id, () => api.deleteServer(s.id), "Server removed.")) await refresh();
                     }}>Remove</button>
                   </div></td>

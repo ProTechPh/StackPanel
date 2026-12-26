@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# StackPanel v1.2.9 installer — single-server (all-in-one) install.
+# StackPanel v1.3.1 installer — single-server (all-in-one) install.
 # v1.2.0: --hostname=panel.example.com sets the panel hostname
 # (interactive /dev/tty prompt when missing on a terminal install,
 # server IP/hostname fallback when non-interactive), attempts free
@@ -22,7 +22,7 @@
 # Licensed AGPL-3.0-only — see LICENSE in the release folder.)
 #
 # Run this from inside the extracted release folder, as root:
-#   unzip stackpanel-v1.2.9-node.zip && cd stackpanel-v1.2.9
+#   unzip stackpanel-v1.3.1-node.zip && cd stackpanel-v1.3.1
 #   sudo bash install.sh --dry-run     # preview: prints steps, changes nothing
 #   sudo bash install.sh               # real install
 #
@@ -63,7 +63,7 @@
 # an existing CA is NEVER overwritten on upgrade).
 set -euo pipefail
 
-VERSION="1.2.9"
+VERSION="1.3.1"
 DRY_RUN=0
 FORCE=0
 OS_INFO=0
@@ -163,7 +163,7 @@ MTLS_FLAG_SET=0
 
 usage() {
   cat <<'EOF'
-StackPanel v1.2.9 installer (single-server production)
+StackPanel v1.3.1 installer (single-server production)
 
 Usage:
   sudo bash install.sh [options]
@@ -2875,7 +2875,7 @@ EOF
   esac
   if [ "$DRY_RUN" = "1" ]; then
     say "[dry-run] Would write /etc/dovecot/conf.d/99-stackpanel.conf:"
-    say "[dry-run]   protocols = imap pop3; $([ "$DOVECOT_MODERN" = "1" ] && echo 'mail_driver/mail_path (Dovecot 2.4+)' || echo 'mail_location = maildir:~/Maildir')"
+    say "[dry-run]   protocols = imap pop3; $([ "$DOVECOT_MODERN" = "1" ] && echo 'mail_driver/mail_path (Dovecot 2.4+)' || echo 'mail_location = maildir:~/Maildirr')"
     say "[dry-run]   dovecot ${DOVECOT_VER:-not installed}: passdb passwd-file, userdb static uid=vmail gid=vmail home=$STACK_MAIL_ROOT/%d/%n"
     say "[dry-run]   auth unix_listener /var/spool/postfix/private/auth (Postfix SASL)"
     if [ -n "$SSL_CERT" ]; then
@@ -2895,8 +2895,8 @@ listen = *
 EOF
       if [ "$DOVECOT_MODERN" = "1" ]; then
         cat <<EOF
-mail_driver = maildi
-mail_path = ~/Maildi
+mail_driver = maildir
+mail_path = ~/Maildir
 auth_mechanisms = plain login
 auth_allow_cleartext = yes
 passdb_default_password_scheme = SHA512-CRYPT
@@ -2913,7 +2913,7 @@ userdb static {
 EOF
       else
         cat <<EOF
-mail_location = maildir:~/Maildi
+mail_location = maildir:~/Maildir
 auth_mechanisms = plain login
 disable_plaintext_auth = no
 passdb {
@@ -3133,6 +3133,27 @@ RCEOF
     say "+ Open WebMail configured (SQLite, local IMAP/SMTP), served at panel /webmail/"
   elif [ "$WITH_WEBMAIL" = "1" ]; then
     warn "Webmail files not found in /usr/share/roundcube — webmail NOT working, check $PKG_MANAGER install log."
+  fi
+  # PHP 8.5+ defines native array_first()/array_last(); older distro Roundcube
+  # packages redeclare them without a function_exists() guard, causing HTTP 500.
+  if [ -f /usr/share/roundcube/program/lib/Roundcube/bootstrap.php ] && command -v python3 >/dev/null 2>&1; then
+    python3 - <<'PYEOF' >/dev/null 2>&1 || true
+import re
+p = "/usr/share/roundcube/program/lib/Roundcube/bootstrap.php"
+with open(p, "r", encoding="utf-8") as f:
+    src = f.read()
+changed = False
+for fn in ("array_first", "array_last"):
+    if f"function_exists('{fn}')" in src or f'function_exists("{fn}")' in src:
+        continue
+    m = re.search(rf"(function\s+{fn}\s*\([^)]*\)\s*\{{.*?\n\}})", src, re.DOTALL)
+    if m:
+        src = src[:m.start()] + f"if (!function_exists('{fn}')) {{\n{m.group(1)}\n}}" + src[m.end():]
+        changed = True
+if changed:
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(src)
+PYEOF
   fi
   if [ "$PHPMYADMIN_INSTALLED" = "1" ] && [ -d /usr/share/phpmyadmin ]; then
     mkdir -p /etc/phpmyadmin/conf.d /var/lib/phpmyadmin/tmp

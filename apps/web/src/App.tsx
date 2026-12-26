@@ -44,6 +44,11 @@ import { TermsModal } from "./terms-modal";
 import { IpManagementPage } from "./pages-rc20";
 import { PanelLogin, WebmailLogin } from "./pages-rc21";
 import { NAV_ICON, StockIcon } from "./stock-icons";
+import { PlanBenefitsPage } from "./plan-benefits";
+import { BillingPortalPage } from "./billing-portal";
+import { UptimeMonitorCard } from "./uptime-monitor";
+import { CloudBackupCard } from "./cloud-backup";
+import { GlobalConfirmHost } from "./confirm-dialog";
 import { LanguageSelector, useI18n } from "./i18n";
 
 /* ---------- navigation ---------- */
@@ -67,6 +72,7 @@ const NAV: NavItem[] = [
   { id: "monitoring", label: "Monitoring", icon: "∿", group: "Monitor", blurb: "Service monitor, history, alerts, uptime" },
   { id: "security", label: "Security", icon: "⛨", group: "Monitor", blurb: "2FA, Fail2ban, firewall and SSH keys" },
   { id: "users", label: "Accounts", icon: "♟", group: "Business", blurb: "Customer & reseller accounts and hosting plans" },
+  { id: "billing", label: "Billing & Payments", icon: "₱", group: "Business", blurb: "GCash / Maya / QR setup and payment approvals" },
   { id: "support", label: "Support", icon: "✚", group: "Business", blurb: "Support tickets and replies" },
   { id: "plugins-remote", label: "Plugins & Remote", icon: "⊕", group: "Platform", blurb: "Plugins and remote agent jobs" },
   { id: "api", label: "API & Branding", icon: "{ }", group: "Platform", blurb: "API tokens, white-label, deliverability" },
@@ -80,7 +86,7 @@ for (const item of NAV) {
   const kids = childrenFor(item.id, "super_admin");
   if (kids.length) item.children = kids;
 }
-const REAL_PAGES = NAV.map((n) => n.id);
+const REAL_PAGES = [...NAV.map((n) => n.id), "plans"];
 
 /* rc5 role-aware navigation. Customers get a dedicated user sidebar
  * only — no servers/customers/resellers/docker/developer/monitoring/
@@ -103,6 +109,8 @@ const CUSTOMER_NAV: [string, string, string, string][] = [
   ["developer", "Apps & Deploy", "Services", "Next.js, Node, Python, Go, Bun, Static & Env Vars"],
   ["backups", "Backups", "Tools", "Create and restore website backups"],
   ["cron", "Cron", "Tools", "Scheduled commands"],
+  ["plans", "My Plan & Benefits", "Account", "Your plan limits, included features and upgrade options"],
+  ["billing", "Billing & Payments", "Account", "Pay via GCash, Maya, Bank QR and upload payment proof"],
   ["support", "Support", "Account", "Support tickets and replies"],
   ["security", "Security", "Account", "Two-factor login and account security"],
   ["settings", "Settings / Profile", "Account", "Profile, password, PHP, my IPs and logs"],
@@ -121,6 +129,8 @@ const RESELLER_NAV: [string, string, string, string][] = [
   ["developer", "Apps & Deploy", "Services", "Next.js, Node, Python, Go, Bun, Static & Env Vars"],
   ["backups", "Backups", "Tools", "Create and restore website backups"],
   ["cron", "Cron", "Tools", "Scheduled commands"],
+  ["plans", "My Plan & Benefits", "Account", "Your plan limits, included features and upgrade options"],
+  ["billing", "Billing & Payments", "Account", "Pay via GCash, Maya, Bank QR and upload payment proof"],
   ["support", "Support", "Account", "Support tickets and replies"],
   ["security", "Security", "Account", "Two-factor login and account security"],
   ["settings", "Settings", "Account", "Password, PHP, IP addresses, usage and logs"],
@@ -611,7 +621,6 @@ export default function App() {
    * parent opens its first child, and a role can never land on a
    * parent/child outside its sidebar. */
   const resolvePage = useCallback((target: string): string => {
-    if (target === "billing" || target.startsWith("billing:")) return "overview";
     const alias: Record<string, string> = {
       wordpress: "websites:wordpress",
       /* rc20: IP Management + PHP Manager live under Platform for the
@@ -1117,8 +1126,13 @@ export default function App() {
 
         {/* bottom: server status, theme, user */}
         <div className="shrink-0 border-t border-[var(--ds-gray-alpha-400)] px-3 py-3">
-          <div className={`mb-2 flex items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-1.5 text-[12px] font-medium ${collapsed ? "lg:justify-center" : ""}`}
-            title={role === "super_admin" && servers[0] ? `${servers[0].name} · ${servers[0].hostname}` : dashboard?.plan ? `${dashboard.plan.name} plan` : role.replace("_", " ")}>
+          <div
+            role={role !== "super_admin" ? "button" : undefined}
+            tabIndex={role !== "super_admin" ? 0 : undefined}
+            onClick={role !== "super_admin" ? () => safeGo("plans") : undefined}
+            onKeyDown={role !== "super_admin" ? (e) => { if (e.key === "Enter" || e.key === " ") safeGo("plans"); } : undefined}
+            className={`mb-2 flex items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-2.5 py-1.5 text-[12px] font-medium ${collapsed ? "lg:justify-center" : ""} ${role !== "super_admin" ? "cursor-pointer transition hover:border-[var(--ds-gray-1000)]" : ""}`}
+            title={role === "super_admin" && servers[0] ? `${servers[0].name} · ${servers[0].hostname}` : dashboard?.plan ? `${dashboard.plan.name} plan — click to view plan benefits` : role.replace("_", " ")}>
             <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${demo ? "bg-[var(--ds-amber-700)]" : live === false ? "bg-[var(--ds-red-700)]" : "bg-[var(--ds-green-700)]"}`} />
             <span className={`min-w-0 flex-1 truncate text-[var(--ds-gray-1000)] ${collapsed ? "lg:hidden" : ""}`}>
               {demo ? t("header.demoData")
@@ -1209,9 +1223,9 @@ export default function App() {
                   ? `Your hosting plan expired on ${dueLabel} (${Math.abs(daysLeft)} day(s) overdue). Please settle payment to avoid service interruption.`
                   : `Renewal reminder: your ${me.billing_cycle || "monthly"} hosting plan is due in ${daysLeft} day(s) (${dueLabel}).`}
               </span>
-              <button type="button" onClick={() => safeGo("support")}
+              <button type="button" onClick={() => safeGo("billing")}
                 className="rounded-md border border-current/25 px-2.5 py-0.5 text-[12px] font-medium hover:opacity-80">
-                Contact Billing →
+                Pay / Renew →
               </button>
             </div>
           );
@@ -1340,6 +1354,26 @@ export default function App() {
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><AccountsPage demo={demo} currentUser={me} /></PageShell>}
           {parentId === "resellers" && <PageShell icon={NAV_ICON.resellers ?? "gear"} title={navLabel(current)} sub={pageMeta("resellers").sub} features={pageMeta("resellers").features} tip={pageMeta("resellers").tip} actions={shellLinks("resellers").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><AccountsPage demo={demo} roleFilter="reseller" currentUser={me} /></PageShell>}
+          {parentId === "billing" && <PageShell icon="card" title="Billing & Payments"
+            sub={role === "customer"
+              ? "View payment details (GCash, Maya, Bank, QR) and upload payment proof for renewals or upgrades."
+              : "Configure your GCash / Maya / Bank QR details and approve incoming customer payment proofs in 1 click."}
+            features={["GCash / Maya / QR", "Receipt upload", "1-click approve & renew", "Auto-unsuspend on approval"]}
+            tip={role === "customer"
+              ? "Include your exact reference number and receipt screenshot so your host can approve your renewal quickly."
+              : "Approving a payment automatically updates the customer's plan, extends their due date, and reactivates suspended sites."}
+            actions={role === "customer"
+              ? [<button key="pl" className={btnGhost} onClick={() => safeGo("plans")}>My Plan &amp; Benefits →</button>]
+              : [<button key="us" className={btnGhost} onClick={() => safeGo("users")}>Customers &amp; Plans →</button>]}>
+            <BillingPortalPage demo={demo} role={role} me={me} />
+          </PageShell>}
+          {parentId === "plans" && <PageShell icon="layers" title="My Plan & Benefits"
+            sub="Your active hosting plan quotas, included features, and upgrade comparison."
+            features={["Live quota usage", "Plan comparison", "Security & backups included", "One-click upgrade request"]}
+            tip="Compare all available hosting plans below and click Request Upgrade if you need more websites, disk, or traffic."
+            actions={[<button key="sup" className={btnGhost} onClick={() => safeGo("support")}>Contact Billing →</button>]}>
+            <PlanBenefitsPage demo={demo} me={me} dashboard={dashboard} go={safeGo} />
+          </PageShell>}
           {parentId === "support" && <PageShell icon={NAV_ICON.support ?? "gear"} title={navLabel(current)} sub={pageMeta("support").sub} features={pageMeta("support").features} tip={pageMeta("support").tip} actions={shellLinks("support").map(([label, target]) => (
               <button key={target} className={btnGhost} onClick={() => safeGo(target)}>{linkLabel(label, target)} →</button>))}><SupportPage demo={demo} /></PageShell>}
           {parentId === "plugins-remote" && <PageShell icon={NAV_ICON["plugins-remote"] ?? "gear"} title={navLabel(current)} sub={pageMeta("plugins-remote").sub} features={pageMeta("plugins-remote").features} tip={pageMeta("plugins-remote").tip} actions={shellLinks("plugins-remote").map(([label, target]) => (
@@ -1367,6 +1401,7 @@ export default function App() {
           </ErrorBoundary>
         </main>
       </div>
+      <GlobalConfirmHost />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)}
         demo={demo} go={safeGo} role={role} dark={dark}
         onToggleTheme={() => setDark(!dark)}
@@ -1404,7 +1439,18 @@ export default function App() {
   );
 }
 
-function MiniRing({ pct }: { pct: number }) {
+function MiniRing({ pct, unlimited }: { pct: number; unlimited?: boolean }) {
+  if (unlimited) {
+    return (
+      <span
+        aria-hidden
+        title="Unlimited"
+        className="grid h-4 w-4 shrink-0 place-items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 text-[10px] font-bold leading-none text-emerald-500"
+      >
+        ∞
+      </span>
+    );
+  }
   const clamped = Math.max(0, Math.min(100, Math.round(pct || 0)));
   const r = 6;
   const c = 2 * Math.PI * r;
@@ -1577,7 +1623,7 @@ function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggle
                       <div key={row.label} className="flex items-center justify-between gap-2 py-2">
                         <button type="button" onClick={() => go(row.page)}
                           className="flex min-w-0 items-center gap-2.5 text-left text-[var(--ds-gray-900)] transition-colors hover:text-[var(--ds-gray-1000)]">
-                          <MiniRing pct={row.pct} />
+                          <MiniRing pct={row.pct} unlimited={row.limit === "∞"} />
                           <span className="truncate">{row.label}</span>
                           <span title={row.tip} className="shrink-0 text-[var(--ds-gray-700)]"><Info size={12} /></span>
                         </button>
@@ -1829,6 +1875,8 @@ function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggle
             )}
           </div>
 
+          <UptimeMonitorCard demo={demo} />
+
           {/* Expandable All Modules & Power Panel */}
           {showTools && (
             <div className="space-y-4 border-t border-[var(--ds-gray-alpha-400)] pt-5">
@@ -1961,6 +2009,8 @@ function BackupsPage({ websites, demo }: { websites: Website[]; demo: boolean })
           <button className={btnPrimary} disabled={busy === "create" || !websiteId}>{busy === "create" ? "Backing up…" : "Create backup"}</button>
         </form>
       </section>
+
+      <CloudBackupCard websites={websites} demo={demo} />
 
       <section className={`${card} overflow-hidden`}>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">

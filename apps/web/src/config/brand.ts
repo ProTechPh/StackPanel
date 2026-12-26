@@ -22,7 +22,7 @@ export const brand = {
   // or login branding. Edition stays available for Settings/About.
   subtitle: "Web Control",
   edition: "Community",
-  version: "1.2.9",
+  version: "1.3.1",
   milestone: "Stable release",
 };
 

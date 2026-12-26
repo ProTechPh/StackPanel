@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.4.0 pages: Email (domains/DKIM, mailboxes, aliases, queue), DNS zones,
 // FTP accounts, and Security (2FA, fail2ban, firewall rules, SSH keys,
@@ -329,13 +330,13 @@ export function EmailPage({ demo, role = "super_admin", websites = [] }: { demo:
                       <div className="flex flex-wrap gap-1.5">
                         <button className={btnGhost} onClick={() => void showDnsRecords(fStr(d, "domain"))}>DNS records</button>
                         <button className={btnGhost} disabled={busy === `dkim-${d.id}`} onClick={async () => {
-                          if (!window.confirm(`Regenerate the DKIM key for ${fStr(d, "domain")}? The old DKIM DNS record stops working — you must publish the new one.`)) return;
+                          if (!await confirmDialog(`Regenerate the DKIM key for ${fStr(d, "domain")}? The old DKIM DNS record stops working — you must publish the new one.`)) return;
                           const res = await run(`dkim-${d.id}`, () => api.regenerateDkim(d.id), "DKIM key regenerated. Publish the new DNS record below.");
                           if (res?.data) setShownDomain(res.data);
                           if (res) void load();
                         }}>{busy === `dkim-${d.id}` ? "…" : "Regenerate DKIM"}</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete mail domain ${fStr(d, "domain")}? Its mailboxes and aliases may stop working.`)) {
+                          if (await confirmDialog(`Delete mail domain ${fStr(d, "domain")}? Its mailboxes and aliases may stop working.`)) {
                             if (await run(`deldom-${d.id}`, () => api.deleteMailDomain(d.id), "Mail domain deleted.")) void load();
                           }
                         }}>Delete</button>
@@ -458,7 +459,7 @@ export function EmailPage({ demo, role = "super_admin", websites = [] }: { demo:
                           });
                         }}>Edit</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete mailbox ${fStr(m, "email")}? Stored mail in it will be removed.`)) {
+                          if (await confirmDialog(`Delete mailbox ${fStr(m, "email")}? Stored mail in it will be removed.`)) {
                             if (await run(`delbox-${m.id}`, () => api.deleteMailbox(m.id), "Mailbox deleted.")) void load();
                           }
                         }}>Delete</button>
@@ -545,7 +546,7 @@ export function EmailPage({ demo, role = "super_admin", websites = [] }: { demo:
                     <td className={tdCls}><Badge tone="teal">{(fStr(a, "kind") || "alias").replace("_", "-")}</Badge></td>
                     <td className={tdCls}>
                       <button className={btnDanger} onClick={async () => {
-                        if (window.confirm(`Delete alias ${fStr(a, "source")} → ${fStr(a, "destination")}?`)) {
+                        if (await confirmDialog(`Delete alias ${fStr(a, "source")} → ${fStr(a, "destination")}?`)) {
                           if (await run(`delalias-${a.id}`, () => api.deleteMailAlias(a.id), "Alias deleted.")) void load();
                         }
                       }}>Delete</button>
@@ -739,7 +740,7 @@ export function DnsPage({ demo, role = "super_admin", websites = [] }: { demo: b
                           } catch (e) { setMsg({ kind: "err", text: errText(e) }); }
                         }}>Export</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete DNS zone ${fStr(z, "domain")} and all its records?`)) {
+                          if (await confirmDialog(`Delete DNS zone ${fStr(z, "domain")} and all its records?`)) {
                             if (await run(`delzone-${z.id}`, () => api.deleteDnsZone(z.id), "DNS zone deleted.")) {
                               setZoneFile("");
                               await loadZones().catch(() => undefined);
@@ -818,7 +819,7 @@ export function DnsPage({ demo, role = "super_admin", websites = [] }: { demo: b
           onSubmit={async (e) => {
             e.preventDefault();
             if (!zone) { setMsg({ kind: "err", text: "Add/select a DNS zone first." }); return; }
-            if (!window.confirm(`Apply the "${template.kind}" template to ${fStr(zone, "domain")} using IP ${template.ip}? This adds or replaces template records in the zone.`)) return;
+            if (!await confirmDialog(`Apply the "${template.kind}" template to ${fStr(zone, "domain")} using IP ${template.ip}? This adds or replaces template records in the zone.`)) return;
             const res = await run("template", () => api.applyDnsTemplate(zone.id, template.kind, template.ip.trim()),
               `Template "${template.kind}" applied to ${fStr(zone, "domain")}.`);
             if (res) { await loadRecords(zone.id).catch(() => undefined); await loadZones().catch(() => undefined); }
@@ -863,7 +864,7 @@ export function DnsPage({ demo, role = "super_admin", websites = [] }: { demo: b
                           });
                         }}>Edit</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete ${fStr(r, "type")} record ${fStr(r, "name")} → ${fStr(r, "value")}?`)) {
+                          if (await confirmDialog(`Delete ${fStr(r, "type")} record ${fStr(r, "name")} → ${fStr(r, "value")}?`)) {
                             if (await run(`delrec-${r.id}`, () => api.deleteDnsRecord(r.id), "Record deleted.")) {
                               await loadRecords(zone.id).catch(() => undefined);
                               await loadZones().catch(() => undefined);
@@ -1011,7 +1012,7 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
                       <div className="flex flex-wrap gap-1.5">
                         <button className={btnGhost} onClick={() => { setResetFor(a); setResetPassword(""); }}>Change password</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete FTP account ${fStr(a, "username")}? Website files are not deleted.`)) {
+                          if (await confirmDialog(`Delete FTP account ${fStr(a, "username")}? Website files are not deleted.`)) {
                             if (await run(`delftp-${a.id}`, () => api.deleteFtpAccount(a.id), "FTP account deleted.")) void load();
                           }
                         }}>Delete</button>
@@ -1210,7 +1211,7 @@ export function SecurityPageV4({ demo, role = "super_admin" }: { demo: boolean; 
         {twoFa === true && (
           <form className="flex flex-wrap items-end gap-3" onSubmit={async (e) => {
             e.preventDefault();
-            if (!window.confirm("Disable two-factor authentication for your account?")) return;
+            if (!await confirmDialog("Disable two-factor authentication for your account?")) return;
             const res = await run("disable2fa", () => api.twoFactorDisable(disableForm.password, disableForm.code.trim()),
               "2FA disabled for your account.");
             if (res) { setDisableForm({ password: "", code: "" }); setRecoveryCodes([]); void load(); }
@@ -1316,7 +1317,7 @@ export function SecurityPageV4({ demo, role = "super_admin" }: { demo: boolean; 
                                 const warn = port === 22
                                   ? "This is the SSH port — removing its allow rule can lock you out of the server. "
                                   : "";
-                                if (!window.confirm(`${warn}Delete firewall rule ${r.action} ${r.port}/${r.proto}?`)) return;
+                                if (!await confirmDialog(`${warn}Delete firewall rule ${r.action} ${r.port}/${r.proto}?`)) return;
                                 if (await run(`fw-${i}`, () => api.deleteFirewallRule(port, r.proto, r.action), "Firewall rule deleted.")) void load();
                               }}>Delete</button>)}
                             </td>
@@ -1336,7 +1337,7 @@ export function SecurityPageV4({ demo, role = "super_admin" }: { demo: boolean; 
             e.preventDefault();
             const port = parseInt(fwForm.port, 10);
             if (!Number.isFinite(port) || port < 1 || port > 65535) { setMsg({ kind: "err", text: "Enter a port between 1 and 65535." }); return; }
-            if (fwForm.action === "deny" && port === 22 && !window.confirm("Denying port 22 can lock you out of SSH. Continue?")) return;
+            if (fwForm.action === "deny" && port === 22 && !await confirmDialog("Denying port 22 can lock you out of SSH. Continue?")) return;
             const res = await run("fwadd", () => api.addFirewallRule(port, fwForm.proto, fwForm.action),
               `Firewall rule added: ${fwForm.action} ${port}/${fwForm.proto}.`);
             if (res) { setFwForm({ ...fwForm, port: "" }); void load(); }
@@ -1404,7 +1405,7 @@ export function SecurityPageV4({ demo, role = "super_admin" }: { demo: boolean; 
                     <td className={`${tdCls} break-all font-mono text-[11.5px]`}>{k.fingerprint}</td>
                     <td className={tdCls}>
                       <button className={btnDanger} onClick={async () => {
-                        if (window.confirm(`Remove SSH key ${k.label || k.comment || k.fingerprint}? That key will no longer be able to log in.`)) {
+                        if (await confirmDialog(`Remove SSH key ${k.label || k.comment || k.fingerprint}? That key will no longer be able to log in.`)) {
                           if (await run(`delkey-${k.fingerprint}`, () => api.deleteSshKey(k.fingerprint), "SSH key removed.")) void load();
                         }
                       }}>Remove</button>

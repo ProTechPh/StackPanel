@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // rc2 pages: (1) cPanel-style dashboard home — one collapsible section per
 // category, every panel feature as an icon tile linking to the real page
@@ -1079,7 +1080,7 @@ export function DockerStacksPage({ demo, go }: { demo: boolean; go: (page: strin
                                 catch (e) { setMsg({ kind: "err", text: errText(e) }); }
                               }}>▤ Logs</button>
                               <button className="danger" disabled={busy === c.name} onClick={async () => {
-                                if (!window.confirm(`Remove container ${c.name}? Its writable layer is deleted (volumes stay).`)) return;
+                                if (!await confirmDialog(`Remove container ${c.name}? Its writable layer is deleted (volumes stay).`)) return;
                                 if (await run(c.name, () => api.containerAction(c.name, "remove"), "Removed.")) await load();
                               }}>Remove</button>
                             </div>

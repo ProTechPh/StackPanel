@@ -58,12 +58,14 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -91,8 +93,10 @@ func (a *app) registerV6Routes(mux *http.ServeMux, auth, adminReseller func(http
 	mux.HandleFunc("GET /api/v1/apps/{id}/analytics", auth(a.handleAppAnalytics))
 	mux.HandleFunc("GET /api/v1/apps/{id}/preview/{token}", a.handleAppPreview)
 	mux.HandleFunc("GET /api/v1/apps/{id}/preview/{token}/{rest...}", a.handleAppPreview)
+	mux.HandleFunc("GET /api/v1/apps/{id}/preview-image/{token}", a.handleAppPreviewImage)
 	mux.HandleFunc("GET /api/v1/websites/{id}/preview/{token}", a.handleWebsitePreview)
 	mux.HandleFunc("GET /api/v1/websites/{id}/preview/{token}/{rest...}", a.handleWebsitePreview)
+	mux.HandleFunc("GET /api/v1/websites/{id}/preview-image/{token}", a.handleWebsitePreviewImage)
 	mux.HandleFunc("POST /api/v1/apps/{id}/rollback", auth(a.handleAppRollback))
 	mux.HandleFunc("POST /api/v1/apps/{id}/webhook/rotate", auth(a.handleRotateAppWebhook))
 	mux.HandleFunc("GET /api/v1/deployments", auth(a.handleListDeployments))
@@ -298,31 +302,87 @@ func (a *app) serveDomainPreview(w http.ResponseWriter, r *http.Request, id, dom
 	rest := r.PathValue("rest")
 	q := r.URL.Query()
 	q.Del("_r")
-	upstreamURL := "http://127.0.0.1:80/" + rest
+	reqPath := "/" + rest
 	if enc := q.Encode(); enc != "" {
-		upstreamURL += "?" + enc
-	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, upstreamURL, nil)
-	if err != nil {
-		http.Error(w, "bad preview request", http.StatusBadGateway)
-		return
-	}
-	req.Host = domain
-	req.Header.Set("Accept-Encoding", "identity")
-	if ua := r.Header.Get("User-Agent"); ua != "" {
-		req.Header.Set("User-Agent", ua)
+		reqPath += "?" + enc
 	}
 
-	client := &http.Client{
-		Timeout: 8 * time.Second,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+	isSameSiteHost := func(h string) bool {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if i := strings.IndexByte(h, ':'); i >= 0 {
+			h = h[:i]
+		}
+		d := strings.ToLower(domain)
+		return h == d || h == "www."+d || "www."+h == d
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, "preview unavailable: "+err.Error(), http.StatusBadGateway)
-		return
+
+	doLocal := func(scheme, host, pathAndQuery string) (*http.Response, error) {
+		addr := "127.0.0.1:80"
+		if scheme == "https" {
+			addr = "127.0.0.1:443"
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, scheme+"://"+addr+pathAndQuery, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Host = host
+		req.Header.Set("Accept-Encoding", "identity")
+		if scheme == "https" {
+			req.Header.Set("X-Forwarded-Proto", "https")
+		}
+		if ua := r.Header.Get("User-Agent"); ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		tr := &http.Transport{}
+		if scheme == "https" {
+			// Loopback-only (127.0.0.1:443): send SNI for the hosted vhost.
+			tr.TLSClientConfig = &tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}
+		}
+		client := &http.Client{
+			Timeout:   8 * time.Second,
+			Transport: tr,
+			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		return client.Do(req)
+	}
+
+	scheme, targetHost, curPath := "http", domain, reqPath
+	var resp *http.Response
+	var err error
+	for hop := 0; hop < 4; hop++ {
+		resp, err = doLocal(scheme, targetHost, curPath)
+		if err != nil {
+			http.Error(w, "preview unavailable: "+err.Error(), http.StatusBadGateway)
+			return
+		}
+		if resp.StatusCode == http.StatusMovedPermanently ||
+			resp.StatusCode == http.StatusFound ||
+			resp.StatusCode == http.StatusTemporaryRedirect ||
+			resp.StatusCode == http.StatusPermanentRedirect {
+			loc := strings.TrimSpace(resp.Header.Get("Location"))
+			if loc != "" {
+				if strings.HasPrefix(loc, "/") && !strings.HasPrefix(loc, "//") {
+					resp.Body.Close()
+					curPath = loc
+					continue
+				}
+				if u, perr := url.Parse(loc); perr == nil &&
+					(u.Scheme == "http" || u.Scheme == "https") &&
+					isSameSiteHost(u.Host) {
+					resp.Body.Close()
+					scheme = u.Scheme
+					targetHost = u.Hostname()
+					curPath = u.RequestURI()
+					if curPath == "" {
+						curPath = "/"
+					}
+					continue
+				}
+			}
+		}
+		break
 	}
 	defer resp.Body.Close()
 

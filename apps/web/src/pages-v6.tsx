@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.6.0 pages: Developer (Node/Python apps + Git deployments),
 // Cache & Backups v2 (Redis/FastCGI cache, schedules, S3 destinations,
@@ -461,7 +462,7 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
                         }}>Logs</button>
                       )}
                       <button type="button" className={btnDanger} disabled={busy === id} onClick={async () => {
-                        if (!window.confirm(`Delete app ${s(a, "name") || id}? Its service and proxy vhost are removed.`)) return;
+                        if (!await confirmDialog(`Delete app ${s(a, "name") || id}? Its service and proxy vhost are removed.`)) return;
                         if (await run(id, () => req(`/api/v1/apps/${enc(id)}`, "DELETE"), "App deleted.")) await load();
                       }}>Delete</button>
                     </div></td>
@@ -599,7 +600,7 @@ export function DeveloperPage({ demo }: { demo: boolean }) {
                         <button type="button" className={btnGhost} onClick={() => { setLogsFor(`Build ${id.slice(0, 12)}`); setLogs(buildLog); }}>Build log</button>
                       )}
                       <button type="button" className={btnGhost} disabled={busy === id} onClick={async () => {
-                        if (!window.confirm("Roll back to this deployment? The app restarts on this release.")) return;
+                        if (!await confirmDialog("Roll back to this deployment? The app restarts on this release.")) return;
                         if (await run(id, () => req(`/api/v1/deployments/${enc(id)}/rollback`, "POST", {}), "Rollback finished.")) await load();
                       }}>Rollback</button>
                     </div></td>
@@ -819,7 +820,7 @@ function WorkersSection({ demo }: { demo: boolean }) {
                         : s(asRow(res.data), "logs", "output", "text") || JSON.stringify(res.data, null, 2) || "(no logs)");
                     }}>Logs</button>
                     <button className={btnDanger} disabled={busy === id} onClick={async () => {
-                      if (!window.confirm(`Delete worker ${s(w, "name") || id}? Its systemd unit is removed; your files stay.`)) return;
+                      if (!await confirmDialog(`Delete worker ${s(w, "name") || id}? Its systemd unit is removed; your files stay.`)) return;
                       if (await run(id, () => req(`/api/v1/workers/${enc(id)}`, "DELETE"), "Worker deleted.")) await load();
                     }}>Delete</button>
                   </div></td>
@@ -1048,7 +1049,7 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
                         if (await run(id, () => req(`/api/v1/backup-schedules/${enc(id)}/run`, "POST", {}), "Backup started.")) await load();
                       }}>Run now</button>
                       <button className={btnDanger} disabled={busy === id} onClick={async () => {
-                        if (!window.confirm("Delete this backup schedule? Existing backups are kept.")) return;
+                        if (!await confirmDialog("Delete this backup schedule? Existing backups are kept.")) return;
                         if (await run(id, () => req(`/api/v1/backup-schedules/${enc(id)}`, "DELETE"), "Schedule deleted.")) await load();
                       }}>Delete</button>
                     </div></td>
@@ -1151,7 +1152,7 @@ export function CacheBackupsPage({ demo }: { demo: boolean }) {
             <label className="block"><span className={labelCls}>Encryption passphrase</span>
               <input type="password" value={passphrase} onChange={(e) => setPassphrase(e.target.value)} autoComplete="new-password" placeholder="Long passphrase — you will need it to restore" className={inputCls} /></label>
             <button className={btnGhost} disabled={!backupId || passphrase.length < 8 || busy === "encrypt"} onClick={async () => {
-              if (!window.confirm("Encrypt this backup with the passphrase? Without the passphrase the backup cannot be restored — there is no recovery.")) return;
+              if (!await confirmDialog("Encrypt this backup with the passphrase? Without the passphrase the backup cannot be restored — there is no recovery.")) return;
               const res = await run("encrypt", () => req(`/api/v1/backups/${enc(backupId)}/encrypt`, "POST", { passphrase }), "Backup encrypted.");
               if (res) { setPassphrase(""); await load(); }
             }}>{busy === "encrypt" ? "Encrypting…" : "Encrypt backup"}</button>
@@ -1309,7 +1310,7 @@ export function PluginsRemotePage({ demo }: { demo: boolean }) {
                         }
                       }}>Issue token</button>
                       <button className={btnDanger} disabled={busy === id} onClick={async () => {
-                        if (!window.confirm(`Remove plugin ${s(p, "name") || id}? Its tokens stop working immediately.`)) return;
+                        if (!await confirmDialog(`Remove plugin ${s(p, "name") || id}? Its tokens stop working immediately.`)) return;
                         if (await run(id, () => req(`/api/v1/plugins/${enc(id)}`, "DELETE"), "Plugin removed.")) await load();
                       }}>Remove</button>
                     </div></td>
@@ -1430,7 +1431,7 @@ export function PluginsRemotePage({ demo }: { demo: boolean }) {
             <select value={secretServerId} onChange={(e) => setSecretServerId(e.target.value)} className={inputCls}>{serverOptions}</select></label>
           <div className="flex flex-wrap gap-2">
             <button className={btnGhost} disabled={!secretServerId || busy === "job-secret"} onClick={async () => {
-              if (!window.confirm("Generate a new job secret for this server? The old secret stops working — update the agent config with the new one.")) return;
+              if (!await confirmDialog("Generate a new job secret for this server? The old secret stops working — update the agent config with the new one.")) return;
               const res = await run("job-secret", () => req(`/api/v1/servers/${enc(secretServerId)}/job-secret`, "POST", {}), "New job secret generated — copy it now, it is shown once.");
               if (res) {
                 const d = asRow(res.data);

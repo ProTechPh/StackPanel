@@ -615,6 +615,18 @@ func (s *memoryStore) UpdatePlan(id string, patch map[string]any) (*Plan, bool) 
 			if v, ok := patch["max_customers"].(int); ok {
 				s.plans[i].MaxCustomers = v
 			}
+			if v, ok := patch["price_php"].(float64); ok {
+				s.plans[i].PricePHP = v
+			}
+			if v, ok := patch["price_usd"].(float64); ok {
+				s.plans[i].PriceUSD = v
+			}
+			if v, ok := patch["annual_price_php"].(float64); ok {
+				s.plans[i].AnnualPricePHP = v
+			}
+			if v, ok := patch["annual_price_usd"].(float64); ok {
+				s.plans[i].AnnualPriceUSD = v
+			}
 			s.plans[i].UpdatedAt = time.Now().UTC()
 			return &s.plans[i], true
 		}

@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.3.0 pages: Accounts/Plans, Domains, WordPress, Settings
 // (password, panel hostname/SSL, per-site PHP settings, logs, usage).
@@ -86,10 +87,10 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   const [msg, setMsg] = useState<Msg>(null);
   const { busy, run } = useRunner(demo, setMsg);
   const [form, setForm] = useState({ name: "", email: "", password: "", role: roleFilter === "reseller" ? "reseller" : "customer", plan_id: roleFilter === "reseller" ? "plan_reseller_starter" : "plan_starter", billing_cycle: "monthly" });
-  const [planForm, setPlanForm] = useState({ name: "", disk_gb: "5", bw_gb: "50", req_30d: "100000", websites: "1", apps: "2", databases: "2", email: "5", backups: "5", auto_backups: "1", customers: "0" });
+  const [planForm, setPlanForm] = useState({ name: "", price_php: "99", price_usd: "1.99", annual_php: "79", annual_usd: "1.49", disk_gb: "5", bw_gb: "50", req_30d: "100000", websites: "1", apps: "2", databases: "2", email: "5", backups: "5", auto_backups: "1", customers: "0" });
   const [editPlan, setEditPlan] = useState<Plan | null>(null);
   const [termsOpen, setTermsOpen] = useState(false);
-  const [editPlanForm, setEditPlanForm] = useState({ name: "", disk_gb: "0", bw_gb: "0", req_30d: "0", websites: "0", apps: "0", databases: "0", email: "0", backups: "0", auto_backups: "1", customers: "0" });
+  const [editPlanForm, setEditPlanForm] = useState({ name: "", price_php: "0", price_usd: "0", annual_php: "0", annual_usd: "0", disk_gb: "0", bw_gb: "0", req_30d: "0", websites: "0", apps: "0", databases: "0", email: "0", backups: "0", auto_backups: "1", customers: "0" });
   const [secret, setSecret] = useState("");
   const [query, setQuery] = useState("");
   const [roleTab, setRoleTab] = useState<string>(roleFilter || "all");
@@ -102,7 +103,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   // sessionStorage, switches to the user's token and reloads. The
   // banner's "Return to admin" restores it. Audit-logged server-side.
   async function loginAs(a: Account) {
-    if (!window.confirm(
+    if (!await confirmDialog(
       `Log in as ${a.name} (${a.email})?\n\nYou will see the panel exactly as this ${a.role.replace("_", " ")}. ` +
       `This is recorded in the audit log. Use "Return to admin" in the top banner to come back.`)) return;
     setLoginAsBusy(a.id); setMsg(null);
@@ -337,7 +338,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                       }}>Reset password</button>)}
                       {a.role !== "super_admin" && (
                         <button className={btnDanger} onClick={async () => {
-                          if (window.confirm(`Delete account ${a.email}?`)) {
+                          if (await confirmDialog(`Delete account ${a.email}?`)) {
                             if (await run(`del-${a.id}`, () => api.deleteAccount(a.id), `${a.email} deleted.`)) void load();
                           }
                         }}>Delete</button>
@@ -364,15 +365,28 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
         </div>
         <TermsModal open={termsOpen} onClose={() => setTermsOpen(false)} />
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1140px] text-left text-[13.5px]">
-            {tableHead(["Plan", "Accounts", "Disk", "Transfer", "Req / 30d", "Websites", "Apps", "Databases", "Email", "Backups", "Auto Backup", "Max Customers", ""])}
+          <table className="w-full min-w-[1260px] text-left text-[13.5px]">
+            {tableHead(["Plan", "Price (₱ / $)", "Accounts", "Disk", "Transfer", "Req / 30d", "Websites", "Apps", "Databases", "Email", "Backups", "Auto Backup", "Max Customers", ""])}
             <tbody>
               {plans.map((p) => {
                 const accCount = accounts.filter((u) => u.plan_id === p.id).length;
                 const ab = p.auto_backup_limit ?? 0;
+                const n = p.name.toLowerCase();
+                const defPhp = n.includes("reseller pro") ? 2199 : n.includes("reseller") ? 899 : n.includes("unlimited") ? 1299 : n.includes("business") ? 699 : n.includes("growth") ? 299 : n.includes("starter") ? 99 : 199;
+                const defUsd = n.includes("reseller pro") ? 39.99 : n.includes("reseller") ? 15.99 : n.includes("unlimited") ? 22.99 : n.includes("business") ? 12.99 : n.includes("growth") ? 5.49 : n.includes("starter") ? 1.99 : 3.99;
+                const defAnnPhp = n.includes("reseller pro") ? 1759 : n.includes("reseller") ? 719 : n.includes("unlimited") ? 999 : n.includes("business") ? 549 : n.includes("growth") ? 239 : n.includes("starter") ? 79 : Math.round(defPhp * 0.8);
+                const defAnnUsd = n.includes("reseller pro") ? 31.99 : n.includes("reseller") ? 12.99 : n.includes("unlimited") ? 17.99 : n.includes("business") ? 9.99 : n.includes("growth") ? 4.49 : n.includes("starter") ? 1.49 : +(defUsd * 0.8).toFixed(2);
+                const phpVal = (p.price_php ?? 0) > 0 ? p.price_php! : defPhp;
+                const usdVal = (p.price_usd ?? 0) > 0 ? p.price_usd! : defUsd;
+                const annPhpVal = (p.annual_price_php ?? 0) > 0 ? p.annual_price_php! : defAnnPhp;
+                const annUsdVal = (p.annual_price_usd ?? 0) > 0 ? p.annual_price_usd! : defAnnUsd;
                 return (
                 <tr key={p.id} className="border-b border-slate-900/5 last:border-0 dark:border-white/5">
                   <td className={`${tdCls} font-semibold`}>{p.name}</td>
+                  <td className={`${tdCls} whitespace-nowrap font-mono text-[12px]`}>
+                    <div className="font-semibold text-[var(--ds-gray-1000)]">₱{phpVal.toLocaleString()} / ${usdVal.toFixed(2)}</div>
+                    <div className="text-[11px] text-[var(--ds-gray-700)]">Yr: ₱{annPhpVal.toLocaleString()} / ${annUsdVal.toFixed(2)}</div>
+                  </td>
                   <td className={`${tdCls} tabular-nums`}>
                     <Badge tone={accCount > 0 ? "green" : "slate"}>{accCount}</Badge>
                   </td>
@@ -393,6 +407,10 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                         setEditPlan(p);
                         setEditPlanForm({
                           name: p.name,
+                          price_php: String(phpVal),
+                          price_usd: String(usdVal),
+                          annual_php: String(annPhpVal),
+                          annual_usd: String(annUsdVal),
                           disk_gb: String(p.disk_mb ? +(p.disk_mb / 1024).toFixed(2) : 0),
                           bw_gb: String(p.bandwidth_mb ? +(p.bandwidth_mb / 1024).toFixed(2) : 0),
                           req_30d: String(p.max_requests_30d ?? 0),
@@ -406,7 +424,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                         });
                       }}>Edit</button>
                       <button type="button" className={btnDanger} onClick={async () => {
-                        if (window.confirm(`Delete plan ${p.name}?`)) {
+                        if (await confirmDialog(`Delete plan ${p.name}?`)) {
                           if (await run(`delplan-${p.id}`, () => api.deletePlan(p.id), `Plan ${p.name} deleted.`)) void load();
                         }
                       }}>Delete</button>
@@ -434,14 +452,18 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
               max_backups: parseInt(planForm.backups || "0", 10),
               auto_backup_limit: Math.min(30, Math.max(0, parseInt(planForm.auto_backups || "0", 10))),
               max_customers: parseInt(planForm.customers || "0", 10),
+              price_php: Math.max(0, parseFloat(planForm.price_php || "0")),
+              price_usd: Math.max(0, parseFloat(planForm.price_usd || "0")),
+              annual_price_php: Math.max(0, parseFloat(planForm.annual_php || "0")),
+              annual_price_usd: Math.max(0, parseFloat(planForm.annual_usd || "0")),
             }), `Plan ${planForm.name} created.`);
             if (res) { setPlanForm({ ...planForm, name: "" }); void load(); }
           }}>
           <label><span className={labelCls}>Plan name</span>
             <input required value={planForm.name} onChange={(e) => setPlanForm({ ...planForm, name: e.target.value })} className={inputCls} placeholder="Pro / Reseller" /></label>
-          {([["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
+          {([["price_php", "Price ₱/mo"], ["price_usd", "Price $/mo"], ["annual_php", "Yearly ₱/mo"], ["annual_usd", "Yearly $/mo"], ["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
             <label key={k}><span className={labelCls}>{label}</span>
-              <input type="number" min="0" max={k === "auto_backups" ? "30" : undefined} value={planForm[k]} onChange={(e) => setPlanForm({ ...planForm, [k]: e.target.value })} className={inputCls} /></label>
+              <input type="number" step={k.includes("usd") ? "0.01" : "any"} min="0" max={k === "auto_backups" ? "30" : undefined} value={planForm[k]} onChange={(e) => setPlanForm({ ...planForm, [k]: e.target.value })} className={inputCls} /></label>
           ))}
           <div className="flex items-end"><button className={btnPrimary} disabled={busy === "plan"}>Add plan</button></div>
         </form>)}
@@ -471,14 +493,18 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                 max_backups: parseInt(editPlanForm.backups || "0", 10),
                 auto_backup_limit: Math.min(30, Math.max(0, parseInt(editPlanForm.auto_backups || "0", 10))),
                 max_customers: parseInt(editPlanForm.customers || "0", 10),
+                price_php: Math.max(0, parseFloat(editPlanForm.price_php || "0")),
+                price_usd: Math.max(0, parseFloat(editPlanForm.price_usd || "0")),
+                annual_price_php: Math.max(0, parseFloat(editPlanForm.annual_php || "0")),
+                annual_price_usd: Math.max(0, parseFloat(editPlanForm.annual_usd || "0")),
               }), `Plan ${editPlanForm.name} updated.`);
               if (res) { setEditPlan(null); void load(); }
             }}>
               <label className="sm:col-span-3"><span className={labelCls}>Plan name</span>
                 <input required value={editPlanForm.name} onChange={(e) => setEditPlanForm({ ...editPlanForm, name: e.target.value })} className={inputCls} /></label>
-              {([["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
+              {([["price_php", "Price ₱/mo"], ["price_usd", "Price $/mo"], ["annual_php", "Yearly ₱/mo"], ["annual_usd", "Yearly $/mo"], ["disk_gb", "Disk GB"], ["bw_gb", "Transfer GB"], ["req_30d", "Req / 30d"], ["websites", "Websites"], ["apps", "Apps"], ["databases", "Databases"], ["email", "Email"], ["backups", "Backups"], ["auto_backups", "Auto Backup (0-30)"], ["customers", "Max Customers"]] as const).map(([k, label]) => (
                 <label key={k}><span className={labelCls}>{label}</span>
-                  <input type="number" min="0" max={k === "auto_backups" ? "30" : undefined} value={editPlanForm[k]} onChange={(e) => setEditPlanForm({ ...editPlanForm, [k]: e.target.value })} className={inputCls} /></label>
+                  <input type="number" step={k.includes("usd") ? "0.01" : "any"} min="0" max={k === "auto_backups" ? "30" : undefined} value={editPlanForm[k]} onChange={(e) => setEditPlanForm({ ...editPlanForm, [k]: e.target.value })} className={inputCls} /></label>
               ))}
               <div className="flex justify-end gap-2 pt-2 sm:col-span-3">
                 <button type="button" className={btnGhost} onClick={() => setEditPlan(null)}>Cancel</button>

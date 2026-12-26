@@ -255,9 +255,9 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
       setPath(r.data.path === "/" ? "" : r.data.path);
     } catch (e) {
       if (loadSeq.current !== seq) return;
-      /* Never leave the previous site/folder's entries actionable
-       * under the new websiteId/path after a failed load. */
-      setEntries([]);
+      /* Only clear entries if root load failed (e.g. switched sites);
+       * failed subfolder navigation keeps the user safely in their current folder. */
+      if (target === "") setEntries([]);
       toast.err(errText(e));
     } finally { if (loadSeq.current === seq) setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -650,12 +650,16 @@ export function FileManagerPage({ websites, demo, initialWebsiteId, go }: {
             <button className={sideItem(!trashMode && path === "")} onClick={() => navigate("")}>
               <StockIcon slug="folder-open" size={18} /> Home (public_html)
             </button>
-            <button className={sideItem(!trashMode && path === "wp-content")} onClick={() => navigate("wp-content")}>
-              <StockIcon slug="folder" size={18} /> wp-content
-            </button>
-            <button className={sideItem(!trashMode && path === "wp-content/uploads")} onClick={() => navigate("wp-content/uploads")}>
-              <StockIcon slug="folder" size={18} /> Uploads
-            </button>
+            {(websites.find((w) => w.id === websiteId)?.wordpress || entries.some((e) => e.is_dir && e.name === "wp-content")) && (
+              <>
+                <button className={sideItem(!trashMode && path === "wp-content")} onClick={() => navigate("wp-content")}>
+                  <StockIcon slug="folder" size={18} /> wp-content
+                </button>
+                <button className={sideItem(!trashMode && path === "wp-content/uploads")} onClick={() => navigate("wp-content/uploads")}>
+                  <StockIcon slug="folder" size={18} /> Uploads
+                </button>
+              </>
+            )}
             {bookmarks.map((b) => (
               <div key={b} className="group flex items-center">
                 <button className={sideItem(!trashMode && path === b)} onClick={() => navigate(b)}>

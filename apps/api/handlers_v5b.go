@@ -1022,6 +1022,15 @@ func (a *app) handleCreateTicket(w http.ResponseWriter, r *http.Request) {
 			"updated_at": now,
 		},
 	})
+	if actor.Role == RoleCustomer {
+		a.notifyProviderAsync(actor.ParentID, "tickets",
+			"New Support Ticket: "+body.Subject,
+			fmt.Sprintf("From: %s (%s)\nPriority: %s\n\n%s", actor.Name, actor.Email, body.Priority, body.Message))
+	} else if actor.Role == RoleReseller {
+		a.notifyAdminsAsync("tickets",
+			"New Reseller Ticket: "+body.Subject,
+			fmt.Sprintf("From: %s (%s)\nPriority: %s\n\n%s", actor.Name, actor.Email, body.Priority, body.Message))
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"data": publicResource(res)})
 }
 
@@ -1062,6 +1071,15 @@ func (a *app) handleReplyTicket(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _ := a.store.UpdateResource("tickets", res.ID, map[string]any{
 		"messages": messages, "status": status, "updated_at": now})
+	if actor.Role == RoleCustomer {
+		a.notifyProviderAsync(actor.ParentID, "tickets",
+			"Ticket Reply: "+fieldStr(*res, "subject"),
+			fmt.Sprintf("From: %s\n\n%s", actor.Email, body.Message))
+	} else if res.OwnerID != "" && res.OwnerID != actor.ID {
+		a.notifyUserChannelsAsync(res.OwnerID, "tickets",
+			"Support Reply: "+fieldStr(*res, "subject"),
+			fmt.Sprintf("From: %s\n\n%s", actor.Email, body.Message))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": publicResource(*updated)})
 }
 

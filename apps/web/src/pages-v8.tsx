@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.8.0 page ("Platform v0.8"): PHP versions per website, AI assistant
 // (bring-your-own key, confirm-before-action), cloud providers
@@ -620,7 +621,7 @@ function RolesTab({ demo, run, busy, setMsg }: TabProps) {
     if (r) { setRoleName(""); setRolePerms([]); void load(); }
   }
   async function deleteRole(role: Row) {
-    if (!window.confirm(`Delete role “${f(role, "name")}”? Users assigned to it will lose it.`)) return;
+    if (!await confirmDialog(`Delete role “${f(role, "name")}”? Users assigned to it will lose it.`)) return;
     const r = await run("role-delete",
       () => req(`/api/v1/rbac/roles/${encodeURIComponent(f(role, "id"))}`, "DELETE"),
       `Role “${f(role, "name")}” deleted.`);

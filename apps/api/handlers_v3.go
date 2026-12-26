@@ -728,9 +728,13 @@ func (a *app) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 		MaxApps        int    `json:"max_apps"`
 		MaxDatabases   int    `json:"max_databases"`
 		MaxEmail       int    `json:"max_email"`
-		MaxBackups      int    `json:"max_backups"`
-		AutoBackupLimit int    `json:"auto_backup_limit"`
-		MaxCustomers    int    `json:"max_customers"`
+		MaxBackups      int     `json:"max_backups"`
+		AutoBackupLimit int     `json:"auto_backup_limit"`
+		MaxCustomers    int     `json:"max_customers"`
+		PricePHP        float64 `json:"price_php"`
+		PriceUSD        float64 `json:"price_usd"`
+		AnnualPricePHP  float64 `json:"annual_price_php"`
+		AnnualPriceUSD  float64 `json:"annual_price_usd"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -738,15 +742,17 @@ func (a *app) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Name) == "" || body.DiskMB < 0 || body.BandwidthMB < 0 ||
 		body.MaxRequests30d < 0 || body.MaxWebsites < 0 || body.MaxApps < 0 ||
 		body.MaxDatabases < 0 || body.MaxEmail < 0 || body.MaxBackups < 0 ||
-		body.AutoBackupLimit < 0 || body.AutoBackupLimit > 30 || body.MaxCustomers < 0 {
-		writeError(w, r, http.StatusBadRequest, "validation", "name is required, quotas cannot be negative, and auto_backup_limit must be 0-30 (never unlimited)")
+		body.AutoBackupLimit < 0 || body.AutoBackupLimit > 30 || body.MaxCustomers < 0 ||
+		body.PricePHP < 0 || body.PriceUSD < 0 || body.AnnualPricePHP < 0 || body.AnnualPriceUSD < 0 {
+		writeError(w, r, http.StatusBadRequest, "validation", "name is required, quotas/prices cannot be negative, and auto_backup_limit must be 0-30 (never unlimited)")
 		return
 	}
 	plan := a.store.CreatePlan(Plan{OrganizationID: actor.OrganizationID, Name: body.Name,
 		DiskMB: body.DiskMB, BandwidthMB: body.BandwidthMB, MaxRequests30d: body.MaxRequests30d,
 		MaxWebsites: body.MaxWebsites, MaxApps: body.MaxApps, MaxDatabases: body.MaxDatabases,
 		MaxEmail: body.MaxEmail, MaxBackups: body.MaxBackups, AutoBackupLimit: body.AutoBackupLimit,
-		MaxCustomers: body.MaxCustomers})
+		MaxCustomers: body.MaxCustomers, PricePHP: body.PricePHP, PriceUSD: body.PriceUSD,
+		AnnualPricePHP: body.AnnualPricePHP, AnnualPriceUSD: body.AnnualPriceUSD})
 	writeJSON(w, http.StatusCreated, map[string]any{"data": plan})
 }
 
@@ -772,6 +778,15 @@ func (a *app) handlePatchPlan(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			clean[k] = iv
+		}
+	}
+	for _, k := range []string{"price_php", "price_usd", "annual_price_php", "annual_price_usd"} {
+		if v, ok := patch[k].(float64); ok {
+			if v < 0 {
+				writeError(w, r, http.StatusBadRequest, "validation", k+" cannot be negative")
+				return
+			}
+			clean[k] = v
 		}
 	}
 	plan, found := a.store.UpdatePlan(r.PathValue("id"), clean)
