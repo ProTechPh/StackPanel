@@ -156,18 +156,32 @@ func (a *app) handleDatabasePasswordRC27(w http.ResponseWriter, r *http.Request)
 			"This database record has no valid username to change the password for")
 		return
 	}
-	note := "Password changed. Update apps using this database user (e.g. wp-config.php)."
+	isPG := isPostgresEngine(fieldStr(*rec, "engine"))
+	port := 3306
+	if isPG {
+		port = 5432
+	}
+	note := "Password changed. Update apps using this database user."
 	if a.prov != nil {
-		sql := fmt.Sprintf("ALTER USER %s@'localhost' IDENTIFIED BY %s;\nFLUSH PRIVILEGES;\n",
-			sqlQuote(username), sqlQuote(password))
-		if _, err := a.runSQL(r.Context(), sql); err != nil {
-			a.job(rec.OrganizationID, "database.password", fieldStr(*rec, "name"), "failed", err.Error())
-			writeError(w, r, http.StatusBadGateway, "provision_failed",
-				"MariaDB password change failed: "+err.Error())
-			return
+		if isPG {
+			if err := pgChangePassword(r.Context(), username, password); err != nil {
+				a.job(rec.OrganizationID, "database.password", fieldStr(*rec, "name"), "failed", err.Error())
+				writeError(w, r, http.StatusBadGateway, "provision_failed",
+					"PostgreSQL password change failed: "+err.Error())
+				return
+			}
+		} else {
+			sql := fmt.Sprintf("ALTER USER %s@'localhost' IDENTIFIED BY %s;\nFLUSH PRIVILEGES;\n",
+				sqlQuote(username), sqlQuote(password))
+			if _, err := a.runSQL(r.Context(), sql); err != nil {
+				a.job(rec.OrganizationID, "database.password", fieldStr(*rec, "name"), "failed", err.Error())
+				writeError(w, r, http.StatusBadGateway, "provision_failed",
+					"MariaDB password change failed: "+err.Error())
+				return
+			}
 		}
 	} else {
-		note = "Demo mode: password generated and shown once, but no MariaDB user was changed. " + note
+		note = "Demo mode: password generated and shown once, but no database user was changed. " + note
 	}
 	a.job(rec.OrganizationID, "database.password", fieldStr(*rec, "name"), "succeeded",
 		"Database user password changed")
@@ -179,7 +193,7 @@ func (a *app) handleDatabasePasswordRC27(w http.ResponseWriter, r *http.Request)
 		"username": username, "database": fieldStr(*rec, "name"),
 		"credentials": map[string]any{
 			"database": fieldStr(*rec, "name"), "username": username,
-			"password": password, "host": "localhost", "port": 3306},
+			"password": password, "host": "localhost", "port": port},
 		"message": note + " Save the password now — it is shown only once.",
 	})
 }
@@ -698,14 +712,26 @@ func (a *app) handleDatabaseExportRC27(w http.ResponseWriter, r *http.Request) {
 			"Database export needs the real server install — demo mode has no MariaDB to dump, so no file was created.")
 		return
 	}
-	bin := a.prov.cfg.MysqldumpBin
-	if _, err := exec.LookPath(bin); err != nil {
-		writeError(w, r, http.StatusServiceUnavailable, "mysqldump_unavailable",
-			"mysqldump is not available on this server ("+bin+" not found). Install MariaDB client tools, then retry.")
-		return
+	isPG := isPostgresEngine(fieldStr(*rec, "engine"))
+	var cmd *exec.Cmd
+	if isPG {
+		if _, err := exec.LookPath("pg_dump"); err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "pg_dump_unavailable",
+				"pg_dump is not available on this server. Install postgresql-client, then retry.")
+			return
+		}
+		cmd = exec.CommandContext(r.Context(), "runuser", "-u", "postgres", "--",
+			"pg_dump", "--no-owner", "--no-privileges", name)
+	} else {
+		bin := a.prov.cfg.MysqldumpBin
+		if _, err := exec.LookPath(bin); err != nil {
+			writeError(w, r, http.StatusServiceUnavailable, "mysqldump_unavailable",
+				"mysqldump is not available on this server ("+bin+" not found). Install MariaDB client tools, then retry.")
+			return
+		}
+		cmd = exec.CommandContext(r.Context(), bin,
+			"--single-transaction", "--routines", "--events", name)
 	}
-	cmd := exec.CommandContext(r.Context(), bin,
-		"--single-transaction", "--routines", "--events", name)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		writeError(w, r, http.StatusBadGateway, "export_failed", err.Error())
@@ -1117,17 +1143,29 @@ func (a *app) handleDatabaseImportRC27(w http.ResponseWriter, r *http.Request) {
 	note := fmt.Sprintf("Imported %s into %s: %d statement(s), %d table(s), %d insert(s), %d bytes.",
 		filepath.Base(filename), name, counts.Statements, counts.Tables, counts.Inserts, counts.Bytes)
 	if a.prov != nil {
-		if _, err := exec.LookPath(a.prov.cfg.MysqlBin); err != nil {
-			writeError(w, r, http.StatusServiceUnavailable, "mysql_unavailable",
-				"mysql client is not available on this server ("+a.prov.cfg.MysqlBin+" not found). Nothing was imported.")
-			return
+		isPG := isPostgresEngine(fieldStr(*rec, "engine"))
+		var cmd *exec.Cmd
+		if isPG {
+			if _, err := exec.LookPath("psql"); err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "psql_unavailable",
+					"psql client is not available on this server. Install postgresql-client, then retry.")
+				return
+			}
+			cmd = exec.CommandContext(r.Context(), "runuser", "-u", "postgres", "--",
+				"psql", "-v", "ON_ERROR_STOP=1", "-d", name)
+		} else {
+			if _, err := exec.LookPath(a.prov.cfg.MysqlBin); err != nil {
+				writeError(w, r, http.StatusServiceUnavailable, "mysql_unavailable",
+					"mysql client is not available on this server ("+a.prov.cfg.MysqlBin+" not found). Nothing was imported.")
+				return
+			}
+			cmd = exec.CommandContext(r.Context(), a.prov.cfg.MysqlBin, "-uroot", name)
 		}
 		f, err := os.Open(sqlPath)
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "import_failed", err.Error())
 			return
 		}
-		cmd := exec.CommandContext(r.Context(), a.prov.cfg.MysqlBin, "-uroot", name)
 		cmd.Stdin = f
 		out, runErr := cmd.CombinedOutput()
 		_ = f.Close()
@@ -1139,7 +1177,7 @@ func (a *app) handleDatabaseImportRC27(w http.ResponseWriter, r *http.Request) {
 			a.job(rec.OrganizationID, "database.import", name, "failed", detail)
 			a.recordAudit(actor, "database.import", name, "Import failed", clientIP(r))
 			writeError(w, r, http.StatusBadGateway, "import_failed",
-				"MariaDB import into "+name+" failed: "+detail)
+				"Database import into "+name+" failed: "+detail)
 			return
 		}
 	} else {

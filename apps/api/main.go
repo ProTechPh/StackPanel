@@ -500,6 +500,9 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/billing/promos/validate", auth(a.handleValidatePromo))
 	// Role-Scoped Customer / Reseller / Admin Activity & Login Audit Log
 	mux.HandleFunc("GET /api/v1/account/activity", auth(a.handleGetAccountActivity))
+	// Database Engines (MariaDB + PostgreSQL + Adminer availability & SSO)
+	mux.HandleFunc("GET /api/v1/databases/engines", auth(a.handleDatabaseEngines))
+	mux.HandleFunc("POST /api/v1/databases/{id}/adminer-token", auth(a.handleAdminerToken))
 	// v0.5.0 multi-server registry + agent heartbeat (token auth, no session)
 	mux.HandleFunc("POST /api/v1/servers/remote", admin(a.handleRegisterRemoteServer))
 	mux.HandleFunc("POST /api/v1/servers/{id}/enrollment-token", admin(a.handleRotateEnrollment))
