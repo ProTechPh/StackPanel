@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { apiRequest, type Account, type PanelRole, type Plan, type Resource } from "./api";
 import { confirmDialog } from "./confirm-dialog";
+import { ExpiryAutomationCard } from "./expiry-automation";
+import { PromoCodesCard } from "./promo-codes";
 import { Spinner, btnDanger, btnGhost, btnPrimary, card, errText, inputCls, labelCls, noteCls } from "./ui";
 
 interface PaymentMethods {
@@ -255,6 +257,33 @@ export function BillingPortalPage({
     }
   };
 
+  const [promoInput, setPromoInput] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{ code: string; label: string; final_amount: number } | null>(null);
+
+  const applyPromoCode = async () => {
+    if (demo || !promoInput.trim()) return;
+    setBusy("promo");
+    setMsg(null);
+    try {
+      const base = Number(recalcAmount(submitForm.plan_id, submitForm.billing_cycle, "PHP") || 0);
+      const res = await apiRequest<{ data?: { code: string; label: string; final_amount: number } }>(
+        "/api/v1/billing/promos/validate",
+        "POST",
+        { code: promoInput.trim().toUpperCase(), amount: base },
+      );
+      if (res?.data) {
+        setAppliedPromo(res.data);
+        setSubmitForm((prev) => ({ ...prev, amount: String(res.data!.final_amount) }));
+        setMsg({ kind: "ok", text: `Promo ${res.data.code} applied (${res.data.label})! New total: ₱${res.data.final_amount.toLocaleString()}` });
+      }
+    } catch (err) {
+      setAppliedPromo(null);
+      setMsg({ kind: "err", text: errText(err) });
+    } finally {
+      setBusy("");
+    }
+  };
+
   const startPayMongoCheckout = async () => {
     if (demo) return;
     setBusy("pm-checkout");
@@ -264,6 +293,7 @@ export function BillingPortalPage({
         plan_id: submitForm.plan_id,
         billing_cycle: submitForm.billing_cycle,
         kind: submitForm.kind,
+        promo_code: appliedPromo?.code || "",
       });
       const d = (res as unknown as { data?: { checkout_url?: string; session_id?: string } })?.data;
       if (!d?.checkout_url) {
@@ -352,6 +382,7 @@ export function BillingPortalPage({
         plan_id: submitForm.plan_id,
         billing_cycle: submitForm.billing_cycle,
         method: submitForm.method,
+        promo_code: appliedPromo?.code || "",
         currency: submitForm.currency,
         amount: parseFloat(submitForm.amount || "0"),
         reference_no: submitForm.reference_no.trim(),
@@ -758,6 +789,8 @@ export function BillingPortalPage({
               </div>
             )}
           </section>
+          <ExpiryAutomationCard demo={demo} />
+          <PromoCodesCard demo={demo} />
         </div>
       ) : (
         /* Customer / Reseller Payment Submission View */
@@ -787,11 +820,11 @@ export function BillingPortalPage({
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" className={btnPrimary} disabled={busy === "pm-checkout" || !submitForm.plan_id}
                     onClick={() => void startPayMongoCheckout()}>
-                    <Zap size={13} /> {busy === "pm-checkout" ? "Opening PayMongo…" : `Pay ₱${Number(recalcAmount(submitForm.plan_id, submitForm.billing_cycle, "PHP") || 0).toLocaleString()} Now`} <ExternalLink size={12} />
+                    <Zap size={13} /> {busy === "pm-checkout" ? "Opening PayMongo…" : `Pay ₱${Number(appliedPromo ? appliedPromo.final_amount : (recalcAmount(submitForm.plan_id, submitForm.billing_cycle, "PHP") || 0)).toLocaleString()} Now`} <ExternalLink size={12} />
                   </button>
                 </div>
               </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="mt-3 grid gap-3 sm:grid-cols-4">
                 <label>
                   <span className={labelCls}>Purpose</span>
                   <select value={submitForm.kind} onChange={(e) => setSubmitForm({ ...submitForm, kind: e.target.value as "renewal" | "upgrade" })} className={inputCls}>
@@ -804,6 +837,7 @@ export function BillingPortalPage({
                   <select value={submitForm.plan_id}
                     onChange={(e) => {
                       const pid = e.target.value;
+                      setAppliedPromo(null);
                       setSubmitForm({ ...submitForm, plan_id: pid, amount: recalcAmount(pid, submitForm.billing_cycle, submitForm.currency) });
                     }} className={inputCls}>
                     {plans.map((p) => (
@@ -816,12 +850,33 @@ export function BillingPortalPage({
                   <select value={submitForm.billing_cycle}
                     onChange={(e) => {
                       const cyc = e.target.value as "monthly" | "yearly";
+                      setAppliedPromo(null);
                       setSubmitForm({ ...submitForm, billing_cycle: cyc, amount: recalcAmount(submitForm.plan_id, cyc, submitForm.currency) });
                     }} className={inputCls}>
                     <option value="monthly">Monthly (+1 month)</option>
                     <option value="yearly">Yearly (+1 year · Save 20%)</option>
                   </select>
                 </label>
+                <div>
+                  <span className={labelCls}>Promo Code (optional)</span>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="LAUNCH20"
+                      className={`${inputCls} font-mono uppercase`}
+                    />
+                    <button type="button" className={btnGhost} disabled={busy === "promo" || !promoInput.trim()} onClick={() => void applyPromoCode()}>
+                      {busy === "promo" ? "…" : "Apply"}
+                    </button>
+                  </div>
+                  {appliedPromo && (
+                    <div className="mt-1 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-500">
+                      <span>{appliedPromo.code} ({appliedPromo.label})</span>
+                      <button type="button" onClick={() => { setAppliedPromo(null); setPromoInput(""); }} className="text-rose-400 hover:underline">Remove</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -963,6 +1018,31 @@ export function BillingPortalPage({
                   <input required type="number" step="0.01" min="0" value={submitForm.amount}
                     onChange={(e) => setSubmitForm({ ...submitForm, amount: e.target.value })} className={inputCls} placeholder="299" />
                 </label>
+
+                <div className="sm:col-span-2">
+                  <span className={labelCls}>Promo Code / Voucher (optional)</span>
+                  <div className="mt-1 flex gap-2">
+                    <input
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="e.g. NEWYEAR2027"
+                      className={`${inputCls} font-mono uppercase`}
+                    />
+                    <button type="button" className={btnGhost} disabled={busy === "promo" || !promoInput.trim()} onClick={() => void applyPromoCode()}>
+                      {busy === "promo" ? "Applying…" : "Apply Promo"}
+                    </button>
+                  </div>
+                  {appliedPromo && (
+                    <div className="mt-1 flex items-center gap-2 text-[11.5px] font-semibold text-emerald-500">
+                      <span>Applied: {appliedPromo.code} ({appliedPromo.label}) — Discounted total: ₱{appliedPromo.final_amount.toLocaleString()}</span>
+                      <button type="button" onClick={() => {
+                        setAppliedPromo(null);
+                        setPromoInput("");
+                        setSubmitForm((prev) => ({ ...prev, amount: recalcAmount(prev.plan_id, prev.billing_cycle, prev.currency) }));
+                      }} className="text-rose-400 hover:underline">Remove</button>
+                    </div>
+                  )}
+                </div>
 
                 <label className="sm:col-span-2">
                   <span className={labelCls}>Reference / Transaction Number</span>

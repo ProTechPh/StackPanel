@@ -1,5 +1,8 @@
 import { confirmDialog } from "./confirm-dialog";
 import { LiveFirewallPanel } from "./live-firewall-panel";
+import { NginxRulesPanel } from "./nginx-rules-panel";
+import { MalwareScannerPanel } from "./malware-scanner-panel";
+import { SiteCloneCard } from "./site-clone-card";
 // SPDX-License-Identifier: AGPL-3.0-only
 // Vercel-style Project Overview page for ANY StackPanel project:
 //   - Apps & Frameworks (Next.js, Vite/React/Vue, Nuxt, Astro, SvelteKit, Node, Python, Go, Bun, Ruby, Static)
@@ -1809,6 +1812,8 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
               )) : <span className="text-[12.5px] text-[var(--ds-gray-700)]">No blocked IPs.</span>}
             </div>
           </section>
+          <NginxRulesPanel projectId={appId} domain={domain} kind={kind} demo={demo} />
+          <MalwareScannerPanel projectId={appId} domain={domain} demo={demo} />
         </div>
       )}
 
@@ -2020,6 +2025,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
       {/* ==================== TAB 7: SETTINGS ==================== */}
       {tab === "settings" && (
         <div className="space-y-4">
+          {isPhp && <SiteCloneCard websiteId={appId} domain={domain} demo={demo} />}
           {!isPhp && (
             <>
               <section className={`${card} p-5`}>

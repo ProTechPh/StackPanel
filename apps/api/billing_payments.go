@@ -188,6 +188,7 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 		ReferenceNo  string  `json:"reference_no"`
 		Notes        string  `json:"notes"`
 		ReceiptImage string  `json:"receipt_image"`
+		PromoCode    string  `json:"promo_code"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -236,6 +237,19 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 		providerID = actor.ParentID
 	}
 
+	notesText := strings.TrimSpace(body.Notes)
+	if strings.TrimSpace(body.PromoCode) != "" {
+		if ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), body.PromoCode, body.Amount); err == nil {
+			a.incrementPromoUsage(ev.ResourceID)
+			promoTag := fmt.Sprintf("Promo %s (%s)", ev.Code, ev.Label)
+			if notesText != "" {
+				notesText += " · " + promoTag
+			} else {
+				notesText = promoTag
+			}
+		}
+	}
+
 	res := a.store.CreateResource("payment_proofs", Resource{
 		OrganizationID: actor.OrganizationID,
 		OwnerID:        actor.ID,
@@ -251,7 +265,7 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 			"amount":         body.Amount,
 			"currency":       currency,
 			"reference_no":   ref,
-			"notes":          strings.TrimSpace(body.Notes),
+			"notes":          notesText,
 			"receipt_image":  strings.TrimSpace(body.ReceiptImage),
 			"status":         "pending",
 		},

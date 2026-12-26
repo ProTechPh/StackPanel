@@ -46,6 +46,8 @@ import { PanelLogin, WebmailLogin } from "./pages-rc21";
 import { NAV_ICON, StockIcon } from "./stock-icons";
 import { PlanBenefitsPage } from "./plan-benefits";
 import { BillingPortalPage } from "./billing-portal";
+import { UptimeMonitorCard } from "./uptime-monitor";
+import { CloudBackupCard } from "./cloud-backup";
 import { GlobalConfirmHost } from "./confirm-dialog";
 import { LanguageSelector, useI18n } from "./i18n";
 
@@ -1873,6 +1875,8 @@ function OverviewPage({ o, servers, demo, go, goFiles, openProject, dark, toggle
             )}
           </div>
 
+          <UptimeMonitorCard demo={demo} />
+
           {/* Expandable All Modules & Power Panel */}
           {showTools && (
             <div className="space-y-4 border-t border-[var(--ds-gray-alpha-400)] pt-5">
@@ -2005,6 +2009,8 @@ function BackupsPage({ websites, demo }: { websites: Website[]; demo: boolean })
           <button className={btnPrimary} disabled={busy === "create" || !websiteId}>{busy === "create" ? "Backing up…" : "Create backup"}</button>
         </form>
       </section>
+
+      <CloudBackupCard websites={websites} demo={demo} />
 
       <section className={`${card} overflow-hidden`}>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/[.06] px-4 py-3 dark:border-white/10">

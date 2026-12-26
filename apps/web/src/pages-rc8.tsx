@@ -1,5 +1,7 @@
 import { confirmDialog } from "./confirm-dialog";
 import { AlertChannelsCard } from "./alert-channels";
+import { AdoptExistingCard } from "./adopt-existing";
+import { ActivityLogCard } from "./activity-log-card";
 // SPDX-License-Identifier: AGPL-3.0-only
 // rc8: sidebar dropdown submenus + FOCUSED subpages. Salman: pages were
 // overloaded, so every big menu now splits into one-purpose subpages
@@ -6384,6 +6386,8 @@ export function SettingsSectionPage({ section, demo, role, websites, refresh, se
         </section>
       </div>
       <AlertChannelsCard demo={demo} role={role} />
+      {role === "super_admin" && <AdoptExistingCard demo={demo} />}
+      <ActivityLogCard demo={demo} role={role} />
     </div>
   );
 }

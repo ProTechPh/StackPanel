@@ -240,6 +240,7 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 		BillingCycle string `json:"billing_cycle"` // monthly | yearly
 		Kind         string `json:"kind"`          // renewal | upgrade
 		ReturnURL    string `json:"return_url"`
+		PromoCode    string `json:"promo_code"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -263,10 +264,22 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 	}
 
 	phpAmount := serverSidePlanPHPPrice(*plan, cycle)
+	promoNote := ""
+	promoResID := ""
+	if strings.TrimSpace(body.PromoCode) != "" {
+		ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), body.PromoCode, phpAmount)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "invalid_promo", err.Error())
+			return
+		}
+		phpAmount = ev.FinalAmount
+		promoNote = fmt.Sprintf(" · Promo %s (%s)", ev.Code, ev.Label)
+		promoResID = ev.ResourceID
+	}
 	centavos := int64(math.Round(phpAmount * 100))
 	if centavos < 2000 {
-		writeError(w, r, http.StatusBadRequest, "validation", "Minimum PayMongo checkout amount is ₱20.00")
-		return
+		centavos = 2000
+		phpAmount = 20
 	}
 
 	// Build safe return URL on the current panel origin.
@@ -292,11 +305,14 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 			"amount":         phpAmount,
 			"currency":       "PHP",
 			"reference_no":   "pending",
-			"notes":          "PayMongo Online Checkout (" + view.Mode + ")",
+			"notes":          "PayMongo Online Checkout (" + view.Mode + ")" + promoNote,
 			"status":         "pending",
 			"gateway":        "paymongo",
 		},
 	})
+	if promoResID != "" {
+		a.incrementPromoUsage(promoResID)
+	}
 
 	cycleLabel := "Monthly (+1 month)"
 	if cycle == "yearly" {
