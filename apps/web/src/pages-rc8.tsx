@@ -4975,8 +4975,8 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
   const [items, setItems] = useState<Resource[]>(demo ? demoDatabases : []);
   const [loading, setLoading] = useState(!demo);
   const [query, setQuery] = useState("");
-  const [form, setForm] = useState({ name: "", username: "", password: "", charset: "utf8mb4", collation: "utf8mb4_unicode_ci" });
-  const [creds, setCreds] = useState<{ name: string; username: string; password: string; charset?: string; collation?: string } | null>(null);
+  const [form, setForm] = useState({ name: "", username: "", password: "", engine: "mariadb" as "mariadb" | "postgresql", charset: "utf8mb4", collation: "utf8mb4_unicode_ci" });
+  const [creds, setCreds] = useState<{ name: string; username: string; password: string; engine?: string; port?: number; connectionUrl?: string; charset?: string; collation?: string } | null>(null);
   const [importLimitMB, setImportLimitMB] = useState<number | undefined>(demo ? 256 : undefined);
   const [pma, setPma] = useState<{ url: string; status: string; note: string; missing: boolean } | null>(
     demo ? { url: "", status: "demo", note: "Demo mode — phpMyAdmin status comes from the server on a real install.", missing: false } : null);
@@ -5015,40 +5015,56 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
   const shown = items.filter((d) => !query.trim() || `${dbName(d)} ${dbUser(d)}`.toLowerCase().includes(query.trim().toLowerCase()));
   const stats = (
     <StatStrip items={[
-      { label: "Databases", value: String(items.length), sub: "MariaDB on this server", icon: "database" },
+      { label: "Databases", value: String(items.length), sub: "MariaDB & PostgreSQL", icon: "database" },
       { label: "Database users", value: String(new Set(items.map(dbUser).filter(Boolean)).size), sub: "one per site is best", icon: "customers" },
-      { label: "Host", value: "localhost", sub: "port 3306 · local only", icon: "server-stack" },
-      { label: "phpMyAdmin", value: section === "phpmyadmin" ? (pma?.status || "checking…") : "Open →", sub: "browser manager", icon: "mysql" },
+      { label: "Host", value: "localhost", sub: "3306 (MySQL) · 5432 (PG)", icon: "server-stack" },
+      { label: "Web Manager", value: section === "phpmyadmin" ? (pma?.status || "ready") : "phpMyAdmin / Adminer", sub: "browser DB tools", icon: "mysql" },
     ]} />
   );
   const credsBox = creds && (
     <div className="space-y-3">
-      <AccessCard title={`Database ${creds.name}`} icon="database" onClose={() => setCreds(null)}
+      <AccessCard title={`Database ${creds.name} (${creds.engine === "postgresql" ? "PostgreSQL" : "MariaDB"})`} icon="database" onClose={() => setCreds(null)}
         rows={[
+          { label: "Engine", value: creds.engine === "postgresql" ? "PostgreSQL" : "MariaDB / MySQL", mono: true },
           { label: "Database", value: creds.name, mono: true },
           { label: "Username", value: creds.username, mono: true },
           { label: "Password", value: creds.password, secret: true },
           { label: "Host", value: "localhost", mono: true },
-          { label: "Port", value: "3306", mono: true },
-          ...(creds.charset ? [{ label: "Charset / collation", value: `${creds.charset} / ${creds.collation || ""}`, mono: true }] : []),
-          { label: "Privileges", value: `ALL PRIVILEGES on ${creds.name}.*`, mono: true },
+          { label: "Port", value: String(creds.port || (creds.engine === "postgresql" ? 5432 : 3306)), mono: true },
+          ...(creds.connectionUrl ? [{ label: "DATABASE_URL", value: creds.connectionUrl, secret: true }] : []),
+          ...(creds.charset && creds.engine !== "postgresql" ? [{ label: "Charset / collation", value: `${creds.charset} / ${creds.collation || ""}`, mono: true }] : []),
+          { label: "Privileges", value: `ALL PRIVILEGES on ${creds.name}`, mono: true },
         ]}
-        hint={creds.password ? "Use these details in your app config (e.g. wp-config.php), or open phpMyAdmin for a browser manager." : "⚠ The server did not return the generated password — use Change Password under Databases → Users & Privileges to set one you know."} />
-      <button className={btnAccent} onClick={() => go("databases:phpmyadmin")}>Open phpMyAdmin →</button>
+        hint={creds.password ? "Use these details in your app config (.env / wp-config.php), or open Adminer / phpMyAdmin for a browser manager." : "⚠ The server did not return the generated password — use Change Password to set one you know."} />
+      <div className="flex flex-wrap gap-2">
+        {creds.engine === "postgresql" ? (
+          <a href={`/adminer/?pgsql=127.0.0.1&username=${encodeURIComponent(creds.username)}&db=${encodeURIComponent(creds.name)}`} target="_blank" rel="noreferrer" className={btnAccent}>
+            Open in Adminer (PostgreSQL) ↗
+          </a>
+        ) : (
+          <button className={btnAccent} onClick={() => go("databases:phpmyadmin")}>Open phpMyAdmin →</button>
+        )}
+      </div>
     </div>
   );
   const passwordModal = passwordFor && (
     <ChangePasswordModal demo={demo} kind="database"
       targetLabel={`${dbUser(passwordFor) || dbName(passwordFor)} · ${dbName(passwordFor)}`}
       endpoint={`/api/v1/databases/${encodeURIComponent(passwordFor.id)}/password`}
-      hint="Update apps using this database user (e.g. wp-config.php) with the new password."
-      rowsFor={(pw) => [
-        { label: "Database", value: dbName(passwordFor), mono: true },
-        { label: "Username", value: dbUser(passwordFor), mono: true },
-        { label: "New password", value: pw, secret: true },
-        { label: "Host", value: "localhost", mono: true },
-        { label: "Port", value: "3306", mono: true },
-      ]}
+      hint="Update apps using this database user (.env / wp-config.php) with the new password."
+      rowsFor={(pw) => {
+        const isPg = ["postgresql", "postgres"].includes((fStr(passwordFor, "engine") || "mariadb").toLowerCase());
+        const port = isPg ? "5432" : "3306";
+        return [
+          { label: "Engine", value: isPg ? "PostgreSQL" : "MariaDB / MySQL", mono: true },
+          { label: "Database", value: dbName(passwordFor), mono: true },
+          { label: "Username", value: dbUser(passwordFor), mono: true },
+          { label: "New password", value: pw, secret: true },
+          { label: "Host", value: "localhost", mono: true },
+          { label: "Port", value: port, mono: true },
+          ...(isPg ? [{ label: "DATABASE_URL", value: `postgresql://${dbUser(passwordFor)}:${pw}@localhost:5432/${dbName(passwordFor)}`, secret: true }] : []),
+        ];
+      }}
       onClose={() => setPasswordFor(null)}
       onDone={(text) => { setMsg({ kind: "ok", text }); void load().catch(() => undefined); }} />
   );
@@ -5059,6 +5075,20 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
         onClick={async () => { setLoading(true); await load().catch((e) => setMsg({ kind: "err", text: errText(e) })); setLoading(false); }}>↻ Refresh</button></span>
     </div>
   );
+
+  async function openAdminer(d: Resource) {
+    if (demo) { setMsg(DEMO_MSG); return; }
+    setBusy(`adm-${d.id}`); setMsg(null);
+    try {
+      const r = unwrap(await apiRequest(`/api/v1/databases/${encodeURIComponent(d.id)}/adminer-token`, "POST", {}));
+      const url = pick(r, "url");
+      if (!url) throw new Error("The server did not return an Adminer auto-login link.");
+      if (!openExternal(url)) throw new Error("Your browser blocked the Adminer tab. Allow popups for this panel and try again.");
+      setMsg({ kind: "ok", text: `Adminer opened for ${dbName(d)} in a new tab (one-time auto-login link).` });
+    } catch (e) {
+      setMsg({ kind: "err", text: `Opening Adminer failed: ${errText(e)}` });
+    } finally { setBusy(""); }
+  }
 
   async function openPhpMyAdmin(d?: Resource) {
     if (demo) { setMsg(DEMO_MSG); return; }
@@ -5115,6 +5145,7 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
               : "Checking whether phpMyAdmin is installed on this server…")}</p>
           </div>
           <button className={btnGhost} disabled={demo} onClick={() => void loadPma()}>↻ Check status</button>
+          <a href="/adminer/" target="_blank" rel="noreferrer" className={btnGhost}>Open Adminer (PostgreSQL &amp; MySQL) ↗</a>
           <button className={btnAccent} disabled={busy === "pma" || !!pma?.missing}
             title={pma?.missing ? "Disabled: this backend has no phpMyAdmin endpoint yet" : undefined}
             onClick={() => void openPhpMyAdmin()}>{busy === "pma" ? "Opening…" : "Open phpMyAdmin ↗"}</button>
@@ -5254,11 +5285,11 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
     <div className="space-y-4"><Banner msg={msg} />{demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}{stats}
       <section className={`${card} p-5`}>
         <CreateHeader icon="database" title="Create database"
-          sub="A MariaDB database + its own user on this server. Leave the password blank to generate a strong one — shown only once, never stored in plain text."
+          sub="Create a MariaDB / MySQL or PostgreSQL database + its own isolated user on this server. Leave the password blank to generate a strong one — shown only once."
           context={[
-            { label: "Databases", value: String(items.length), sub: "MariaDB", icon: "database" },
-            { label: "Host", value: "localhost", sub: "port 3306", icon: "server-stack" },
-            { label: "Charset", value: form.charset, sub: form.collation, icon: "mysql" },
+            { label: "Databases", value: String(items.length), sub: "MariaDB & PostgreSQL", icon: "database" },
+            { label: "Engine", value: form.engine === "postgresql" ? "PostgreSQL" : "MariaDB", sub: form.engine === "postgresql" ? "port 5432" : "port 3306", icon: "server-stack" },
+            { label: "Encoding", value: form.engine === "postgresql" ? "UTF8" : form.charset, sub: form.engine === "postgresql" ? "PostgreSQL default" : form.collation, icon: "mysql" },
             { label: "Privileges", value: "ALL", sub: "on this database only", icon: "shield" },
           ]} />
         <form className="space-y-4" onSubmit={async (e) => {
@@ -5267,12 +5298,12 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
           const name = form.name.trim().toLowerCase();
           const username = (form.username.trim() || autoDbUsername(name)).toLowerCase();
           if (!/^[a-z][a-z0-9_]{2,63}$/.test(name)) { setMsg({ kind: "err", text: "Database name: lowercase letters/numbers/underscore, start with a letter, 3–64 chars (e.g. myapp_db)." }); return; }
-          if (!/^[a-z][a-z0-9_]{2,31}$/.test(username)) { setMsg({ kind: "err", text: "Username: lowercase letters/numbers/underscore, start with a letter, 3–32 chars (MariaDB limit)." }); return; }
+          if (!/^[a-z][a-z0-9_]{2,31}$/.test(username)) { setMsg({ kind: "err", text: "Username: lowercase letters/numbers/underscore, start with a letter, 3–32 chars." }); return; }
           if (form.password && form.password.length < 8) { setMsg({ kind: "err", text: "Database password must be at least 8 characters — or leave it blank to generate one." }); return; }
           setBusy("create"); setMsg(null); setCreds(null);
           try {
             const res = asRec(await apiRequest("/api/v1/databases", "POST", {
-              name, username, charset: form.charset, collation: form.collation, host: "localhost",
+              name, username, engine: form.engine, charset: form.charset, collation: form.collation, host: "localhost",
               ...(form.password ? { password: form.password } : {}),
             }));
             const f = asRec(asRec(res.data).fields);
@@ -5281,6 +5312,9 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
               name: pick(cred, "database", "name") || pick(f, "name", "database_name") || name,
               username: pick(cred, "username", "user") || pick(f, "username", "user") || username,
               password: pick(cred, "password", "password_once") || pick(res, "password_once", "password") || pick(asRec(asRec(res.data).credentials), "password", "password_once") || form.password,
+              engine: pick(cred, "engine") || pick(f, "engine") || form.engine,
+              port: Number(cred.port || (form.engine === "postgresql" ? 5432 : 3306)),
+              connectionUrl: pick(cred, "connection_url"),
               charset: pick(cred, "charset") || form.charset,
               collation: pick(cred, "collation") || form.collation,
             });
@@ -5290,7 +5324,15 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
           } catch (err) { setMsg({ kind: "err", text: errText(err) }); }
           finally { setBusy(""); }
         }}>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label><span className={labelCls}>Database Engine</span>
+              <select value={form.engine} onChange={(e) => setForm({ ...form, engine: e.target.value === "postgresql" ? "postgresql" : "mariadb" })} className={inputCls}>
+                <option value="mariadb">MariaDB / MySQL (Port 3306)</option>
+                <option value="postgresql">PostgreSQL (Port 5432)</option>
+              </select>
+              <span className={`mt-1.5 block ${noteCls}`}>
+                {form.engine === "postgresql" ? "Managed via Adminer (/adminer/) · Ideal for Next.js, Prisma, Python." : "Managed via phpMyAdmin & Adminer · Ideal for PHP & WordPress."}
+              </span></label>
             <label><span className={labelCls}>Database name</span>
               <input required maxLength={64} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "") })} placeholder="myapp_db" className={`${inputCls} font-mono`} />
               <span className={`mt-1.5 block ${noteCls}`}>
@@ -5352,23 +5394,39 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
       <TableCard icon="database" title="All databases" badge={<Badge tone="teal">{shown.length} of {items.length}</Badge>}>
         <table className="w-full min-w-[820px] text-left text-[13.5px]"><THead cols={["Database", "Username", "Host", "Created", "Actions"]} />
           <tbody>{loading ? emptyRow(5, "Loading databases…")
-            : shown.length ? shown.map((d) => (
+            : shown.length ? shown.map((d) => {
+              const eng = (fStr(d, "engine") || "mariadb").toLowerCase();
+              const isPg = eng === "postgresql" || eng === "postgres";
+              return (
               <tr key={d.id} className={rowCls}>
-                <td className={`${tdCls} font-bold`}><span className="flex items-center gap-2"><StockIcon slug="mysql" size={22} />{dbName(d)}</span></td>
+                <td className={`${tdCls} font-bold`}>
+                  <span className="flex items-center gap-2">
+                    <StockIcon slug={isPg ? "database" : "mysql"} size={22} />
+                    <span>{dbName(d)}</span>
+                    <Badge tone={isPg ? "teal" : "slate"}>{isPg ? "PostgreSQL" : "MariaDB"}</Badge>
+                  </span>
+                </td>
                 <td className={`${tdCls} font-mono text-[12.5px]`}>{dbUser(d) || "—"}</td>
-                <td className={tdCls}>{fStr(d, "host") || "localhost"}</td>
+                <td className={tdCls}>{fStr(d, "host") || "localhost"}:{isPg ? "5432" : "3306"}</td>
                 <td className={tdCls}>{fmtDate(d.created_at || fStr(d, "created_at"))}</td>
                 <td className={tdCls}><div className="flex flex-wrap gap-1.5">
-                  <button className={btnGhost} onClick={() => go("databases:phpmyadmin")}>phpMyAdmin</button>
+                  {isPg ? (
+                    <button type="button" className={btnGhost} disabled={busy === `adm-${d.id}`} onClick={() => void openAdminer(d)}>
+                      {busy === `adm-${d.id}` ? "Opening…" : "Adminer ↗"}
+                    </button>
+                  ) : (
+                    <button className={btnGhost} onClick={() => go("databases:phpmyadmin")}>phpMyAdmin</button>
+                  )}
                   <button className={btnGhost} onClick={() => setPasswordFor(d)}>Change Password</button>
                   <button className={btnGhost} onClick={() => go("databases:import-export")}>Export / Import</button>
-                  <button className={btnGhost} onClick={() => go("databases:users")}>Users</button>
+                  {!isPg && <button className={btnGhost} onClick={() => go("databases:users")}>Users</button>}
                   <button className={btnDanger} disabled={busy === `del-${d.id}`} onClick={async () => {
                     if (!await confirmDialog(`Delete database ${dbName(d)} and all its data? This cannot be undone.`)) return;
                     if (await run(`del-${d.id}`, () => api.deleteDatabase(d.id), `Database ${dbName(d)} deleted.`)) await load().catch(() => undefined);
                   }}>Delete</button>
                 </div></td>
-              </tr>)) : emptyRow(5, query ? `No database matches “${query.trim()}”.` : "No databases yet. Create your first one above.")}</tbody></table>
+              </tr>);
+            }) : emptyRow(5, query ? `No database matches “${query.trim()}”.` : "No databases yet. Create your first one above.")}</tbody></table>
       </TableCard>
       {passwordModal}
     </div>

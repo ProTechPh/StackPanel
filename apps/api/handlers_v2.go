@@ -75,6 +75,10 @@ func (a *app) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	if body.Engine == "" {
 		body.Engine = "mariadb"
 	}
+	body.Engine = strings.ToLower(strings.TrimSpace(body.Engine))
+	if body.Engine == "postgres" {
+		body.Engine = "postgresql"
+	}
 	charset, collation, cerr := validCharsetCollationRC27(
 		strings.ToLower(strings.TrimSpace(body.Charset)),
 		strings.ToLower(strings.TrimSpace(body.Collation)))
@@ -86,8 +90,8 @@ func (a *app) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "validation", "Database host is localhost only on this server (remote database hosts are not enabled)")
 		return
 	}
-	if body.Engine != "mariadb" {
-		writeError(w, r, http.StatusBadRequest, "validation", "v0.3.0 supports MariaDB only (PostgreSQL provisioning is on the roadmap)")
+	if body.Engine != "mariadb" && body.Engine != "postgresql" {
+		writeError(w, r, http.StatusBadRequest, "validation", "Supported database engines are mariadb and postgresql")
 		return
 	}
 	if !validIdent(body.Name) {
@@ -119,9 +123,21 @@ func (a *app) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	password := body.Password
+	isPG := isPostgresEngine(body.Engine)
+	port := 3306
 	status, msg := "active", "MariaDB database and user created"
+	if isPG {
+		port = 5432
+		msg = "PostgreSQL database and role created"
+	}
 	if a.prov != nil {
-		pw, err := a.prov.CreateDatabaseCharset(r.Context(), body.Name, body.Username, body.Password, charset, collation)
+		var pw string
+		var err error
+		if isPG {
+			pw, err = pgCreateDatabase(r.Context(), body.Name, body.Username, body.Password)
+		} else {
+			pw, err = a.prov.CreateDatabaseCharset(r.Context(), body.Name, body.Username, body.Password, charset, collation)
+		}
 		if err != nil {
 			a.job(orgForCreate(user, body.OrganizationID), "database.create", body.Name, "failed", err.Error())
 			writeError(w, r, http.StatusBadGateway, "provision_failed", err.Error())
@@ -129,25 +145,35 @@ func (a *app) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 		}
 		password = pw
 	} else {
-		msg = "Demo mode: recorded only, no MariaDB database created"
+		msg = "Demo mode: recorded only, no database created"
 		if password == "" {
 			password = randomPassword()
 		}
 	}
+	dbFields := map[string]any{"name": body.Name, "username": body.Username,
+		"engine": body.Engine, "host": "localhost", "port": port, "status": status,
+		"privileges": []string{"ALL PRIVILEGES"}}
+	if !isPG {
+		dbFields["charset"] = charset
+		dbFields["collation"] = collation
+	}
 	res := a.store.CreateResource("databases", Resource{
 		OrganizationID: orgForCreate(user, body.OrganizationID), OwnerID: ownerID,
-		Fields: map[string]any{"name": body.Name, "username": body.Username,
-			"engine": "mariadb", "host": "localhost", "status": status,
-			"charset": charset, "collation": collation,
-			"privileges": []string{"ALL PRIVILEGES"}},
+		Fields: dbFields,
 	})
 	job := a.job(res.OrganizationID, "database.create", body.Name, "succeeded", msg)
+	creds := map[string]any{"database": body.Name, "username": body.Username,
+		"password": password, "host": "localhost", "port": port, "engine": body.Engine,
+		"privileges": "ALL PRIVILEGES on " + body.Name}
+	if isPG {
+		creds["connection_url"] = fmt.Sprintf("postgresql://%s:%s@localhost:5432/%s", body.Username, password, body.Name)
+	} else {
+		creds["charset"] = charset
+		creds["collation"] = collation
+		creds["connection_url"] = fmt.Sprintf("mysql://%s:%s@localhost:3306/%s", body.Username, password, body.Name)
+	}
 	// Password returned ONCE, never stored.
-	writeJSON(w, http.StatusCreated, map[string]any{"data": res, "job": job,
-		"credentials": map[string]any{"database": body.Name, "username": body.Username,
-			"password": password, "host": "localhost", "port": 3306,
-			"charset": charset, "collation": collation,
-			"privileges": "ALL PRIVILEGES on " + body.Name + ".*"}})
+	writeJSON(w, http.StatusCreated, map[string]any{"data": res, "job": job, "credentials": creds})
 }
 
 func (a *app) handleDeleteDatabase(w http.ResponseWriter, r *http.Request) {
@@ -159,8 +185,15 @@ func (a *app) handleDeleteDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	name, _ := res.Fields["name"].(string)
 	username, _ := res.Fields["username"].(string)
+	engine, _ := res.Fields["engine"].(string)
 	if a.prov != nil && name != "" {
-		if err := a.prov.DeleteDatabase(r.Context(), name, username); err != nil {
+		var err error
+		if isPostgresEngine(engine) {
+			err = pgDeleteDatabase(r.Context(), name, username)
+		} else {
+			err = a.prov.DeleteDatabase(r.Context(), name, username)
+		}
+		if err != nil {
 			writeError(w, r, http.StatusBadGateway, "provision_failed", err.Error())
 			return
 		}
