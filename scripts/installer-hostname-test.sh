@@ -74,7 +74,8 @@ check "box webmail url" "$D" "WebMail URL:  https://panel.example.com:2083/webma
 check "box mock password" "$D" "Password:     <mock-password:"
 check "box more-info" "$D" "More info or Troubleshooting visit https://stackpanel.astrixstudio.tech"
 checknt "box no old credit" "$D" "Thank you for choosing StackPanel"
-check "box version" "$D" "StackPanel v1.2.9 installed successfully"
+EXPECT_VER="$(sed -n 's/^VERSION="\([^"]*\)"/\1/p' "$INSTALL_SH" | head -n 1)"
+check "box version" "$D" "StackPanel v${EXPECT_VER} installed successfully"
 check "box ssl verified" "$D" "SSL: Let's Encrypt active and verified — no browser warning."
 check "dns preflight ok" "$D" "DNS check OK: panel.example.com -> 203.0.113.10"
 
