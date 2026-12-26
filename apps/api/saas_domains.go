@@ -187,7 +187,7 @@ func (a *app) userOwnsHostname(u *User, hostname string) bool {
 		if !a.canAccessWebsite(u, site) {
 			continue
 		}
-		if strings.EqualFold(site.Domain, h) {
+		if strings.EqualFold(site.Domain, h) || strings.EqualFold("www."+site.Domain, h) {
 			return true
 		}
 		for _, al := range site.Aliases {
@@ -196,7 +196,76 @@ func (a *app) userOwnsHostname(u *User, hostname string) bool {
 			}
 		}
 	}
+	for _, appRes := range a.store.Resources("apps") {
+		if !a.canAccessOwner(u, appRes.OrganizationID, appRes.OwnerID) {
+			continue
+		}
+		d := strings.ToLower(strings.TrimSpace(fieldStr(appRes, "domain")))
+		if d != "" && (d == h || "www."+d == h) {
+			return true
+		}
+		if extras, ok := appRes.Fields["extra_domains"].([]any); ok {
+			for _, ex := range extras {
+				if s, ok := ex.(string); ok && strings.EqualFold(strings.TrimSpace(s), h) {
+					return true
+				}
+			}
+		}
+	}
 	return false
+}
+
+// ensureCFSaaSHostname looks up host in Cloudflare for SaaS Custom Hostnames
+// and creates it automatically if not yet registered.
+func (a *app) ensureCFSaaSHostname(ctx context.Context, host string) (*cfCustomHostname, error) {
+	cfg := loadCFSaaSConfig(a.store)
+	if !cfg.Enabled {
+		return nil, nil
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if !validDomain(host) {
+		return nil, fmt.Errorf("invalid domain")
+	}
+	tok := strings.TrimSpace(a.store.Setting(settingCFSaaSAPIToken))
+	// 1. Check if already registered.
+	raw, code, err := cfAPIRequest(ctx, http.MethodGet,
+		"/zones/"+cfg.ZoneID+"/custom_hostnames?hostname="+host, tok, nil)
+	if err == nil && code >= 200 && code < 300 {
+		var env struct {
+			Result []map[string]any `json:"result"`
+		}
+		if json.Unmarshal(raw, &env) == nil {
+			for _, row := range env.Result {
+				if strings.EqualFold(anyStr(row["hostname"]), host) {
+					h := parseCFCustomHostname(row, cfg.FallbackOrigin)
+					return &h, nil
+				}
+			}
+		}
+	}
+	// 2. Auto-register in Cloudflare for SaaS.
+	payload := map[string]any{
+		"hostname": host,
+		"ssl": map[string]any{
+			"method": "txt",
+			"type":   "dv",
+		},
+	}
+	raw, code, err = cfAPIRequest(ctx, http.MethodPost, "/zones/"+cfg.ZoneID+"/custom_hostnames", tok, payload)
+	if err != nil {
+		return nil, err
+	}
+	if code < 200 || code >= 300 {
+		return nil, fmt.Errorf("%s", cfErrorMessage(raw, code))
+	}
+	var env struct {
+		Result map[string]any `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, err
+	}
+	h := parseCFCustomHostname(env.Result, cfg.FallbackOrigin)
+	return &h, nil
 }
 
 func (a *app) handleListCFSaaSHostnames(w http.ResponseWriter, r *http.Request) {

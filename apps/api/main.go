@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "1.2.9"
+var version = "1.3.1"
 
 // appName is the product name. StackPanel is the final name (rc2);
 // APP_NAME still overrides it for white-label installs.
@@ -460,6 +460,23 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/billing/subscriptions", adminReseller(a.handleCreateSubscription))
 	mux.HandleFunc("PATCH /api/v1/billing/subscriptions/{id}", adminReseller(a.handlePatchSubscription))
 	mux.HandleFunc("DELETE /api/v1/billing/subscriptions/{id}", adminReseller(a.handleDeleteSubscription))
+	// Manual Billing & Payment Proof Portal (GCash / Maya / Bank / QR)
+	mux.HandleFunc("GET /api/v1/billing/payment-methods", auth(a.handleGetPaymentMethods))
+	mux.HandleFunc("PUT /api/v1/billing/payment-methods", adminReseller(a.handlePutPaymentMethods))
+	mux.HandleFunc("GET /api/v1/billing/proofs", auth(a.handleListPaymentProofs))
+	mux.HandleFunc("POST /api/v1/billing/proofs", auth(a.handleCreatePaymentProof))
+	mux.HandleFunc("POST /api/v1/billing/proofs/{id}/review", adminReseller(a.handleReviewPaymentProof))
+	// PayMongo Auto-Checkout & Signed Webhook (Super Admin only config)
+	mux.HandleFunc("GET /api/v1/billing/paymongo/config", admin(a.handleGetPayMongoConfig))
+	mux.HandleFunc("PUT /api/v1/billing/paymongo/config", admin(a.handlePutPayMongoConfig))
+	mux.HandleFunc("GET /api/v1/billing/paymongo/status", auth(a.handleGetPayMongoStatus))
+	mux.HandleFunc("POST /api/v1/billing/paymongo/checkout", auth(a.handlePayMongoCreateCheckout))
+	mux.HandleFunc("POST /api/v1/billing/paymongo/verify/{id}", auth(a.handlePayMongoVerifySession))
+	mux.HandleFunc("POST /api/v1/billing/paymongo/webhook", a.handlePayMongoWebhook)
+	// Telegram & Discord Alert Channels (Admin, Reseller, Customer)
+	mux.HandleFunc("GET /api/v1/alerts/channels", auth(a.handleGetAlertChannels))
+	mux.HandleFunc("PUT /api/v1/alerts/channels", auth(a.handlePutAlertChannels))
+	mux.HandleFunc("POST /api/v1/alerts/channels/test", auth(a.handleTestAlertChannels))
 	// v0.5.0 multi-server registry + agent heartbeat (token auth, no session)
 	mux.HandleFunc("POST /api/v1/servers/remote", admin(a.handleRegisterRemoteServer))
 	mux.HandleFunc("POST /api/v1/servers/{id}/enrollment-token", admin(a.handleRotateEnrollment))

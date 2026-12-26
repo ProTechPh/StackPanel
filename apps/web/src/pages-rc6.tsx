@@ -1226,15 +1226,16 @@ export function clearFirstLoginDismissals() {
   } catch { /* private mode */ }
 }
 
-/** Change the signed-in account's login email. Known endpoint first
- *  (PATCH /accounts/{id}), then a dedicated change-email endpoint if the
- *  backend provides one instead. */
+/** Change the signed-in account's login email. Uses the dedicated
+ *  POST /auth/change-email endpoint first (PATCH /accounts/{id} silently
+ *  ignores email on current backends), with PATCH fallback only if the
+ *  dedicated endpoint is absent on an older backend. */
 export async function changeLoginEmail(accountId: string, email: string): Promise<void> {
   try {
-    await api.patchAccount(accountId, { email });
-  } catch (e) {
-    if (!isBadBody(e) && !isMissing(e)) throw e;
     await apiRequest("/api/v1/auth/change-email", "POST", { email });
+  } catch (e) {
+    if (!isMissing(e)) throw e;
+    await api.patchAccount(accountId, { email });
   }
 }
 

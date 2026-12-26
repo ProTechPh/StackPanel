@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // v0.9.0 page ("Platform & Security v0.9"): agent mTLS status / revoke /
 // rotate, store backend (JSON or optional PostgreSQL) status, SSO ID-token
@@ -864,7 +865,7 @@ function VersionsTab({ demo, run, busy, setMsg }: TabProps) {
 
   async function applyUpdate() {
     const latest = (f(update ?? {}, "latest_version") || f(update ?? {}, "latest")).replace(/^v/i, "");
-    if (!window.confirm(`Update StackPanel to v${latest} now?\n\nA backup will be created automatically at /root/stackpanel-before-update-*.tgz and the panel service will briefly restart.`)) {
+    if (!await confirmDialog(`Update StackPanel to v${latest} now?\n\nA backup will be created automatically at /root/stackpanel-before-update-*.tgz and the panel service will briefly restart.`)) {
       return;
     }
     setUpdating(true);

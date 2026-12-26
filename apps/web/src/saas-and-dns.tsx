@@ -1,3 +1,4 @@
+import { confirmDialog } from "./confirm-dialog";
 // SPDX-License-Identifier: AGPL-3.0-only
 // Cloudflare for SaaS (100 Free Customer Custom Hostnames over CGNAT)
 // + External DNS API Backend (Cloudflare DNS & deSEC) UI — Vercel Geist style.
@@ -120,7 +121,7 @@ export function CFSaaSPanel({ demo, role }: { demo: boolean; role: PanelRole }) 
   };
 
   const removeHost = async (id: string, hostname: string) => {
-    if (demo || !window.confirm(`Remove custom hostname ${hostname} from Cloudflare for SaaS?`)) return;
+    if (demo || !await confirmDialog(`Remove custom hostname ${hostname} from Cloudflare for SaaS?`)) return;
     setBusy(`del-${id}`);
     setMsg(null);
     try {

@@ -1,3 +1,5 @@
+import { confirmDialog } from "./confirm-dialog";
+import { LiveFirewallPanel } from "./live-firewall-panel";
 // SPDX-License-Identifier: AGPL-3.0-only
 // Vercel-style Project Overview page for ANY StackPanel project:
 //   - Apps & Frameworks (Next.js, Vite/React/Vue, Nuxt, Astro, SvelteKit, Node, Python, Go, Bun, Ruby, Static)
@@ -170,7 +172,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
   const [newExtraDomain, setNewExtraDomain] = useState("");
   const [dnsChecks, setDnsChecks] = useState<Record<string, {
     loading?: boolean;
-    status?: "valid" | "proxy_detected" | "invalid";
+    status?: "valid" | "pending" | "proxy_detected" | "invalid";
     provider_name?: string;
     expected_ip?: string;
     ips_resolved?: string[];
@@ -179,6 +181,13 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
     record_value?: string;
     message?: string;
     dashboard_url?: string;
+    saas_enabled?: boolean;
+    saas_status?: string;
+    saas_ssl_status?: string;
+    verify_txt_name?: string;
+    verify_txt_value?: string;
+    ssl_txt_name?: string;
+    ssl_txt_value?: string;
   }>>({});
   const [expandedDns, setExpandedDns] = useState<Record<string, boolean>>({});
 
@@ -375,7 +384,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
     try {
       const res = await apiRequest(`/api/v1/domains/easy-connect/detect?domain=${encodeURIComponent(dom)}`);
       const d = asRec(asRec(res).data);
-      const st = (pick(d, "status") || "invalid") as "valid" | "proxy_detected" | "invalid";
+      const st = (pick(d, "status") || "invalid") as "valid" | "pending" | "proxy_detected" | "invalid";
       setDnsChecks((prev) => ({
         ...prev,
         [dom]: {
@@ -389,6 +398,13 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
           record_value: pick(d, "record_value") || pick(d, "expected_ip"),
           message: pick(d, "message"),
           dashboard_url: pick(d, "dashboard_url"),
+          saas_enabled: Boolean(d.saas_enabled),
+          saas_status: pick(d, "saas_status"),
+          saas_ssl_status: pick(d, "saas_ssl_status"),
+          verify_txt_name: pick(d, "verify_txt_name"),
+          verify_txt_value: pick(d, "verify_txt_value"),
+          ssl_txt_name: pick(d, "ssl_txt_name"),
+          ssl_txt_value: pick(d, "ssl_txt_value"),
         },
       }));
       if (st !== "valid") {
@@ -463,7 +479,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
 
   async function rollbackTo(dep: Rec) {
     const depId = pick(dep, "id");
-    if (!depId || !window.confirm("Roll back production to this deployment?")) return;
+    if (!depId || !await confirmDialog("Roll back production to this deployment?")) return;
     setBusy(`rb-${depId}`);
     setMsg(null);
     try {
@@ -504,7 +520,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
   }
 
   async function removeExtraDomain(dom: string) {
-    if (!app || !window.confirm(`Remove ${dom} from this project?`)) return;
+    if (!app || !await confirmDialog(`Remove ${dom} from this project?`)) return;
     setBusy(`rm-dom-${dom}`);
     setMsg(null);
     try {
@@ -714,7 +730,12 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
   const visitScheme = app.ssl ? "https" : "http";
   const visitUrl = domain ? `${visitScheme}://${domain}` : "";
   const previewBase = pick(app, "preview_url");
-  const previewSrc = previewBase ? `${previewBase}${previewNonce ? `?_r=${previewNonce}` : ""}` : "";
+  const previewImageBase = previewBase
+    ? previewBase.replace("/preview/", "/preview-image/").replace(/\/+$/, "")
+    : "";
+  const previewSrc = previewImageBase
+    ? `${previewImageBase}${previewNonce ? `?_r=${previewNonce}` : ""}`
+    : "";
   const isPaused = status === "stopped" || status === "suspended" || status === "paused";
   const buildSucceededCount = deployments.filter((d) => pick(d, "status") === "succeeded").length;
   const errorCount = deployments.filter((d) => pick(d, "status") === "failed").length;
@@ -910,14 +931,14 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
             </div>
 
             <div className="grid gap-6 p-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-              {/* Left Preview Frame (Vercel-style scaled live desktop thumbnail) */}
+              {/* Left Preview Frame (Vercel-style static screenshot image thumbnail) */}
               <div className="overflow-hidden rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[#0a0a0a]">
                 <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3 py-1.5 text-[11px] text-[#888]">
                   <span className="min-w-0 flex-1 truncate font-mono">{domain || name}</span>
                   <div className="flex shrink-0 items-center gap-2">
                     {livePreview && previewSrc && (
                       <button type="button" onClick={() => setPreviewNonce((n) => n + 1)}
-                        className="text-[11px] text-[#a1a1a1] hover:text-white" title="Refresh preview">
+                        className="text-[11px] text-[#a1a1a1] hover:text-white" title="Recapture preview image">
                         <RefreshCw size={11} />
                       </button>
                     )}
@@ -929,13 +950,12 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                 </div>
                 {livePreview && previewSrc ? (
                   <div className="group relative h-[212px] w-full overflow-hidden bg-[#0a0a0a]">
-                    <iframe
+                    <img
                       key={`${previewSrc}-${previewNonce}`}
-                      title={`${name} preview`}
+                      alt={`${name} preview`}
                       src={previewSrc}
-                      className="pointer-events-none h-[800px] w-[1280px] origin-top-left border-0 bg-white"
-                      style={{ transform: "scale(0.265625)" }}
-                      sandbox="allow-scripts"
+                      loading="lazy"
+                      className="h-full w-full object-cover object-top select-none"
                     />
                     {visitUrl && (
                       <a href={visitUrl} target="_blank" rel="noreferrer"
@@ -1484,25 +1504,27 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                 const isOpen = Boolean(expandedDns[d]);
                 const badgeCls = st === "valid"
                   ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                  : st === "proxy_detected"
+                  : st === "proxy_detected" || st === "pending"
                     ? "border-amber-500/30 bg-amber-500/10 text-amber-300"
                     : "border-red-500/30 bg-red-500/10 text-red-400";
                 const badgeLabel = chk?.loading
                   ? "Checking…"
                   : st === "valid"
                     ? "Valid Configuration"
-                    : st === "proxy_detected"
-                      ? "Proxy Detected"
-                      : st === "invalid"
-                        ? "Invalid Configuration"
-                        : "Check DNS";
+                    : st === "pending"
+                      ? "Verifying SSL / DNS"
+                      : st === "proxy_detected"
+                        ? "Proxy Detected"
+                        : st === "invalid"
+                          ? "Invalid Configuration"
+                          : "Check DNS";
                 return (
                   <div key={d} className="p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-2.5">
                         {st === "valid" ? (
                           <CheckCircle2 size={16} className="shrink-0 text-emerald-500" />
-                        ) : st === "proxy_detected" ? (
+                        ) : st === "proxy_detected" || st === "pending" ? (
                           <AlertTriangle size={16} className="shrink-0 text-amber-400" />
                         ) : st === "invalid" ? (
                           <AlertTriangle size={16} className="shrink-0 text-red-400" />
@@ -1565,9 +1587,11 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                           <p className="text-[var(--ds-gray-900)]">
                             {st === "valid"
                               ? <>DNS is properly configured for <strong className="font-mono text-[var(--ds-gray-1000)]">{d}</strong>.</>
-                              : st === "proxy_detected"
-                                ? <>Proxy detected{chk.provider_name && chk.provider_name !== "Custom DNS Provider" ? <> at <strong>{chk.provider_name}</strong></> : null}. Disable proxy (DNS Only) if you need direct routing or Let&apos;s Encrypt HTTP-01 SSL.</>
-                                : <>Update the DNS record{chk.provider_name && chk.provider_name !== "Custom DNS Provider" ? <> at <strong>{chk.provider_name}</strong></> : null} to match the record below:</>}
+                              : st === "pending"
+                                ? <>Domain registered — waiting for Cloudflare SSL/ownership verification for <strong className="font-mono text-[var(--ds-gray-1000)]">{d}</strong>.</>
+                                : st === "proxy_detected"
+                                  ? <>Proxy detected{chk.provider_name && chk.provider_name !== "Custom DNS Provider" ? <> at <strong>{chk.provider_name}</strong></> : null}. Disable proxy (DNS Only) if you need direct routing or Let&apos;s Encrypt HTTP-01 SSL.</>
+                                  : <>Update the DNS record{chk.provider_name && chk.provider_name !== "Custom DNS Provider" ? <> at <strong>{chk.provider_name}</strong></> : null} to match the record below:</>}
                           </p>
                           {chk.dashboard_url && (
                             <a href={chk.dashboard_url} target="_blank" rel="noreferrer"
@@ -1606,8 +1630,8 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                                   <td className="px-3.5 py-2.5 text-[var(--ds-gray-1000)]">
                                     <span className="inline-flex items-center gap-1.5">
                                       {chk.record_value}
-                                      <button type="button" title="Copy IP value"
-                                        onClick={() => { void navigator.clipboard?.writeText(chk.record_value || ""); setMsg({ kind: "ok", text: "Copied server IP." }); }}
+                                      <button type="button" title="Copy value"
+                                        onClick={() => { void navigator.clipboard?.writeText(chk.record_value || ""); setMsg({ kind: "ok", text: "Copied DNS value." }); }}
                                         className="text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
                                         <Copy size={11} />
                                       </button>
@@ -1615,6 +1639,58 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                                   </td>
                                   <td className="px-3.5 py-2.5 text-[var(--ds-gray-700)]">Disabled (DNS only)</td>
                                 </tr>
+                                {chk.verify_txt_name && chk.verify_txt_value && st !== "valid" && (
+                                  <tr className="border-t border-[var(--ds-gray-alpha-400)]">
+                                    <td className="px-3.5 py-2.5 font-semibold text-[var(--ds-gray-1000)]">TXT</td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-1000)]">
+                                      <span className="inline-flex items-center gap-1.5">
+                                        {chk.verify_txt_name}
+                                        <button type="button" title="Copy TXT name"
+                                          onClick={() => { void navigator.clipboard?.writeText(chk.verify_txt_name || ""); setMsg({ kind: "ok", text: "Copied TXT name." }); }}
+                                          className="text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
+                                          <Copy size={11} />
+                                        </button>
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-1000)]">
+                                      <span className="inline-flex items-center gap-1.5 break-all">
+                                        {chk.verify_txt_value}
+                                        <button type="button" title="Copy TXT value"
+                                          onClick={() => { void navigator.clipboard?.writeText(chk.verify_txt_value || ""); setMsg({ kind: "ok", text: "Copied TXT value." }); }}
+                                          className="shrink-0 text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
+                                          <Copy size={11} />
+                                        </button>
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-700)]">DNS only</td>
+                                  </tr>
+                                )}
+                                {chk.ssl_txt_name && chk.ssl_txt_value && st !== "valid" && (
+                                  <tr className="border-t border-[var(--ds-gray-alpha-400)]">
+                                    <td className="px-3.5 py-2.5 font-semibold text-[var(--ds-gray-1000)]">TXT</td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-1000)]">
+                                      <span className="inline-flex items-center gap-1.5">
+                                        {chk.ssl_txt_name}
+                                        <button type="button" title="Copy SSL TXT name"
+                                          onClick={() => { void navigator.clipboard?.writeText(chk.ssl_txt_name || ""); setMsg({ kind: "ok", text: "Copied SSL TXT name." }); }}
+                                          className="text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
+                                          <Copy size={11} />
+                                        </button>
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-1000)]">
+                                      <span className="inline-flex items-center gap-1.5 break-all">
+                                        {chk.ssl_txt_value}
+                                        <button type="button" title="Copy SSL TXT value"
+                                          onClick={() => { void navigator.clipboard?.writeText(chk.ssl_txt_value || ""); setMsg({ kind: "ok", text: "Copied SSL TXT value." }); }}
+                                          className="shrink-0 text-[var(--ds-gray-700)] hover:text-[var(--ds-gray-1000)]">
+                                          <Copy size={11} />
+                                        </button>
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-[var(--ds-gray-700)]">DNS only</td>
+                                  </tr>
+                                )}
                               </tbody>
                             </table>
                           </div>
@@ -1632,6 +1708,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
       {/* ==================== TAB: ROUTING & FIREWALL ==================== */}
       {tab === "routing" && (
         <div className="space-y-4">
+          <LiveFirewallPanel projectId={appId} domain={domain} demo={demo} onSync={({ rateLimit: rl, blockedIPs: ips }) => { setRateLimit(rl); setBlockedIPs(ips); }} />
           <section className={`${card} p-5 space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -2059,7 +2136,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                 <p className={noteCls}>Delete this project, its Nginx vhost, and deployment configuration.</p>
               </div>
               <button type="button" className={btnDanger} onClick={async () => {
-                if (!window.confirm(`Permanently delete ${name} (${domain})?`)) return;
+                if (!await confirmDialog(`Permanently delete ${name} (${domain})?`)) return;
                 try {
                   await apiRequest(isPhp ? `/api/v1/websites/${encodeURIComponent(appId)}` : `/api/v1/apps/${encodeURIComponent(appId)}`, "DELETE");
                   onBack();

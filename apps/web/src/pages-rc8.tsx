@@ -1,3 +1,5 @@
+import { confirmDialog } from "./confirm-dialog";
+import { AlertChannelsCard } from "./alert-channels";
 // SPDX-License-Identifier: AGPL-3.0-only
 // rc8: sidebar dropdown submenus + FOCUSED subpages. Salman: pages were
 // overloaded, so every big menu now splits into one-purpose subpages
@@ -541,7 +543,7 @@ export function DnsSectionPage({ section, demo, role, websites, go }: {
                       } catch (err) { setMsg({ kind: "err", text: errText(err) }); }
                     }}>Export zone file</button>
                     <button className={btnDanger} disabled={busy === `del-${z.id}`} onClick={async () => {
-                      if (!window.confirm(`Delete DNS zone ${zoneDomain(z)} and all its records? The domain stops resolving from this server.`)) return;
+                      if (!await confirmDialog(`Delete DNS zone ${zoneDomain(z)} and all its records? The domain stops resolving from this server.`)) return;
                       if (await run(`del-${z.id}`, () => api.deleteDnsZone(z.id), `Zone ${zoneDomain(z)} deleted.`)) await load().catch(() => undefined);
                     }}>Delete</button>
                   </div></td>
@@ -646,7 +648,7 @@ function DnsRecordsPage({ demo, zones, zonesLoading, go }: {
         <form className="mt-4 flex flex-wrap items-end gap-3 border-t border-slate-900/5 pt-4 dark:border-white/10" onSubmit={async (e) => {
           e.preventDefault();
           if (!zone) return;
-          if (!window.confirm(`Apply the "${template.kind}" template to ${zoneDomain(zone)} using IP ${template.ip}? This adds or replaces template records.`)) return;
+          if (!await confirmDialog(`Apply the "${template.kind}" template to ${zoneDomain(zone)} using IP ${template.ip}? This adds or replaces template records.`)) return;
           const res = await run("template", () => api.applyDnsTemplate(zone.id, template.kind, template.ip.trim()),
             `Template "${template.kind}" applied to ${zoneDomain(zone)}.`);
           if (res) await loadRecords(zone.id).catch(() => undefined);
@@ -686,7 +688,7 @@ function DnsRecordsPage({ demo, zones, zonesLoading, go }: {
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}>Edit</button>
                     <button className={btnDanger} disabled={busy === `del-${r.id}`} onClick={async () => {
-                      if (!window.confirm(`Delete ${fStr(r, "type")} record ${fStr(r, "name")} → ${fStr(r, "value")}?`)) return;
+                      if (!await confirmDialog(`Delete ${fStr(r, "type")} record ${fStr(r, "name")} → ${fStr(r, "value")}?`)) return;
                       if (await run(`del-${r.id}`, () => api.deleteDnsRecord(r.id), "Record deleted.") && zone)
                         await loadRecords(zone.id).catch(() => undefined);
                     }}>Delete</button>
@@ -1018,7 +1020,7 @@ function BindPage({ demo, zones }: { demo: boolean; zones: Resource[] }) {
 
   async function act(action: "start" | "stop" | "restart") {
     if (demo) { setMsg(DEMO_MSG); return; }
-    if (action === "stop" && !window.confirm("Stop BIND9? Every zone on this server stops resolving until it is started again.")) return;
+    if (action === "stop" && !await confirmDialog("Stop BIND9? Every zone on this server stops resolving until it is started again.")) return;
     setBusy(action); setMsg(null);
     try {
       try { await apiRequest(`/api/v1/dns/bind/${action}`, "POST", {}); }
@@ -1306,7 +1308,7 @@ function EmailAccountsPage({ demo, role, websites, go }: { demo: boolean; role: 
                     <button className={btnGhost} onClick={() => setPasswordFor(m)}>Change Password</button>
                     <button className={btnGhost} onClick={() => { setEditBox(m); setEditForm({ quota_mb: fStr(m, "quota_mb") || "1024", password: "" }); }}>Edit quota</button>
                     <button className={btnDanger} disabled={busy === `del-${m.id}`} onClick={async () => {
-                      if (!window.confirm(`Delete mailbox ${boxEmail(m)}? Stored mail in it will be removed.`)) return;
+                      if (!await confirmDialog(`Delete mailbox ${boxEmail(m)}? Stored mail in it will be removed.`)) return;
                       if (await run(`del-${m.id}`, () => api.deleteMailbox(m.id), `Mailbox ${boxEmail(m)} deleted.`)) await load();
                     }}>Delete</button>
                   </div></td>
@@ -1411,7 +1413,7 @@ function EmailForwardersPage({ demo, role }: { demo: boolean; role: PanelRole })
                   <td className={tdCls}><Badge tone="teal">{(fStr(a, "kind") || "alias").replace("_", "-")}</Badge></td>
                   <td className={tdCls}>
                     <button className={btnDanger} disabled={busy === `del-${a.id}`} onClick={async () => {
-                      if (!window.confirm(`Delete forwarder ${fStr(a, "source")} → ${fStr(a, "destination")}?`)) return;
+                      if (!await confirmDialog(`Delete forwarder ${fStr(a, "source")} → ${fStr(a, "destination")}?`)) return;
                       if (await run(`del-${a.id}`, () => api.deleteMailAlias(a.id), "Forwarder deleted.")) await load();
                     }}>Delete</button>
                   </td>
@@ -1766,12 +1768,12 @@ function EmailSettingsPage({ demo, role, websites, go }: { demo: boolean; role: 
                   <td className={tdCls}><div className="flex flex-wrap gap-1.5">
                     <button className={btnGhost} onClick={() => { setShown(d); window.scrollTo({ top: 0, behavior: "smooth" }); }}>DNS records</button>
                     <button className={btnGhost} disabled={busy === `dkim-${d.id}`} onClick={async () => {
-                      if (!window.confirm(`Regenerate the DKIM key for ${fStr(d, "domain")}? The old DKIM DNS record stops working — publish the new one.`)) return;
+                      if (!await confirmDialog(`Regenerate the DKIM key for ${fStr(d, "domain")}? The old DKIM DNS record stops working — publish the new one.`)) return;
                       const res = await run(`dkim-${d.id}`, () => api.regenerateDkim(d.id), "DKIM key regenerated. Publish the new DNS record.");
                       if (res) { setShown(res.data); await load(); }
                     }}>Regenerate DKIM</button>
                     <button className={btnDanger} disabled={busy === `del-${d.id}`} onClick={async () => {
-                      if (!window.confirm(`Delete mail domain ${fStr(d, "domain")}? Its mailboxes and aliases may stop working.`)) return;
+                      if (!await confirmDialog(`Delete mail domain ${fStr(d, "domain")}? Its mailboxes and aliases may stop working.`)) return;
                       if (await run(`del-${d.id}`, () => api.deleteMailDomain(d.id), "Mail domain deleted.")) await load();
                     }}>Delete</button>
                   </div></td>
@@ -2818,7 +2820,7 @@ function DockerContainersPage({ demo }: { demo: boolean }) {
                       catch (e) { setMsg({ kind: "err", text: errText(e) }); }
                     }}>Logs</button>
                     <button className={btnDanger} disabled={busy === x.name} onClick={async () => {
-                      if (!window.confirm(`Remove container ${x.name}? Its writable layer is deleted (volumes stay).`)) return;
+                      if (!await confirmDialog(`Remove container ${x.name}? Its writable layer is deleted (volumes stay).`)) return;
                       if (await run(x.name, () => api.containerAction(x.name, "remove"), "Removed.")) await load();
                     }}>Remove</button>
                   </div></td>
@@ -4614,7 +4616,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                     <button type="button" className={btnGhost} onClick={() => openProject ? openProject(id) : go("developer")}>Open Project</button>
                     <button type="button" className={btnDanger} disabled={appBusy === `del-${id}`}
                       onClick={async () => {
-                        if (!window.confirm(`Delete ${domain || name}? Its service and proxy vhost are removed.`)) return;
+                        if (!await confirmDialog(`Delete ${domain || name}? Its service and proxy vhost are removed.`)) return;
                         setAppBusy(`del-${id}`); setMsg(null);
                         try {
                           await apiRequest(`/api/v1/apps/${encodeURIComponent(id)}`, "DELETE");
@@ -4853,7 +4855,7 @@ export function DomainsSectionPage({ section, demo, role = "super_admin", websit
                 <td className={tdCls}>→ {site.domain}</td>
                 <td className={tdCls}>
                   <button className={btnDanger} disabled={busy === `alias-${alias}`} onClick={async () => {
-                    if (!window.confirm(`Remove alias ${alias} from ${site.domain}?`)) return;
+                    if (!await confirmDialog(`Remove alias ${alias} from ${site.domain}?`)) return;
                     if (await run(`alias-${alias}`, () => api.deleteAlias(site.id, alias), `Alias ${alias} removed.`)) await refresh().catch(() => undefined);
                   }}>Remove</button>
                 </td>
@@ -5360,7 +5362,7 @@ export function DatabasesSectionPage({ section, demo, go }: { section: string; d
                   <button className={btnGhost} onClick={() => go("databases:import-export")}>Export / Import</button>
                   <button className={btnGhost} onClick={() => go("databases:users")}>Users</button>
                   <button className={btnDanger} disabled={busy === `del-${d.id}`} onClick={async () => {
-                    if (!window.confirm(`Delete database ${dbName(d)} and all its data? This cannot be undone.`)) return;
+                    if (!await confirmDialog(`Delete database ${dbName(d)} and all its data? This cannot be undone.`)) return;
                     if (await run(`del-${d.id}`, () => api.deleteDatabase(d.id), `Database ${dbName(d)} deleted.`)) await load().catch(() => undefined);
                   }}>Delete</button>
                 </div></td>
@@ -5547,7 +5549,7 @@ export function ApplicationsSectionPage({ section, demo, websites, refresh, go, 
                   title={!websiteId ? "Add a website first" : app.status !== "ready" ? "Not one-click ready yet" : undefined}
                   onClick={async () => {
                     const site = websites.find((w) => w.id === websiteId);
-                    if (!window.confirm(`Install ${app.name} into ${site?.domain ?? "the selected website"}? Existing files there may be overwritten.`)) return;
+                    if (!await confirmDialog(`Install ${app.name} into ${site?.domain ?? "the selected website"}? Existing files there may be overwritten.`)) return;
                     if (demo) { setMsg(DEMO_MSG); return; }
                     /* rc20 async install: POST {async:true} -> 202 {job_id},
                      * live progress modal polling install-jobs, then the
@@ -5889,7 +5891,7 @@ export function SecuritySectionPage({ section, demo, role, websites, go }: {
                   <td className={`${tdCls} break-all font-mono text-[11.5px]`}>{pick(k, "fingerprint")}</td>
                   <td className={tdCls}>
                     <button className={btnDanger} disabled={busy === `ssh-del-${i}`} onClick={async () => {
-                      if (!window.confirm("Remove this SSH key? That login stops working immediately.")) return;
+                      if (!await confirmDialog("Remove this SSH key? That login stops working immediately.")) return;
                       if (await run(`ssh-del-${i}`, () => api.deleteSshKey(pick(k, "fingerprint")), "SSH key removed.")) await load();
                     }}>Remove</button>
                   </td>
@@ -6381,6 +6383,7 @@ export function SettingsSectionPage({ section, demo, role, websites, refresh, se
           </form>
         </section>
       </div>
+      <AlertChannelsCard demo={demo} role={role} />
     </div>
   );
 }
@@ -6547,7 +6550,7 @@ export function AiAssistantChat({ demo, compact = false, role = "super_admin", g
   }
 
   async function runProposed(a: { action: string; label?: string; params?: Record<string, unknown> }) {
-    if (!window.confirm(`Run proposed action: ${a.label || a.action}?`)) return;
+    if (!await confirmDialog(`Run proposed action: ${a.label || a.action}?`)) return;
     setActionBusy(a.action);
     setErr("");
     try {
@@ -6715,7 +6718,7 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
             : "Web-server endpoint unavailable on this backend (GET /webserver)."}</p>
           <form className="flex flex-wrap items-end gap-3" onSubmit={async (e) => {
             e.preventDefault();
-            if (!window.confirm(`Switch the web server to ${wsChoice}? Vhosts are regenerated; test your sites right after.`)) return;
+            if (!await confirmDialog(`Switch the web server to ${wsChoice}? Vhosts are regenerated; test your sites right after.`)) return;
             if (await run("ws-save", () => apiRequest("/api/v1/webserver", "PUT", { web_server: wsChoice }),
               `Web server set to ${wsChoice}.`)) await load();
           }}>
@@ -6847,7 +6850,7 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
                 {aiConfigured && (
                   <button type="button" className={btnDanger} disabled={busy === "ai-clear"}
                     onClick={async () => {
-                      if (!window.confirm("Remove the saved AI API key?")) return;
+                      if (!await confirmDialog("Remove the saved AI API key?")) return;
                       if (await run("ai-clear", () => apiRequest("/api/v1/ai/settings", "PUT", { api_key: "", enabled: false }), "AI API key cleared.")) {
                         void load();
                       }
@@ -6891,7 +6894,7 @@ export function PlatformSectionPage({ section, demo, go }: { section: string; de
                           {connected && (
                             <button type="button" className={btnDanger} disabled={busy === `del-cloud-${id}`}
                               onClick={async () => {
-                                if (!window.confirm(`Disconnect ${label}? The saved API token will be deleted.`)) return;
+                                if (!await confirmDialog(`Disconnect ${label}? The saved API token will be deleted.`)) return;
                                 if (await run(`del-cloud-${id}`, () => apiRequest(`/api/v1/cloud/providers/${encodeURIComponent(id)}`, "DELETE"), `${label} disconnected.`)) {
                                   setEditingProvider("");
                                   void load();

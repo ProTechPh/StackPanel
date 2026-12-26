@@ -504,7 +504,18 @@ export function DashboardRail({ demo, go, overview, servers, websites, metrics: 
 }
 
 /* ---------------- customer / reseller rail (Vercel-style expandable Usage) ---------------- */
-function UsageRing({ pct }: { pct: number }) {
+function UsageRing({ pct, unlimited }: { pct: number; unlimited?: boolean }) {
+  if (unlimited) {
+    return (
+      <span
+        aria-hidden
+        title="Unlimited quota"
+        className="grid h-[18px] w-[18px] shrink-0 place-items-center rounded-full border border-emerald-500/35 bg-emerald-500/10 text-[11px] font-bold leading-none text-emerald-500"
+      >
+        ∞
+      </span>
+    );
+  }
   const clamped = Math.max(0, Math.min(100, pct));
   const r = 7;
   const circ = 2 * Math.PI * r;
@@ -646,9 +657,9 @@ export function UserDashboardRail({ demo, go, dashboard }: {
               {dashboard?.plan && (
                 <span className="text-[11.5px] font-medium text-emerald-500">{dashboard.plan.name}</span>
               )}
-              <button type="button" onClick={() => go("support")}
+              <button type="button" onClick={() => go("plans")}
                 className="rounded-md bg-[var(--ds-gray-1000)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--ds-background-100)] transition-opacity hover:opacity-85">
-                Upgrade
+                {dashboard?.plan?.name?.toLowerCase().includes("unlimited") ? "View Plan" : "Upgrade"}
               </button>
             </div>
           </div>
@@ -659,7 +670,7 @@ export function UserDashboardRail({ demo, go, dashboard }: {
                 <div key={row.label} className="flex items-center justify-between gap-2 py-2">
                   <button type="button" onClick={() => row.page && go(row.page)}
                     className="flex min-w-0 items-center gap-2.5 text-left text-[var(--ds-gray-900)] transition-colors hover:text-[var(--ds-gray-1000)]">
-                    <UsageRing pct={row.pct} />
+                    <UsageRing pct={row.pct} unlimited={row.limit === "∞"} />
                     <span className="truncate">{row.label}</span>
                     <span title={row.tip} className="shrink-0 text-[var(--ds-gray-700)]">
                       <Info size={12} />

@@ -20,6 +20,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -283,6 +284,16 @@ func (p *Provisioner) SyncMailConfig(ctx context.Context, domains []string, boxe
 	for _, f := range files {
 		if err := writeFileAtomic(f.path, []byte(f.data), f.perm); err != nil {
 			return err
+		}
+		_ = os.Chmod(f.path, f.perm)
+	}
+	// Ensure dovecot can read the passwd-file even when stackpanel-api runs
+	// under UMask=0077 as root:root.
+	usersPath := filepath.Join(cfg.DovecotDir, "users")
+	if grp, err := user.LookupGroup("dovecot"); err == nil {
+		if gid, perr := strconv.Atoi(grp.Gid); perr == nil {
+			_ = os.Chown(usersPath, 0, gid)
+			_ = os.Chmod(usersPath, 0o640)
 		}
 	}
 	if p.cfg.SkipServiceOps {

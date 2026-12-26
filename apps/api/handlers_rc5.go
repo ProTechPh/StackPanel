@@ -111,7 +111,7 @@ func (a *app) handleMeRC5(w http.ResponseWriter, r *http.Request) {
 // and admins keep the full list for account management.
 func (a *app) handleListPlansRC5(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r.Context())
-	if actor.Role == RoleCustomer {
+	if actor.Role == RoleCustomer && r.URL.Query().Get("catalog") != "1" {
 		out := []Plan{}
 		if actor.PlanID != "" {
 			if plan, ok := a.store.Plan(actor.PlanID); ok {

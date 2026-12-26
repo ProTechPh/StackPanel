@@ -32,12 +32,19 @@ type easyConnectDetect struct {
 	CNAMEResolved          string   `json:"cname_resolved,omitempty"`
 	IPsResolved            []string `json:"ips_resolved"`
 	ExpectedIP             string   `json:"expected_ip,omitempty"`
-	Status                 string   `json:"status"` // valid | proxy_detected | invalid
+	Status                 string   `json:"status"` // valid | pending | proxy_detected | invalid
 	ProxyDetected          bool     `json:"proxy_detected"`
 	RecordType             string   `json:"record_type"`
 	RecordName             string   `json:"record_name"`
 	RecordValue            string   `json:"record_value,omitempty"`
 	Message                string   `json:"message,omitempty"`
+	SaaSEnabled            bool     `json:"saas_enabled,omitempty"`
+	SaaSStatus             string   `json:"saas_status,omitempty"`
+	SaaSSSLStatus          string   `json:"saas_ssl_status,omitempty"`
+	VerifyTXTName          string   `json:"verify_txt_name,omitempty"`
+	VerifyTXTVal           string   `json:"verify_txt_value,omitempty"`
+	SSLTXTName             string   `json:"ssl_txt_name,omitempty"`
+	SSLTXTVal              string   `json:"ssl_txt_value,omitempty"`
 }
 
 var cloudflareProxyCIDRs = func() []*net.IPNet {
@@ -198,19 +205,77 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 
 	status := "invalid"
 	msg := ""
-	switch {
-	case matched:
-		status = "valid"
-		msg = "DNS A record points directly to this server (" + expectedIP + ")."
-	case proxyDetected:
-		status = "proxy_detected"
-		msg = "Cloudflare/CDN proxy IP detected (" + strings.Join(ips, ", ") + "). Switch the DNS record to DNS Only (grey cloud) for direct routing and automatic SSL."
-	case len(ips) == 0:
-		status = "invalid"
-		msg = "No DNS A/AAAA record found for " + domain + ". Add an A record pointing to " + expectedIP + "."
-	default:
-		status = "invalid"
-		msg = "Resolves to " + strings.Join(ips, ", ") + " instead of " + expectedIP + "."
+	recordType := "A"
+	recordValue := expectedIP
+	var saasEnabled bool
+	var saasStatus, saasSSLStatus, verifyTXTName, verifyTXTVal, sslTXTName, sslTXTVal string
+
+	saasCfg := loadCFSaaSConfig(a.store)
+	if saasCfg.Enabled {
+		saasEnabled = true
+		recordType = "CNAME"
+		recordValue = saasCfg.FallbackOrigin
+		proxyDetected = false
+
+		u := userFrom(r.Context())
+		var ch *cfCustomHostname
+		if a.userOwnsHostname(u, domain) {
+			if ensured, err := a.ensureCFSaaSHostname(ctx, domain); err == nil && ensured != nil {
+				ch = ensured
+			}
+		}
+		if ch != nil {
+			saasStatus = ch.Status
+			saasSSLStatus = ch.SSLStatus
+			verifyTXTName = ch.VerifyTXTName
+			verifyTXTVal = ch.VerifyTXTVal
+			sslTXTName = ch.SSLTXTName
+			sslTXTVal = ch.SSLTXTVal
+		}
+
+		cnameMatches := cnameResolved == saasCfg.FallbackOrigin
+		cfResolved := false
+		for _, ip := range ips {
+			if isCloudflareProxyIP(ip) {
+				cfResolved = true
+				break
+			}
+		}
+
+		switch {
+		case ch != nil && strings.EqualFold(ch.Status, "active") &&
+			(ch.SSLStatus == "" || strings.EqualFold(ch.SSLStatus, "active")) &&
+			(cnameMatches || cfResolved):
+			status = "valid"
+			msg = "Connected via Cloudflare Tunnel (" + saasCfg.FallbackOrigin + ") with active HTTPS."
+		case ch != nil && (cnameMatches || cfResolved):
+			status = "pending"
+			msg = "DNS points to " + saasCfg.FallbackOrigin + " — waiting for Cloudflare verification (Hostname: " + ch.Status + ", SSL: " + ch.SSLStatus + "). Add any TXT record shown below, then refresh."
+		case ch != nil:
+			status = "invalid"
+			msg = "Custom hostname registered (" + ch.Status + "). Add the CNAME record below (" + recordName + " → " + saasCfg.FallbackOrigin + ", DNS only) at your DNS provider."
+		case cnameMatches || cfResolved:
+			status = "pending"
+			msg = "DNS points to " + saasCfg.FallbackOrigin + " — waiting for Cloudflare activation."
+		default:
+			status = "invalid"
+			msg = "Add a CNAME record (" + recordName + " → " + saasCfg.FallbackOrigin + ", DNS only) at your DNS provider."
+		}
+	} else {
+		switch {
+		case matched:
+			status = "valid"
+			msg = "DNS A record points directly to this server (" + expectedIP + ")."
+		case proxyDetected:
+			status = "proxy_detected"
+			msg = "Cloudflare/CDN proxy IP detected (" + strings.Join(ips, ", ") + "). Switch the DNS record to DNS Only (grey cloud) for direct routing and automatic SSL."
+		case len(ips) == 0:
+			status = "invalid"
+			msg = "No DNS A/AAAA record found for " + domain + ". Add an A record pointing to " + expectedIP + "."
+		default:
+			status = "invalid"
+			msg = "Resolves to " + strings.Join(ips, ", ") + " instead of " + expectedIP + "."
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -229,10 +294,17 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 			ExpectedIP:             expectedIP,
 			Status:                 status,
 			ProxyDetected:          proxyDetected,
-			RecordType:             "A",
+			RecordType:             recordType,
 			RecordName:             recordName,
-			RecordValue:            expectedIP,
+			RecordValue:            recordValue,
 			Message:                msg,
+			SaaSEnabled:            saasEnabled,
+			SaaSStatus:             saasStatus,
+			SaaSSSLStatus:          saasSSLStatus,
+			VerifyTXTName:          verifyTXTName,
+			VerifyTXTVal:           verifyTXTVal,
+			SSLTXTName:             sslTXTName,
+			SSLTXTVal:              sslTXTVal,
 		},
 	})
 }

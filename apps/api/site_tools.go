@@ -457,6 +457,8 @@ func (a *app) handleSaveSiteControls(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ErrorPages      map[string]string `json:"error_pages"`
 		BlockedIPs      []string          `json:"blocked_ips"`
+		RateLimit       *string           `json:"rate_limit"`
+		Redirects       *[]projectRedirect `json:"redirects"`
 		HotlinkEnabled  bool              `json:"hotlink_enabled"`
 		HotlinkAllowed  []string          `json:"hotlink_allowed"`
 		HotlinkExts     string            `json:"hotlink_exts"`
@@ -468,6 +470,18 @@ func (a *app) handleSaveSiteControls(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := a.loadSiteControls(site.ID)
+
+	if body.RateLimit != nil {
+		cur.RateLimit = normalizeRateLimitProfile(*body.RateLimit)
+	}
+	if body.Redirects != nil {
+		cleanRed, err := validateRedirects(*body.Redirects)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "validation", err.Error())
+			return
+		}
+		cur.Redirects = cleanRed
+	}
 
 	// Validate blocked IPs
 	cleanIPs := make([]string, 0, len(body.BlockedIPs))

@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-const version = "1.2.9"
+var version = "1.3.1"
 
 // getenv reads STACKPANEL_* first and falls back to the pre-rename
 // VELOPANEL_* name (rc2 rename compatibility).
