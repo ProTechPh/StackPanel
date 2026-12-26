@@ -48,19 +48,15 @@ func (a *app) handleCloneWebsite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Enforce website quota for non-super-admin
-	if actor.Role != RoleSuperAdmin && actor.PlanID != "" {
-		if pl, ok := a.store.Plan(actor.PlanID); ok && pl.MaxWebsites > 0 {
-			owned := 0
-			for _, s := range a.store.Websites() {
-				if s.OwnerID == actor.ID {
-					owned++
-				}
-			}
-			if owned >= pl.MaxWebsites {
-				writeError(w, r, http.StatusForbidden, "quota_exceeded", fmt.Sprintf("Website limit reached (%d/%d). Upgrade your plan to create a staging clone.", owned, pl.MaxWebsites))
-				return
-			}
+	// Enforce full website quota (individual + pooled reseller + suspension checks)
+	if err := a.quotaCheck(src.OwnerID, "websites"); err != nil {
+		writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+		return
+	}
+	if strings.TrimSpace(body.DatabaseID) != "" {
+		if err := a.quotaCheck(src.OwnerID, "databases"); err != nil {
+			writeError(w, r, http.StatusForbidden, "quota_exceeded", err.Error())
+			return
 		}
 	}
 
@@ -118,23 +114,30 @@ func (a *app) handleCloneWebsite(w http.ResponseWriter, r *http.Request) {
 					dumpBin = "mysqldump"
 				}
 				if _, err := a.prov.run(r.Context(), "", mysqlBin, "-e", "CREATE DATABASE IF NOT EXISTS `"+newDB+"`;"); err == nil {
-					pipeCmd := exec.CommandContext(r.Context(), "bash", "-c",
-						fmt.Sprintf("%s --single-transaction --quick %s | %s %s", dumpBin, srcDB, mysqlBin, newDB))
-					if err := pipeCmd.Run(); err == nil {
-						clonedDBName = newDB
-						a.store.CreateResource("databases", Resource{
-							OrganizationID: src.OrganizationID,
-							OwnerID:        src.OwnerID,
-							Fields: map[string]any{
-								"name":       newDB,
-								"username":   fieldStr(*dbRes, "username"),
-								"engine":     "mariadb",
-								"host":       "localhost",
-								"status":     "active",
-								"privileges": []string{"ALL PRIVILEGES"},
-								"note":       "Staging clone of " + srcDB,
-							},
-						})
+					dumpCmd := exec.CommandContext(r.Context(), dumpBin, "--single-transaction", "--quick", srcDB)
+					loadCmd := exec.CommandContext(r.Context(), mysqlBin, newDB)
+					if pr, perr := dumpCmd.StdoutPipe(); perr == nil {
+						loadCmd.Stdin = pr
+						if dumpCmd.Start() == nil && loadCmd.Start() == nil {
+							dErr := dumpCmd.Wait()
+							lErr := loadCmd.Wait()
+							if dErr == nil && lErr == nil {
+								clonedDBName = newDB
+								a.store.CreateResource("databases", Resource{
+									OrganizationID: src.OrganizationID,
+									OwnerID:        src.OwnerID,
+									Fields: map[string]any{
+										"name":       newDB,
+										"username":   fieldStr(*dbRes, "username"),
+										"engine":     "mariadb",
+										"host":       "localhost",
+										"status":     "active",
+										"privileges": []string{"ALL PRIVILEGES"},
+										"note":       "Staging clone of " + srcDB,
+									},
+								})
+							}
+						}
 					}
 				}
 			}

@@ -35,7 +35,7 @@ func (a *app) ownerScope(actor *User) map[string]bool {
 	case RoleSuperAdmin:
 		return nil
 	case RoleReseller:
-		scope := map[string]bool{actor.ID: true, "": true} // "" = legacy org resource
+		scope := map[string]bool{actor.ID: true}
 		for _, u := range a.store.Users() {
 			if u.ParentID == actor.ID {
 				scope[u.ID] = true

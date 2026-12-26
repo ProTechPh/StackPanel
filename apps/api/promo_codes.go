@@ -42,7 +42,7 @@ type promoEval struct {
 	Label          string  `json:"label"`
 }
 
-func (a *app) evaluatePromoCode(providerKey, rawCode string, baseAmount float64) (*promoEval, error) {
+func (a *app) evaluatePromoCode(providerKey, buyerUserID, rawCode string, baseAmount float64) (*promoEval, error) {
 	code := strings.ToUpper(strings.TrimSpace(rawCode))
 	if code == "" {
 		return nil, fmt.Errorf("promo code is required")
@@ -59,6 +59,13 @@ func (a *app) evaluatePromoCode(providerKey, rawCode string, baseAmount float64)
 		active, _ := res.Fields["active"].(bool)
 		if !active {
 			return nil, fmt.Errorf("promo code %s is inactive", code)
+		}
+		if buyerUserID != "" {
+			for _, uid := range fieldStrSlice(res, "used_by") {
+				if uid == buyerUserID {
+					return nil, fmt.Errorf("you have already used promo code %s on this account", code)
+				}
+			}
 		}
 		if expStr := strings.TrimSpace(fieldStr(res, "expires_at")); expStr != "" {
 			if exp, err := time.Parse("2006-01-02", expStr); err == nil {
@@ -104,13 +111,25 @@ func (a *app) evaluatePromoCode(providerKey, rawCode string, baseAmount float64)
 	return nil, fmt.Errorf("invalid promo code %q", code)
 }
 
-func (a *app) incrementPromoUsage(resourceID string) {
+func (a *app) incrementPromoUsage(resourceID, buyerUserID string) {
 	if resourceID == "" {
 		return
 	}
 	if res, ok := a.store.Resource("promo_codes", resourceID); ok {
+		usedBy := fieldStrSlice(*res, "used_by")
+		if buyerUserID != "" {
+			for _, uid := range usedBy {
+				if uid == buyerUserID {
+					return // already counted for this user
+				}
+			}
+			usedBy = append(usedBy, buyerUserID)
+		}
 		uses := int(fieldInt(*res, "uses")) + 1
-		_, _ = a.store.UpdateResource("promo_codes", resourceID, map[string]any{"uses": uses})
+		_, _ = a.store.UpdateResource("promo_codes", resourceID, map[string]any{
+			"uses":    uses,
+			"used_by": usedBy,
+		})
 	}
 }
 
@@ -229,7 +248,7 @@ func (a *app) handleValidatePromo(w http.ResponseWriter, r *http.Request) {
 	if body.Amount <= 0 {
 		body.Amount = 100
 	}
-	ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), body.Code, body.Amount)
+	ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), actor.ID, body.Code, body.Amount)
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "invalid_promo", err.Error())
 		return
