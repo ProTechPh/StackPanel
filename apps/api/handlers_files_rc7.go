@@ -595,12 +595,27 @@ func (a *app) handleDeleteTrash(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, id := range ids {
-		// RemoveAll never follows symlinks inside the batch.
-		if err := os.RemoveAll(filepath.Join(trashAbs, id)); err != nil {
+		safeID, err := safeSingleSegment(id)
+		if err != nil {
 			writeFileOpError(w, r, err)
 			return
 		}
-		_ = os.Remove(filepath.Join(trashAbs, id+".json"))
+		itemPath, err := safeJoinUnder(trashAbs, safeID)
+		if err != nil {
+			writeFileOpError(w, r, err)
+			return
+		}
+		metaPath, err := safeJoinUnder(trashAbs, safeID+".json")
+		if err != nil {
+			writeFileOpError(w, r, err)
+			return
+		}
+		// RemoveAll never follows symlinks inside the batch.
+		if err := os.RemoveAll(itemPath); err != nil {
+			writeFileOpError(w, r, err)
+			return
+		}
+		_ = os.Remove(metaPath)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
 		"deleted": len(ids), "ids": ids}})

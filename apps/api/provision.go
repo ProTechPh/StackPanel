@@ -736,6 +736,9 @@ func (p *Provisioner) RestoreBackup(ctx context.Context, backupPath, domain stri
 		if err != nil {
 			return err
 		}
+		if strings.Contains(hdr.Name, "..") {
+			return fmt.Errorf("unsafe path in backup: %s", hdr.Name)
+		}
 		name := filepath.Clean(hdr.Name)
 		if strings.HasPrefix(name, "..") || filepath.IsAbs(name) {
 			return fmt.Errorf("unsafe path in backup: %s", hdr.Name)
@@ -750,7 +753,10 @@ func (p *Provisioner) RestoreBackup(ctx context.Context, backupPath, domain stri
 			}
 			continue
 		}
-		target := filepath.Join(webRoot, name)
+		target, err := safeJoinUnder(webRoot, name)
+		if err != nil {
+			return fmt.Errorf("unsafe path in backup: %s", hdr.Name)
+		}
 		// rc2: a restore may only write inside THIS site's directory
 		// (tar entries are <domain>/...), never another tenant's
 		// site, and never through a pre-existing symlink.

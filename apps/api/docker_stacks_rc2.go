@@ -635,7 +635,15 @@ func (a *app) createStackFromGit(ctx context.Context, name, repoURL, branch, com
 		return fmt.Errorf("git clone failed (is the repository public and the branch correct?): %v: %s",
 			err, tailLinesText(strings.TrimSpace(out), 10))
 	}
-	composeFile := filepath.Join(dir, composePath)
+	if strings.Contains(composePath, "..") {
+		_ = os.RemoveAll(dir)
+		return fmt.Errorf("invalid compose_path %q", composePath)
+	}
+	composeFile, err := safeJoinUnder(dir, composePath)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return fmt.Errorf("compose_path %q escapes stack directory", composePath)
+	}
 	data, err := os.ReadFile(composeFile)
 	if err != nil {
 		_ = os.RemoveAll(dir)

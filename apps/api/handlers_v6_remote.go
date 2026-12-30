@@ -571,7 +571,16 @@ func (a *app) handleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 			"Plugin "+manifest.Slug+" is already installed; delete it before installing another version")
 		return
 	}
-	dest := filepath.Join(pluginDir(), manifest.Slug)
+	safeSlug, slugErr := safeSingleSegment(manifest.Slug)
+	if slugErr != nil {
+		writeError(w, r, http.StatusBadRequest, "validation", "Invalid plugin slug")
+		return
+	}
+	dest, destErr := safeJoinUnder(pluginDir(), safeSlug)
+	if destErr != nil {
+		writeError(w, r, http.StatusBadRequest, "validation", "Invalid plugin destination")
+		return
+	}
 	if _, err := os.Stat(dest); err == nil {
 		writeError(w, r, http.StatusConflict, "already_installed",
 			"Plugin directory "+dest+" already exists; remove it before installing")

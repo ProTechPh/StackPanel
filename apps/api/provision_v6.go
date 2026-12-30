@@ -83,9 +83,24 @@ func (p *Provisioner) v6() v6Config {
 // longer timeout for clone/build/upload. Args must never contain secrets
 // (they are echoed in errors, like p.run).
 func (p *Provisioner) runV6(ctx context.Context, dir string, extraEnv []string, stdin, name string, args ...string) (string, error) {
+	cfg := p.v6()
+	allowed := map[string]bool{
+		cfg.NodeBin: true, cfg.NpmBin: true, cfg.PythonBin: true,
+		cfg.RubyBin: true, cfg.BundleBin: true, cfg.GoBin: true,
+		cfg.BunBin: true, cfg.PHPBin: true, cfg.ComposerBin: true,
+		cfg.GitBin: true, cfg.RedisCliBin: true, cfg.OpensslBin: true,
+		cfg.RcloneBin: true, cfg.AwsBin: true,
+		"pip": true, "pip3": true, "npm": true, "npx": true, "node": true,
+		"python3": true, "go": true, "composer": true, "bundle": true, "git": true,
+	}
+	bin := strings.TrimSpace(name)
+	base := filepath.Base(bin)
+	if bin == "" || strings.ContainsAny(bin, " \t\r\n;|&$`") || (!allowed[bin] && !allowed[base]) {
+		return "", fmt.Errorf("refusing to execute non-allowlisted binary %q", bin)
+	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, name, args...)
+	cmd := exec.CommandContext(cctx, bin, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
