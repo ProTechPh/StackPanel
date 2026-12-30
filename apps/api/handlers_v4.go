@@ -1129,7 +1129,7 @@ func (a *app) ensureDefaultFTPAccount(ctx context.Context, web *Website) (userna
 	if a.prov != nil {
 		home = a.prov.siteDir(web.Domain)
 		if err := a.prov.CreateFTPAccount(ctx, username, password, home); err != nil {
-			a.log.Warn("auto FTP account creation failed", "domain", web.Domain, "user", username, "err", err)
+			a.log.Warn("auto FTP account creation failed", "domain", web.Domain, "user", username)
 			return "", "", "", nil
 		}
 	}

@@ -384,8 +384,8 @@ func TestRC8PHPManagerAndJobs(t *testing.T) {
 		t.Fatalf("php manager: %d %v", code, out)
 	}
 	versions := out["data"].(map[string]any)["versions"].([]any)
-	if len(versions) != 5 {
-		t.Fatalf("want 5 versions 8.1-8.5, got %v", versions)
+	if len(versions) != 6 {
+		t.Fatalf("want 6 versions 8.1-8.6, got %v", versions)
 	}
 	var v83, v85 map[string]any
 	for _, item := range versions {
