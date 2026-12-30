@@ -200,7 +200,7 @@ StackPanel is built to be **the most secure panel you can self-host**. A hosting
 
 | Service Monitor | Install Command Builder |
 |---|---|
-| ![Service Monitor](docs/screenshots/monitor.jpg) | ![Install Builder](docs/screenshots/install-command-builder.png) |
+| ![Service Monitor](docs/screenshots/monitor.jpg) | ![Install Builder](docs/screenshots/install-command-builder.jpg) |
 
 More pictures: **[stackpanel.astrixstudio.tech](https://stackpanel.astrixstudio.tech)**
 
