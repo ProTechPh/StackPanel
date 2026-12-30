@@ -311,6 +311,21 @@ php_admin_value[upload_tmp_dir] = %s/tmp
 }
 
 func (p *Provisioner) reloadNginx(ctx context.Context) error {
+	// When JetGate is the active web engine, validate and reload through JetGate
+	// instead of stock nginx (which does not support JetGate's native directives
+	// and cannot bind ports 80/443 while JetGate is running).
+	if !p.cfg.SkipServiceOps && jetgateActive() {
+		if _, err := p.run(ctx, "", "/usr/local/bin/jetgate", "check", "/etc/nginx"); err != nil {
+			return fmt.Errorf("jetgate config check failed: %w", err)
+		}
+		if _, err := p.run(ctx, "", "/usr/local/bin/jetgate", "reload", "/etc/nginx"); err != nil {
+			// Fallback to systemctl reload-or-restart jetgate
+			if _, err2 := p.run(ctx, "", p.cfg.SystemctlBin, "reload-or-restart", "jetgate"); err2 != nil {
+				return fmt.Errorf("jetgate reload failed: %w", err)
+			}
+		}
+		return nil
+	}
 	if _, err := p.run(ctx, "", p.cfg.NginxBin, "-t"); err != nil {
 		return fmt.Errorf("nginx config test (nginx -t) failed: %w", err)
 	}
