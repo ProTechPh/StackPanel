@@ -44,6 +44,8 @@ type cmsInstallRequest struct {
 	AdminPass  string `json:"admin_password"`
 	DBName     string `json:"database_name"`
 	DBUser     string `json:"database_user"`
+	PanelName  string `json:"panel_name"`
+	PanelLogo  string `json:"panel_logo"`
 	Async      bool   `json:"async"`
 }
 
@@ -141,6 +143,19 @@ func (a *app) installAppCore(ctx context.Context, actor *User, recipe AppRecipe,
 			a.job(actor.OrganizationID, "app.install", recipe.ID+"@"+site.Domain, "failed", err.Error())
 			return nil, &cmsInstallError{err.Error()}
 		}
+		if recipe.ID == "panel-template" {
+			pName := strings.TrimSpace(body.PanelName)
+			if pName == "" {
+				pName = strings.TrimSpace(body.Title)
+			}
+			if body.AdminUser == "" {
+				body.AdminUser = "admin"
+			}
+			if adminPass == "" {
+				adminPass = randomPassword()
+			}
+			a.prov.CustomizePanelTemplate(ctx, site.Domain, body.DBName, body.DBUser, dbPass, pName, strings.TrimSpace(body.PanelLogo), body.AdminUser, adminPass)
+		}
 	}
 	report("configure", 85, "Finishing configuration and recording the install…")
 	scheme := "http"
@@ -150,6 +165,8 @@ func (a *app) installAppCore(ctx context.Context, actor *User, recipe AppRecipe,
 	status, adminURL := "pending_setup", scheme+"://"+site.Domain+"/"
 	if recipe.ID == "wordpress" {
 		status, adminURL = "installed", scheme+"://"+site.Domain+"/wp-admin/"
+	} else if recipe.ID == "panel-template" {
+		status, adminURL = "installed", scheme+"://"+site.Domain+"/"
 	}
 	res := a.store.CreateResource("installed_apps", Resource{
 		OrganizationID: site.OrganizationID, OwnerID: site.OwnerID,
@@ -241,7 +258,8 @@ func (a *app) handleInstallApp(w http.ResponseWriter, r *http.Request) {
 		short = "site_" + short
 	}
 	if body.DBName == "" {
-		body.DBName = short + "_" + recipe.ID
+		cleanRecipeID := strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToLower(recipe.ID))
+		body.DBName = short + "_" + cleanRecipeID
 	}
 	if body.DBUser == "" {
 		body.DBUser = body.DBName + "_u"

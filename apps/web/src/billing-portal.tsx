@@ -18,6 +18,7 @@ import {
 import { apiRequest, type Account, type PanelRole, type Plan, type Resource } from "./api";
 import { confirmDialog } from "./confirm-dialog";
 import { ExpiryAutomationCard } from "./expiry-automation";
+import { ProfitWithdrawalsCard } from "./profit-withdrawals";
 import { PromoCodesCard } from "./promo-codes";
 import { Spinner, btnDanger, btnGhost, btnPrimary, card, errText, inputCls, labelCls, noteCls } from "./ui";
 
@@ -150,6 +151,8 @@ export function BillingPortalPage({
   // PayMongo (Admin-only config; Customer/Reseller checkout)
   const [pmStatus, setPmStatus] = useState<PayMongoConfig>({ enabled: false, mode: "unconfigured", payment_methods: ["gcash", "paymaya", "qrph", "grab_pay", "card"] });
   const [pmForm, setPmForm] = useState({ enabled: false, secret_key: "", webhook_secret: "", payment_methods: ["gcash", "paymaya", "qrph", "grab_pay", "card"] });
+  // Reseller client billing routing toggle (Admin-controlled: direct to Admin w/ manual verify vs Reseller handles)
+  const [directToAdmin, setDirectToAdmin] = useState(false);
 
   const load = useCallback(async () => {
     if (demo) {
@@ -158,14 +161,19 @@ export function BillingPortalPage({
     }
     setLoading(true);
     try {
-      const [mRes, pRes, plRes, pmRes] = await Promise.all([
+      const [mRes, pRes, plRes, pmRes, rmRes] = await Promise.all([
         apiRequest("/api/v1/billing/payment-methods"),
         apiRequest("/api/v1/billing/proofs"),
         apiRequest("/api/v1/plans?catalog=1").catch(() => ({ data: [] })),
         role === "super_admin"
           ? apiRequest("/api/v1/billing/paymongo/config").catch(() => ({ data: null }))
           : apiRequest("/api/v1/billing/paymongo/status").catch(() => ({ data: null })),
+        apiRequest("/api/v1/billing/reseller-mode").catch(() => ({ data: { direct_to_admin: false } })),
       ]);
+      const rmData = (rmRes as unknown as { data?: { direct_to_admin?: boolean } })?.data;
+      if (rmData && typeof rmData.direct_to_admin === "boolean") {
+        setDirectToAdmin(rmData.direct_to_admin);
+      }
       const pmData = (pmRes as unknown as { data?: PayMongoConfig })?.data;
       if (pmData) {
         setPmStatus(pmData);
@@ -484,6 +492,12 @@ export function BillingPortalPage({
         <div className={`${card} flex items-center justify-center p-10`}><Spinner /></div>
       ) : viewTab === "manage" && isProvider ? (
         <div className="space-y-5">
+          {role === "reseller" && directToAdmin && (
+            <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-[13px] text-amber-900 dark:text-amber-200">
+              <strong className="font-bold text-amber-700 dark:text-amber-400">Direct-to-Admin Billing Active:</strong> The platform administrator is currently collecting and verifying payments directly from your customers. Your profit share is automatically credited below for withdrawal.
+            </div>
+          )}
+          <ProfitWithdrawalsCard demo={demo} role={role} />
           {/* 0. PayMongo Auto-Checkout Gateway (Super Admin ONLY) */}
           {role === "super_admin" && (
             <section className={`${card} p-5`}>

@@ -2232,6 +2232,15 @@ else
   rm -rf "$INSTALL_PREFIX/web/dist"
   cp -a "$RELEASE_DIR/web/dist" "$INSTALL_PREFIX/web/dist"
   say "+ copied web UI to $INSTALL_PREFIX/web/dist"
+  if [ -d "$RELEASE_DIR/templates" ]; then
+    mkdir -p "$INSTALL_PREFIX/templates"
+    cp -a "$RELEASE_DIR/templates/." "$INSTALL_PREFIX/templates/"
+    say "+ copied built-in templates to $INSTALL_PREFIX/templates"
+  elif [ -d "$(dirname "$0")/../../templates" ]; then
+    mkdir -p "$INSTALL_PREFIX/templates"
+    cp -a "$(dirname "$0")/../../templates/." "$INSTALL_PREFIX/templates/"
+    say "+ copied built-in templates to $INSTALL_PREFIX/templates"
+  fi
 fi
 
 # --- Secrets: admin password + agent token --------------------------------------------

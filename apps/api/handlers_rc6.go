@@ -1123,6 +1123,12 @@ func stripBodyFields(r *http.Request, body map[string]any, keys []string) {
 func (a *app) handleCreateWebsiteRC6(w http.ResponseWriter, r *http.Request) {
 	body := readJSONBody(r)
 	wantWP, wpOpts := wantsWordPress(body)
+	wantJetGate := true
+	if v, exists := body["jetgate_enabled"]; exists {
+		if b, ok := v.(bool); ok {
+			wantJetGate = b
+		}
+	}
 	// rc20: optional ip_id/ip_address — validated before creation so
 	// a bad/unassigned IP never leaves a half-created website.
 	actor := userFrom(r.Context())
@@ -1167,6 +1173,13 @@ func (a *app) handleCreateWebsiteRC6(w http.ResponseWriter, r *http.Request) {
 	out["mail_domain"] = services["mail_domain"]
 	out["dns_zone"] = services["dns_zone"]
 	out["dns_records"] = services["dns_records"]
+	ftpUser, ftpPass, ftpHome, ftpRec := a.ensureDefaultFTPAccount(r.Context(), site)
+	if ftpRec != nil {
+		out["ftp_account"] = publicResource(*ftpRec)
+	}
+	jgCfg := a.saveJetGateConfig(*site, wantJetGate, map[bool]string{true: "on", false: "off"}[wantJetGate], wantJetGate)
+	_ = a.applyJetGateToVhost(r.Context(), *site, jgCfg)
+	out["jetgate"] = jgCfg
 	scheme := "http"
 	if site.SSL {
 		scheme = "https"
@@ -1175,6 +1188,13 @@ func (a *app) handleCreateWebsiteRC6(w http.ResponseWriter, r *http.Request) {
 		"site_url": scheme + "://" + site.Domain, "domain": site.Domain,
 		"docroot": site.DocumentRoot, "php_version": site.PHPVersion,
 		"ssl_status": map[bool]string{true: "active", false: "not_issued"}[site.SSL],
+	}
+	if ftpUser != "" {
+		access["ftp_username"] = ftpUser
+		access["ftp_home"] = ftpHome
+		if ftpPass != "" {
+			access["ftp_password"] = ftpPass
+		}
 	}
 	if wantWP {
 		wpAccess, wp, err := a.installWordPressRC6(r, site, wpOpts)

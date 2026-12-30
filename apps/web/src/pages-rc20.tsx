@@ -1074,6 +1074,7 @@ export function CmsAccessCard({ appName, domain, credentials, onClose, hint }: {
 /** Applications offered on the Add Website page (rc20). */
 export const ADD_WEBSITE_APPS: { id: string; name: string; blurb: string }[] = [
   { id: "none", name: "None", blurb: "Empty website — upload your own files" },
+  { id: "panel-template", name: "Panel Template", blurb: "Pre-built PHP + MySQL panel (auto DB & SQL)" },
   { id: "wordpress", name: "WordPress", blurb: "Blog / website CMS, admin created for you" },
   { id: "drupal", name: "Drupal", blurb: "Powerful CMS for bigger sites" },
   { id: "joomla", name: "Joomla", blurb: "CMS with menus, modules and templates" },

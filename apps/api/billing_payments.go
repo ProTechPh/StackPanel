@@ -79,6 +79,111 @@ func paymentMethodsConfigured(c paymentMethodsConfig) bool {
 		strings.TrimSpace(c.Instructions) != ""
 }
 
+func (a *app) resellerBillingDirectToAdmin(resellerID string) bool {
+	if resellerID != "" {
+		if v := strings.TrimSpace(a.store.Setting("reseller_billing_mode_" + resellerID)); v != "" {
+			return strings.EqualFold(v, "admin")
+		}
+	}
+	return strings.EqualFold(strings.TrimSpace(a.store.Setting("reseller_billing_mode")), "admin")
+}
+
+func (a *app) handleGetResellerBillingMode(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	if actor.Role == RoleReseller {
+		direct := a.resellerBillingDirectToAdmin(actor.ID)
+		mode := "reseller"
+		if direct {
+			mode = "admin"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{
+				"direct_to_admin": direct,
+				"mode":            mode,
+			},
+		})
+		return
+	}
+	direct := a.resellerBillingDirectToAdmin("")
+	mode := "reseller"
+	if direct {
+		mode = "admin"
+	}
+	byReseller := map[string]bool{}
+	if actor.Role == RoleSuperAdmin {
+		for _, u := range a.store.Users() {
+			if u.Role == RoleReseller {
+				byReseller[u.ID] = a.resellerBillingDirectToAdmin(u.ID)
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data": map[string]any{
+			"direct_to_admin": direct,
+			"mode":            mode,
+			"by_reseller":     byReseller,
+		},
+	})
+}
+
+func (a *app) handlePutResellerBillingMode(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	var body struct {
+		ResellerID    string `json:"reseller_id"` // optional: if set, updates ONLY this reseller
+		DirectToAdmin *bool  `json:"direct_to_admin"`
+		Mode          string `json:"mode"` // admin | reseller
+	}
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+	direct := strings.EqualFold(strings.TrimSpace(body.Mode), "admin")
+	if body.DirectToAdmin != nil {
+		direct = *body.DirectToAdmin
+	}
+	mode := "reseller"
+	if direct {
+		mode = "admin"
+	}
+	rid := strings.TrimSpace(body.ResellerID)
+	if rid != "" {
+		target, ok := a.store.UserByID(rid)
+		if !ok || target.Role != RoleReseller {
+			writeError(w, r, http.StatusNotFound, "not_found", "Reseller account not found")
+			return
+		}
+		a.store.SetSetting("reseller_billing_mode_"+rid, mode)
+		a.recordAudit(actor, "billing.reseller_mode.update", target.Email, "Set billing mode for "+target.Email+" to "+mode, clientIP(r))
+		msg := target.Name + "'s clients now pay their Reseller directly."
+		if direct {
+			msg = target.Name + "'s clients now pay Super Admin directly (manual admin verification required)."
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"message": msg,
+			"data": map[string]any{
+				"reseller_id":     rid,
+				"direct_to_admin": direct,
+				"mode":            mode,
+			},
+		})
+		return
+	}
+	a.store.SetSetting("reseller_billing_mode", mode)
+	a.recordAudit(actor, "billing.reseller_mode.update", mode, "Set default reseller client billing mode to "+mode, clientIP(r))
+	msg := "Default reseller client billing set to Reseller self-collect."
+	if direct {
+		msg = "Default reseller client billing set to Direct to Super Admin."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": msg,
+		"data": map[string]any{
+			"direct_to_admin": direct,
+			"mode":            mode,
+		},
+	})
+}
+
 func (a *app) handleGetPaymentMethods(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r.Context())
 	switch actor.Role {
@@ -90,9 +195,10 @@ func (a *app) handleGetPaymentMethods(w http.ResponseWriter, r *http.Request) {
 		upstream := a.loadPaymentMethodsForProvider("")
 		writeJSON(w, http.StatusOK, map[string]any{"data": upstream, "own": own, "upstream": upstream})
 	default:
-		// Customer: use reseller's payment methods if configured, else fall back to admin's.
+		// Customer: if Admin enabled direct-to-admin billing for their reseller, always show Admin's payment methods.
+		// Otherwise use reseller's payment methods if configured, else fall back to admin's.
 		var provider paymentMethodsConfig
-		if actor.ParentID != "" {
+		if actor.ParentID != "" && !a.resellerBillingDirectToAdmin(actor.ParentID) {
 			resCfg := a.loadPaymentMethodsForProvider(actor.ParentID)
 			if paymentMethodsConfigured(resCfg) {
 				provider = resCfg
@@ -233,6 +339,18 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 				writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller plans require a Reseller account — please contact Support to upgrade to Reseller.")
 				return
 			}
+			if actor.Role == RoleReseller && pl.MaxCustomers <= 0 {
+				writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller accounts must subscribe to a Reseller plan (e.g. Reseller Starter or Reseller Pro).")
+				return
+			}
+			if actor.Role == RoleCustomer && actor.ParentID != "" {
+				if parent, found := a.store.UserByID(actor.ParentID); found {
+					if err := a.resellerCanAssignPlan(parent, pl); err != nil {
+						writeError(w, r, http.StatusForbidden, "plan_limit", "This plan exceeds your reseller's hosting limits — please choose a lower plan or contact your provider.")
+						return
+					}
+				}
+			}
 			planName = pl.Name
 		} else {
 			writeError(w, r, http.StatusBadRequest, "validation", "Selected plan does not exist")
@@ -241,14 +359,16 @@ func (a *app) handleCreatePaymentProof(w http.ResponseWriter, r *http.Request) {
 	}
 
 	providerID := ""
-	if actor.Role == RoleCustomer && actor.ParentID != "" {
+	if actor.Role == RoleCustomer && actor.ParentID != "" &&
+		!a.resellerBillingDirectToAdmin(actor.ParentID) &&
+		paymentMethodsConfigured(a.loadPaymentMethodsForProvider(actor.ParentID)) {
 		providerID = actor.ParentID
 	}
 
 	notesText := strings.TrimSpace(body.Notes)
 	promoResID := ""
 	if strings.TrimSpace(body.PromoCode) != "" {
-		ev, err := a.evaluatePromoCode(promoProviderForBuyer(actor), actor.ID, body.PromoCode, body.Amount)
+		ev, err := a.evaluatePromoCode(providerID, actor.ID, body.PromoCode, body.Amount)
 		if err != nil {
 			writeError(w, r, http.StatusBadRequest, "invalid_promo", err.Error())
 			return
@@ -384,6 +504,12 @@ func (a *app) handleReviewPaymentProof(w http.ResponseWriter, r *http.Request) {
 		if pid := fieldStr(*res, "promo_res_id"); pid != "" {
 			a.incrementPromoUsage(pid, target.ID)
 		}
+		profAmt := fieldFloat(*res, "amount")
+		if strings.EqualFold(fieldStr(*res, "currency"), "USD") {
+			profAmt = profAmt * 56
+		}
+		collectedByAdmin := fieldStr(*res, "provider_id") == ""
+		a.recordPaymentProfit(target, profAmt, fieldStr(*res, "plan_name"), "proof:"+id, collectedByAdmin)
 
 		updated, _ := a.store.UpdateResource("payment_proofs", id, map[string]any{
 			"status":      "approved",

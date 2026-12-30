@@ -274,6 +274,8 @@ func (a *app) v9Middleware(next http.Handler) http.Handler {
 		// password, not by any cookie the browser may also send.
 		if isMutating(r.Method) && strings.HasPrefix(path, "/api/v1/") &&
 			path != "/api/v1/auth/login" &&
+			path != "/api/v1/auth/forgot-password" &&
+			path != "/api/v1/auth/reset-password" &&
 			path != "/api/v1/public/webmail/login" &&
 			!strings.HasPrefix(path, "/api/v1/sso/") {
 			if bearerToken(r) == "" && r.Header.Get("X-Agent-Token") == "" &&

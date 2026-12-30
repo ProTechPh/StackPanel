@@ -791,7 +791,8 @@ func (a *app) handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 		DiskMB: body.DiskMB, BandwidthMB: body.BandwidthMB, MaxRequests30d: body.MaxRequests30d,
 		MaxWebsites: body.MaxWebsites, MaxApps: body.MaxApps, MaxDatabases: body.MaxDatabases,
 		MaxEmail: body.MaxEmail, MaxBackups: body.MaxBackups, AutoBackupLimit: body.AutoBackupLimit,
-		MaxCustomers: body.MaxCustomers, PricePHP: body.PricePHP, PriceUSD: body.PriceUSD,
+		MaxCustomers: body.MaxCustomers,
+		PricePHP: body.PricePHP, PriceUSD: body.PriceUSD,
 		AnnualPricePHP: body.AnnualPricePHP, AnnualPriceUSD: body.AnnualPriceUSD})
 	writeJSON(w, http.StatusCreated, map[string]any{"data": plan})
 }

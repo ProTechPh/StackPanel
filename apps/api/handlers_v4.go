@@ -6,6 +6,9 @@ package main
 // SSH keys/audit/login history) and TOTP 2FA.
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
@@ -1057,18 +1060,22 @@ func (a *app) handleCreateFTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !ftpUserRe.MatchString(username) {
+		writeError(w, r, http.StatusBadRequest, "validation", "FTP username must be 3–32 lowercase letters, numbers, _ or -, starting with a letter")
+		return
+	}
+	if len(body.Password) < 8 {
+		writeError(w, r, http.StatusBadRequest, "validation", "FTP password must be at least 8 characters")
+		return
+	}
 	home := ""
 	if a.prov != nil {
 		home = a.prov.siteDir(web.Domain)
 		if err := a.prov.CreateFTPAccount(r.Context(), username, body.Password, home); err != nil {
-			writeError(w, r, http.StatusBadGateway, "ftp_failed", err.Error())
+			writeError(w, r, http.StatusInternalServerError, "ftp_failed", err.Error())
 			return
 		}
 	} else {
-		if !ftpUserRe.MatchString(username) || len(body.Password) < 10 {
-			writeError(w, r, http.StatusBadRequest, "validation", "Invalid FTP username or password too short (min 10)")
-			return
-		}
 		home = "/var/www/" + web.Domain
 	}
 	rec := a.store.CreateResource("ftp_accounts", Resource{
@@ -1077,6 +1084,68 @@ func (a *app) handleCreateFTP(w http.ResponseWriter, r *http.Request) {
 			"domain": web.Domain, "home": home, "status": "active"}})
 	writeJSON(w, http.StatusCreated, map[string]any{"data": publicResource(rec),
 		"message": "FTP account created (chrooted to the website folder). Connect with FTPS if your client supports it; plain FTP sends the password unencrypted."})
+}
+
+// ensureDefaultFTPAccount automatically creates a jailed FTP account for a newly
+// created website (mirroring its File Manager folder) if one does not exist yet.
+func (a *app) ensureDefaultFTPAccount(ctx context.Context, web *Website) (username, password, home string, rec *Resource) {
+	if web == nil || web.Domain == "" {
+		return "", "", "", nil
+	}
+	for _, f := range a.store.Resources("ftp_accounts") {
+		if fieldStr(f, "website_id") == web.ID || strings.EqualFold(fieldStr(f, "domain"), web.Domain) {
+			cp := f
+			return fieldStr(f, "username"), "", fieldStr(f, "home"), &cp
+		}
+	}
+	// Derive clean username from domain: "my-site.astrixtech.eu.cc" -> "ftp_my-site"
+	label := strings.Split(strings.ToLower(web.Domain), ".")[0]
+	var sb strings.Builder
+	for _, ch := range label {
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' {
+			sb.WriteRune(ch)
+		}
+	}
+	slug := strings.Trim(sb.String(), "-_")
+	if slug == "" {
+		slug = "site"
+	}
+	base := "ftp_" + slug
+	if len(base) > 24 {
+		base = strings.TrimRight(base[:24], "-_")
+	}
+	used := map[string]bool{}
+	for _, f := range a.store.Resources("ftp_accounts") {
+		used[fieldStr(f, "username")] = true
+	}
+	username = base
+	for i := 2; used[username]; i++ {
+		username = fmt.Sprintf("%s_%d", base, i)
+	}
+	pwBytes := make([]byte, 8)
+	_, _ = rand.Read(pwBytes)
+	password = hex.EncodeToString(pwBytes)
+	home = "/var/www/" + web.Domain
+	if a.prov != nil {
+		home = a.prov.siteDir(web.Domain)
+		if err := a.prov.CreateFTPAccount(ctx, username, password, home); err != nil {
+			a.log.Warn("auto FTP account creation failed", "domain", web.Domain, "user", username)
+			return "", "", "", nil
+		}
+	}
+	created := a.store.CreateResource("ftp_accounts", Resource{
+		OrganizationID: web.OrganizationID,
+		OwnerID:        web.OwnerID,
+		Fields: map[string]any{
+			"username":     username,
+			"website_id":   web.ID,
+			"domain":       web.Domain,
+			"home":         home,
+			"status":       "active",
+			"auto_created": true,
+		},
+	})
+	return username, password, home, &created
 }
 
 func (a *app) handlePatchFTP(w http.ResponseWriter, r *http.Request) {
@@ -1090,14 +1159,15 @@ func (a *app) handlePatchFTP(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &body) {
 		return
 	}
+	if len(body.Password) < 8 {
+		writeError(w, r, http.StatusBadRequest, "validation", "FTP password must be at least 8 characters")
+		return
+	}
 	if a.prov != nil {
 		if err := a.prov.SetFTPPassword(r.Context(), fieldStr(*rec, "username"), body.Password); err != nil {
-			writeError(w, r, http.StatusBadGateway, "ftp_failed", err.Error())
+			writeError(w, r, http.StatusInternalServerError, "ftp_failed", err.Error())
 			return
 		}
-	} else if len(body.Password) < 10 {
-		writeError(w, r, http.StatusBadRequest, "validation", "Password must be at least 10 characters")
-		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "message": "FTP password updated"})
 }

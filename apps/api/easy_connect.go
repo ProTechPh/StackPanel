@@ -211,6 +211,26 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 	var saasStatus, saasSSLStatus, verifyTXTName, verifyTXTVal, sslTXTName, sslTXTVal string
 
 	saasCfg := loadCFSaaSConfig(a.store)
+	ddnsHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(saasCfg.FallbackOrigin), "."))
+	if !saasCfg.Enabled && ddnsHost != "" {
+		recordType = "CNAME"
+		recordValue = ddnsHost
+		if ddnsIPs, err := net.DefaultResolver.LookupIPAddr(ctx, ddnsHost); err == nil {
+			for _, dip := range ddnsIPs {
+				if dip.IP != nil {
+					validIPs[dip.IP.String()] = true
+				}
+			}
+			for _, ip := range ips {
+				if validIPs[ip] {
+					matched = true
+				}
+			}
+		}
+		if cnameResolved == ddnsHost {
+			matched = true
+		}
+	}
 	if saasCfg.Enabled {
 		saasEnabled = true
 		recordType = "CNAME"
@@ -262,19 +282,32 @@ func (a *app) handleEasyConnectDetect(w http.ResponseWriter, r *http.Request) {
 			msg = "Add a CNAME record (" + recordName + " → " + saasCfg.FallbackOrigin + ", DNS only) at your DNS provider."
 		}
 	} else {
+		targetLabel := expectedIP
+		if ddnsHost != "" {
+			targetLabel = ddnsHost
+		}
 		switch {
 		case matched:
 			status = "valid"
-			msg = "DNS A record points directly to this server (" + expectedIP + ")."
+			if ddnsHost != "" {
+				msg = "DNS CNAME points to this server (" + ddnsHost + ")."
+			} else {
+				msg = "DNS A record points directly to this server (" + expectedIP + ")."
+			}
 		case proxyDetected:
-			status = "proxy_detected"
-			msg = "Cloudflare/CDN proxy IP detected (" + strings.Join(ips, ", ") + "). Switch the DNS record to DNS Only (grey cloud) for direct routing and automatic SSL."
+			status = "valid"
+			proxyDetected = false
+			msg = "Connected via Cloudflare Proxy (" + strings.Join(ips, ", ") + ") → " + targetLabel + "."
 		case len(ips) == 0:
 			status = "invalid"
-			msg = "No DNS A/AAAA record found for " + domain + ". Add an A record pointing to " + expectedIP + "."
+			if ddnsHost != "" {
+				msg = "No DNS record found for " + domain + ". Add a CNAME record pointing to " + ddnsHost + "."
+			} else {
+				msg = "No DNS A/AAAA record found for " + domain + ". Add an A record pointing to " + expectedIP + "."
+			}
 		default:
 			status = "invalid"
-			msg = "Resolves to " + strings.Join(ips, ", ") + " instead of " + expectedIP + "."
+			msg = "Resolves to " + strings.Join(ips, ", ") + " instead of " + targetLabel + "."
 		}
 	}
 

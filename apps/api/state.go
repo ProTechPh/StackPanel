@@ -105,6 +105,10 @@ func storeFromState(st stateFile) *memoryStore {
 	if s.settings == nil {
 		s.settings = map[string]string{}
 	}
+	if s.settings["reseller_plans_cleaned"] == "1" {
+		s.settings["reseller_plans_seeded"] = ""
+		delete(s.settings, "reseller_plans_cleaned")
+	}
 	if len(s.plans) == 0 {
 		s.plans = defaultPlans(firstOrgID(st.Orgs))
 		s.settings["reseller_plans_seeded"] = "1"

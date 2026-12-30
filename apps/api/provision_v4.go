@@ -711,8 +711,8 @@ func (p *Provisioner) CreateFTPAccount(ctx context.Context, username, password, 
 	if !ftpUserRe.MatchString(username) {
 		return fmt.Errorf("FTP username must be 3-32 chars: lowercase letters, digits, _ or -, starting with a letter")
 	}
-	if len(password) < 10 {
-		return fmt.Errorf("FTP password must be at least 10 characters")
+	if len(password) < 8 {
+		return fmt.Errorf("FTP password must be at least 8 characters")
 	}
 	if !filepath.IsAbs(home) || strings.Contains(home, "..") {
 		return fmt.Errorf("invalid FTP home directory")
@@ -738,8 +738,8 @@ func (p *Provisioner) CreateFTPAccount(ctx context.Context, username, password, 
 
 func (p *Provisioner) SetFTPPassword(ctx context.Context, username, password string) error {
 	cfg := p.v4()
-	if !ftpUserRe.MatchString(username) || len(password) < 10 {
-		return fmt.Errorf("invalid FTP username or password too short (min 10)")
+	if !ftpUserRe.MatchString(username) || len(password) < 8 {
+		return fmt.Errorf("FTP password must be at least 8 characters")
 	}
 	if p.cfg.SkipServiceOps {
 		return nil

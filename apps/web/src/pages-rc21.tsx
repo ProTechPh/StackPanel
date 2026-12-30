@@ -36,7 +36,7 @@
 // the logo and small glyphs are handwritten inline SVG.
 import { useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Eye, EyeOff, Moon, Sun } from "lucide-react";
-import { api, ApiError, setToken } from "./api";
+import { api, ApiError, apiRequest, setToken } from "./api";
 import { brand, normalizePanelVersion } from "./config/brand";
 import { LanguageSelector, useI18n } from "./i18n";
 import { StockIcon } from "./stock-icons";
@@ -323,6 +323,11 @@ export function PanelLogin({ dark, setDark, onLogin }: {
   const [password, setPassword] = useState("");
   const [totp, setTotp] = useState("");
   const [needsTotp, setNeedsTotp] = useState(false);
+  const [forgotStep, setForgotStep] = useState<"none" | "email" | "otp">("none");
+  const [resetOtp, setResetOtp] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [infoMsg, setInfoMsg] = useState("");
   const [error, setError] = useState("");
   /* rc24: account tried the wrong port — keep the backend message plus a
    * clickable correct-port URL instead of a plain error string. */
@@ -336,8 +341,38 @@ export function PanelLogin({ dark, setDark, onLogin }: {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
-    setBusy(true); setError(""); setWrongPort(null);
+    setBusy(true); setError(""); setInfoMsg(""); setWrongPort(null);
     try {
+      if (forgotStep === "email") {
+        const res = await apiRequest<{ message?: string }>("/api/v1/auth/forgot-password", "POST", {
+          email: email.trim(),
+        });
+        setInfoMsg(res?.message || "A 6-digit verification code has been sent to your email.");
+        setForgotStep("otp");
+        return;
+      }
+      if (forgotStep === "otp") {
+        if (newPassword.length < 8) {
+          setError("New password must be at least 8 characters.");
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          setError("Passwords do not match.");
+          return;
+        }
+        const res = await apiRequest<{ message?: string }>("/api/v1/auth/reset-password", "POST", {
+          email: email.trim(),
+          otp: resetOtp.trim(),
+          new_password: newPassword,
+        });
+        setForgotStep("none");
+        setResetOtp("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setPassword("");
+        setInfoMsg(res?.message || "Password updated! Sign in with your new password.");
+        return;
+      }
       const res = await api.login(email.trim(), password, needsTotp ? totp.trim() : undefined);
       storeRememberedEmail(REMEMBER_PANEL_KEY, remember ? email.trim() : null);
       setToken(res.token);
@@ -378,20 +413,76 @@ export function PanelLogin({ dark, setDark, onLogin }: {
     >
       <CardHeader
         icon="shield"
-        title={needsTotp ? "Two-factor verification" : t("dash.welcomeBack")}
-        sub={needsTotp
-          ? "Your account has 2FA enabled inside the panel. Enter the code to finish signing in."
-          : portKind === "admin"
-            ? `Admin sign in — the ${brandName} server admin only, on port ${ADMIN_PORT}.`
-            : portKind === "user"
-              ? `Customer / reseller sign in — your hosting account, on port ${USER_PORT}.`
-              : `Sign in to your ${brandName} panel — admin, reseller or customer.`}
+        title={
+          forgotStep === "email"
+            ? "Forgot password"
+            : forgotStep === "otp"
+              ? "Verify email OTP"
+              : needsTotp
+                ? "Two-factor verification"
+                : t("dash.welcomeBack")
+        }
+        sub={
+          forgotStep === "email"
+            ? "Enter your account email and we'll send a 6-digit verification code."
+            : forgotStep === "otp"
+              ? `Enter the 6-digit code sent to ${email.trim()} and choose a new password.`
+              : needsTotp
+                ? "Your account has 2FA enabled inside the panel. Enter the code to finish signing in."
+                : portKind === "admin"
+                  ? `Admin sign in — the ${brandName} server admin only, on port ${ADMIN_PORT}.`
+                  : portKind === "user"
+                    ? `Customer / reseller sign in — your hosting account, on port ${USER_PORT}.`
+                    : `Sign in to your ${brandName} panel — admin, reseller or customer.`
+        }
       />
 
       {loginMessage && <div className="mt-5"><Alert kind="info">{loginMessage}</Alert></div>}
 
       <form onSubmit={submit} className="mt-5 space-y-4">
-        {!needsTotp && (<>
+        {forgotStep === "email" && (
+          <div>
+            <label htmlFor="forgot-email" className={labelCls}>Account email address</label>
+            <div className="relative">
+              <FieldIcon slug="email-at" />
+              <input
+                id="forgot-email" type="email" required autoFocus value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@yourdomain.com"
+                autoComplete="email"
+                className={fieldCls}
+              />
+            </div>
+          </div>
+        )}
+
+        {forgotStep === "otp" && (
+          <>
+            <div>
+              <label htmlFor="reset-otp" className={labelCls}>6-Digit Email OTP</label>
+              <div className="relative">
+                <FieldIcon slug="key" />
+                <input
+                  id="reset-otp" type="text" inputMode="numeric" maxLength={6} required autoFocus value={resetOtp}
+                  onChange={(e) => setResetOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="123456"
+                  autoComplete="one-time-code"
+                  className={`${fieldCls} font-mono tracking-[0.25em]`}
+                />
+              </div>
+            </div>
+            <PasswordField
+              id="reset-new-pw" label="New password" value={newPassword} onChange={setNewPassword}
+              placeholder="At least 8 characters"
+            />
+            <PasswordField
+              id="reset-confirm-pw" label="Confirm new password" value={confirmPassword} onChange={setConfirmPassword}
+              placeholder="Re-enter your new password"
+            />
+          </>
+        )}
+
+        {forgotStep === "none" && !needsTotp && (<>
         <div>
           <label htmlFor="panel-email" className={labelCls}>Username or email</label>
           <div className="relative">
@@ -411,9 +502,22 @@ export function PanelLogin({ dark, setDark, onLogin }: {
           placeholder="Your panel password"
         />
 
+        <div className="flex items-center justify-between gap-2">
+          <RememberRow
+            id="panel-remember" checked={remember} onChange={setRemember}
+            label="Remember me"
+          />
+          <button
+            type="button"
+            onClick={() => { setForgotStep("email"); setError(""); setInfoMsg(""); setWrongPort(null); }}
+            className="text-[12.5px] font-semibold text-emerald-600 hover:underline dark:text-emerald-400"
+          >
+            Forgot password?
+          </button>
+        </div>
 
         </>)}
-        {needsTotp && (
+        {forgotStep === "none" && needsTotp && (
           <div>
             <label htmlFor="panel-totp" className={labelCls}>Two-factor code</label>
             <div className="relative">
@@ -431,13 +535,7 @@ export function PanelLogin({ dark, setDark, onLogin }: {
           </div>
         )}
 
-        {!needsTotp && (
-          <RememberRow
-            id="panel-remember" checked={remember} onChange={setRemember}
-            label="Remember my username/email on this device"
-          />
-        )}
-
+        {infoMsg && <Alert kind="info">{infoMsg}</Alert>}
         {error && <Alert kind={needsTotp && error.startsWith("Enter the 6-digit") ? "info" : "err"}>{error}</Alert>}
         {wrongPort && (
           <Alert kind="err">
@@ -459,12 +557,20 @@ export function PanelLogin({ dark, setDark, onLogin }: {
 
         <button type="submit" disabled={busy} className={primaryBtnCls}>
           {busy && <Spinner />}
-          {busy ? `${t("common.signIn")}…` : needsTotp ? "✓ Verify code & sign in" : t("common.signIn")}
+          {busy
+            ? (forgotStep === "email" ? "Sending OTP…" : forgotStep === "otp" ? "Updating password…" : `${t("common.signIn")}…`)
+            : forgotStep === "email"
+              ? "Send 6-Digit OTP to Email"
+              : forgotStep === "otp"
+                ? "Verify OTP & Reset Password"
+                : needsTotp
+                  ? "✓ Verify code & sign in"
+                  : t("common.signIn")}
         </button>
-        {needsTotp && (
+        {(needsTotp || forgotStep !== "none") && (
           <button type="button" className="w-full text-center text-[13px] font-bold text-pine-700 hover:underline dark:text-mint-400"
-            onClick={() => { setNeedsTotp(false); setTotp(""); setError(""); setWrongPort(null); }}>
-            ← Back to login
+            onClick={() => { setNeedsTotp(false); setForgotStep("none"); setTotp(""); setResetOtp(""); setError(""); setInfoMsg(""); setWrongPort(null); }}>
+            ← Back to sign in
           </button>
         )}
       </form>

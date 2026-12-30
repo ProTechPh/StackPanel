@@ -1,7 +1,9 @@
 import { confirmDialog } from "./confirm-dialog";
 import { AlertChannelsCard } from "./alert-channels";
 import { AdoptExistingCard } from "./adopt-existing";
+import { NameComRegistrarPanel } from "./namecom-registrar";
 import { ActivityLogCard } from "./activity-log-card";
+import { CrowdSecShieldPage } from "./crowdsec-shield-page";
 // SPDX-License-Identifier: AGPL-3.0-only
 // rc8: sidebar dropdown submenus + FOCUSED subpages. Salman: pages were
 // overloaded, so every big menu now splits into one-purpose subpages
@@ -51,9 +53,8 @@ import {
   PasswordField, SummaryStrip, UploadLimitsPanel,
 } from "./pages-rc27";
 import { DomainModeField, FreeSubdomainsPanel } from "./free-subdomains";
-import { CgnatDnsBanner, PublicTunnelPanel } from "./tunnel";
 import { ExternalDNSProviderCard } from "./saas-and-dns";
-import { CgnatEmailBanner, SmtpRelayPanel } from "./smtp-relay";
+import { SmtpRelayPanel } from "./smtp-relay";
 import {
   EmailExtrasPanel, PhpIniEditorCard, RemoteDbAccessPanel, SiteControlsPanel,
   SiteGitPanel, SiteMetricsPanel, SiteTerminalPanel, StagingAndMaintenanceCard,
@@ -83,8 +84,8 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   domains: [
     c("all", "All Domains", "Addon domains and every domain on the account"),
+    c("buy", "Buy a Domain", "Search and register domains via Name.com API"),
     c("free-subdomains", "Free Subdomains", "Instant *.sslip.io or custom wildcard free subdomains"),
-    c("tunnel", "Public Tunnel (CGNAT)", "Expose custom domains behind CGNAT via Cloudflare Tunnel"),
     c("subdomains", "Subdomains", "Create sub.example.com sites"),
     c("aliases", "Aliases", "Parked domains pointing at a website"),
     c("redirects", "Redirects", "301 / 302 domain redirects"),
@@ -98,7 +99,7 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   email: [
     c("accounts", "Accounts", "Mailboxes on your domains"),
-    c("relay", "SMTP Relay (CGNAT)", "Outbound Brevo / Resend / SES / Gmail relay + external inbox guide"),
+    c("relay", "SMTP Relay", "Outbound Brevo / Resend / SES / Gmail relay + external inbox guide"),
     c("forwarders", "Forwarders", "Aliases that forward to another inbox"),
     c("autoresponders", "Autoresponders", "Automatic reply while you are away"),
     c("routing", "Routing & Catch-All", "Local vs Remote MX routing and default catch-all address"),
@@ -129,6 +130,7 @@ export const SUBMENUS: Record<string, NavChild[]> = {
   ],
   security: [
     c("overview", "Overview", "Security posture at a glance"),
+    c("crowdsec", "CrowdSec Shield", "Self-hosted IPS, Ban/Unban, Malware Scanner & Watchdog"),
     c("2fa", "Two-Factor (2FA)", "Authenticator app and recovery codes"),
     c("firewall", "Firewall", "UFW ports and Fail2ban jails"),
     c("ssh-keys", "SSH Keys", "Keys allowed to log in to the server"),
@@ -168,6 +170,7 @@ const CHILD_ROLES: Record<string, PanelRole[]> = {
   "dns:dnssec": ["super_admin", "reseller"],
   "email:queue": ["super_admin", "reseller"],
   "email:settings": ["super_admin", "reseller"],
+  "security:crowdsec": ["super_admin"],
   "security:firewall": ["super_admin", "reseller"],
   "security:ssh-keys": ["super_admin"],
   "security:malware": ["super_admin", "reseller"],
@@ -448,7 +451,7 @@ export function DnsSectionPage({ section, demo, role, websites, go }: {
   const [form, setForm] = useState({ domain: "", owner_id: "" });
   const [extProvider, setExtProvider] = useState<"local" | "cloudflare" | "desec">("local");
 
-  const cgnatNotice = <CgnatDnsBanner demo={demo} role={role} go={go} />;
+  const cgnatNotice = null;
   if (section === "records") return <div className="space-y-4">{cgnatNotice}<DnsRecordsPage demo={demo} zones={zones} zonesLoading={loading} go={go} /></div>;
   if (section === "dnssec") return <div className="space-y-4">{cgnatNotice}<DnssecPage demo={demo} zones={zones} zonesLoading={loading} /></div>;
   if (section === "nameservers") return <div className="space-y-4">{cgnatNotice}<NameserversPage demo={demo} role={role} zones={zones} /></div>;
@@ -929,7 +932,7 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
                 <div className="min-w-0 flex-1">
                   <div className="text-[11px] font-medium uppercase tracking-wider text-[var(--ds-gray-900)]">Nameserver {i + 1}</div>
                   <div className="truncate font-mono text-[14px] font-semibold text-[var(--ds-gray-1000)]">{ns}</div>
-                  {ip && <div className="font-mono text-[12px] text-[var(--ds-gray-900)]">glue A → {ip}</div>}
+                  {role === "super_admin" && ip && <div className="font-mono text-[12px] text-[var(--ds-gray-900)]">glue A → {ip}</div>}
                 </div>
                 <CopyBtn text={ns} />
               </div>
@@ -958,10 +961,10 @@ function NameserversPage({ demo, role, zones }: { demo: boolean; role: PanelRole
           <>
             <ol className="mt-5 list-decimal space-y-1.5 pl-5 text-[13px] leading-relaxed text-[var(--ds-gray-900)]">
               <li>Create the zone here first (DNS → Zones) so answers exist before you delegate.</li>
-              <li>At the registrar, replace the domain&apos;s nameservers with the hostnames above. If the NS hostnames are subdomains of the same domain, add glue A records{ip ? <> pointing at <b className="font-mono">{ip}</b></> : " pointing at this server's public IP"}.</li>
+              <li>At the registrar, replace the domain&apos;s nameservers with the hostnames above. If the NS hostnames are subdomains of the same domain, add glue A records{role === "super_admin" && ip ? <> pointing at <b className="font-mono">{ip}</b></> : " pointing at your provider's server address"}.</li>
               <li>Wait for propagation, then verify with DNS → Records → Propagation check (type NS).</li>
             </ol>
-            {info && pick(info, "instructions", "note", "hint") && <p className={`mt-3 ${noteCls}`}>{pick(info, "instructions", "note", "hint")}</p>}
+            {role === "super_admin" && info && pick(info, "instructions", "note", "hint") && <p className={`mt-3 ${noteCls}`}>{pick(info, "instructions", "note", "hint")}</p>}
           </>
         )}
       </section>
@@ -1148,7 +1151,7 @@ export function EmailSectionPage({ section, demo, role, websites, go }: {
   section: string; demo: boolean; role: PanelRole; websites: Website[]; go: (p: string) => void;
 }) {
   if (section === "relay") return <SmtpRelayPanel demo={demo} role={role} go={go} />;
-  const cgnat = <CgnatEmailBanner demo={demo} go={go} />;
+  const cgnat = null;
   switch (section) {
     case "forwarders": return <div className="space-y-4">{cgnat}<EmailForwardersPage demo={demo} role={role} /></div>;
     case "autoresponders": return <div className="space-y-4">{cgnat}<EmailAutorespondersPage demo={demo} /></div>;
@@ -4085,6 +4088,7 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
   const [form, setForm] = useState({
     domain: "", php_version: "8.3", owner_id: "", ssl: true, ssl_email: "",
     ip_id: "", app: "none", admin_user: "", admin_email: "", admin_password: "",
+    panel_name: "", panel_logo: "", jetgate: true,
   });
   const [ipOptions, setIpOptions] = useState<IpRecord[]>([]);
   const [ipOptionsLoaded, setIpOptionsLoaded] = useState(false);
@@ -4214,7 +4218,10 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
             try {
               const res = await run("create", () => api.createWebsite(
                 domain, form.php_version, form.owner_id || undefined, undefined,
-                chosenIp ? { ip_id: chosenIp.id, ip_address: chosenIp.address } : undefined),
+                {
+                  ...(chosenIp ? { ip_id: chosenIp.id, ip_address: chosenIp.address } : {}),
+                  jetgate_enabled: form.jetgate,
+                } as Record<string, unknown>),
                 `Website ${domain} created.`);
               if (!res) { setSubmitting(false); return; } // create failed: stay, error banner shows why
               const data = (res.data ?? {}) as unknown as Record<string, unknown>;
@@ -4252,6 +4259,12 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                       title: domain,
                       ...(form.admin_user.trim() ? { admin_user: form.admin_user.trim() } : {}),
                       admin_email: form.admin_email.trim() || form.ssl_email.trim() || `admin@${domain}`,
+                      ...(form.admin_password ? { admin_password: form.admin_password } : {}),
+                    } : {}),
+                    ...(chosenApp.id === "panel-template" ? {
+                      ...(form.panel_name.trim() ? { panel_name: form.panel_name.trim() } : {}),
+                      ...(form.panel_logo.trim() ? { panel_logo: form.panel_logo.trim() } : {}),
+                      ...(form.admin_user.trim() ? { admin_user: form.admin_user.trim() } : {}),
                       ...(form.admin_password ? { admin_password: form.admin_password } : {}),
                     } : {}),
                   }, domain, createdSite.ssl);
@@ -4346,6 +4359,11 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                   placeholder="admin@example.com" className={inputCls} /></label>
             ) : <span className={`self-center ${noteCls}`}>No SSL — the site opens over http:// until you issue a certificate.</span>}
 
+            <label className="sm:col-span-2 flex cursor-pointer items-center gap-2.5 self-start rounded-lg bg-sand-100 px-3.5 py-3 text-[13.5px] font-semibold dark:bg-white/[.05]">
+              <input type="checkbox" checked={form.jetgate} onChange={(e) => setForm({ ...form, jetgate: e.target.checked })} className="h-4 w-4" />
+              <span>Enable JetGate Shield (OWASP WAF + Smart Cache) — recommended, can be turned off anytime</span>
+            </label>
+
             <fieldset className="sm:col-span-2">
               <legend className={labelCls}>Application (optional) — installed automatically after the website is created</legend>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -4371,6 +4389,26 @@ export function WebsitesSectionPage({ section, demo, role, websites, refresh, go
                 })}
               </div>
             </fieldset>
+
+            {form.app === "panel-template" && (
+              <div className="grid gap-3 rounded-2xl bg-sand-50 p-4 ring-1 ring-slate-900/[.05] dark:bg-white/[.03] dark:ring-white/10 sm:col-span-2 sm:grid-cols-2">
+                <p className={`sm:col-span-2 ${noteCls}`}>
+                  Panel Template (Plug &amp; Play) — database, SQL import, <code>.env</code>, and all <code>conn.php</code> files are configured automatically. Leave admin password blank to auto-generate and show once on the success card.
+                </p>
+                <label><span className={labelCls}>Panel Name</span>
+                  <input value={form.panel_name} autoComplete="off" placeholder="e.g. Astrix Panel (blank = domain name)"
+                    onChange={(e) => setForm({ ...form, panel_name: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Panel Logo URL (optional)</span>
+                  <input type="url" value={form.panel_logo} autoComplete="off" placeholder="https://example.com/logo.png"
+                    onChange={(e) => setForm({ ...form, panel_logo: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Admin username</span>
+                  <input value={form.admin_user} autoComplete="off" placeholder="admin"
+                    onChange={(e) => setForm({ ...form, admin_user: e.target.value })} className={inputCls} /></label>
+                <label><span className={labelCls}>Admin password</span>
+                  <input type="password" value={form.admin_password} autoComplete="new-password" placeholder="Blank = auto-generate"
+                    onChange={(e) => setForm({ ...form, admin_password: e.target.value })} className={inputCls} /></label>
+              </div>
+            )}
 
             {form.app === "wordpress" && (
               <div className="grid gap-3 rounded-2xl bg-sand-50 p-4 ring-1 ring-slate-900/[.05] dark:bg-white/[.03] dark:ring-white/10 sm:col-span-2 sm:grid-cols-3">
@@ -4781,12 +4819,12 @@ export function DomainsSectionPage({ section, demo, role = "super_admin", websit
     </div>
   );
 
-  if (section === "free-subdomains") {
-    return <FreeSubdomainsPanel demo={demo} role={role} go={go} />;
+  if (section === "buy") {
+    return <NameComRegistrarPanel demo={demo} role={role} go={go} />;
   }
 
-  if (section === "tunnel") {
-    return <PublicTunnelPanel demo={demo} role={role} />;
+  if (section === "free-subdomains") {
+    return <FreeSubdomainsPanel demo={demo} role={role} go={go} />;
   }
 
   if (section === "subdomains") {
@@ -6048,6 +6086,10 @@ export function SecuritySectionPage({ section, demo, role, websites, go }: {
     );
   }
 
+  if (section === "crowdsec" && isAdmin) {
+    return <CrowdSecShieldPage demo={demo} />;
+  }
+
   if (section === "audit") {
     return (
       <div className="space-y-4"><Banner msg={msg} />{demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
@@ -6065,7 +6107,10 @@ export function SecuritySectionPage({ section, demo, role, websites, go }: {
       { title: "Firewall & Fail2ban", sub: firewall ? `UFW ${pick(firewall, "status") || "reported"}` : "Ports and banned IPs", icon: "firewall-brick", page: "security:firewall" },
       { title: "Malware scans", sub: "ClamAV + file integrity", icon: "bug", page: "security:malware" },
     ] : []),
-    ...(isAdmin ? [{ title: "SSH Keys", sub: "Keys allowed to log in", icon: "key", page: "security:ssh-keys" }] : []),
+    ...(isAdmin ? [
+      { title: "CrowdSec Shield", sub: "Self-hosted IPS, Ban/Unban, Malware & Watchdog", icon: "shield", page: "security:crowdsec" },
+      { title: "SSH Keys", sub: "Keys allowed to log in", icon: "key", page: "security:ssh-keys" },
+    ] : []),
     { title: "Audit & logins", sub: isCustomer ? "Your login history" : "Who did what in the panel", icon: "notepad", page: "security:audit" },
   ];
   return (
