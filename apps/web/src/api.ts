@@ -254,6 +254,7 @@ export interface FreeSubdomainConfig {
   enabled: boolean;
   provider: FreeSubdomainProvider;
   base_domain: string;
+  base_domains?: string[];
   suffix: string;
   max_per_user: number;
   allow_customers: boolean;
@@ -923,6 +924,7 @@ export const api = {
     enabled?: boolean;
     provider?: FreeSubdomainProvider;
     base_domain?: string;
+    base_domains?: string[];
     max_per_user?: number;
     allow_customers?: boolean;
     reserved?: string[];
@@ -931,9 +933,9 @@ export const api = {
       method: "PUT",
       ...json(body),
     }),
-  checkFreeSubdomain: (slug: string, provider?: FreeSubdomainProvider) =>
+  checkFreeSubdomain: (slug: string, provider?: FreeSubdomainProvider, baseDomain?: string) =>
     request<ApiResponse<FreeSubdomainCheck>>(
-      `/api/v1/domains/free-subdomains/check?slug=${enc(slug)}${provider ? `&provider=${enc(provider)}` : ""}`,
+      `/api/v1/domains/free-subdomains/check?slug=${enc(slug)}${provider ? `&provider=${enc(provider)}` : ""}${baseDomain ? `&base_domain=${enc(baseDomain)}` : ""}`,
     ),
   easyConnectDetect: (domain: string) =>
     request<ApiResponse<EasyConnectDetect>>(

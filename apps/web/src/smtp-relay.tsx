@@ -180,7 +180,7 @@ export function SmtpRelayPanel({
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
                 <Mail size={16} strokeWidth={1.75} />
-                Outbound SMTP Relay (CGNAT-Ready)
+                Outbound SMTP Relay
               </h3>
               <Badge tone={cfg?.enabled ? "green" : "slate"}>
                 {cfg?.enabled ? `Active · ${cfg.host}:${cfg.port}` : "Not configured"}
@@ -188,7 +188,7 @@ export function SmtpRelayPanel({
             </div>
             <p className={`mt-1 max-w-[700px] ${noteCls}`}>
               Route outgoing PHP <code>mail()</code>, WordPress, and contact form emails through a
-              trusted relay over port <code>587</code> / <code>465</code> — works 100% behind CGNAT
+              trusted relay over port <code>587</code> / <code>465</code> for high inbox deliverability
               and avoids Gmail/Outlook spam folders.
             </p>
           </div>
@@ -302,7 +302,7 @@ export function SmtpRelayPanel({
           <p className={noteCls}>
             {cfg?.enabled
               ? `Outbound website emails on this server are routed through ${cfg.host}:${cfg.port}.`
-              : "Ask your server administrator to configure an outbound SMTP relay for CGNAT email delivery."}
+              : "Ask your server administrator to configure an outbound SMTP relay for reliable email delivery."}
           </p>
         )}
       </section>
@@ -340,10 +340,10 @@ export function SmtpRelayPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-[14.5px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
-              Free Custom-Domain Inboxes (for CGNAT Servers)
+              Free Custom-Domain Inboxes
             </h3>
             <p className={noteCls}>
-              Since inbound port 25 is blocked behind CGNAT, pair your DNS zones (deSEC / Cloudflare)
+              Pair your DNS zones (deSEC / Cloudflare)
               with a free external mail host:
             </p>
           </div>

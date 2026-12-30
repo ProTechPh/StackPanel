@@ -1,5 +1,6 @@
 import { confirmDialog } from "./confirm-dialog";
 import { LiveFirewallPanel } from "./live-firewall-panel";
+import { JetGateShieldCard } from "./jetgate-shield-card";
 import { NginxRulesPanel } from "./nginx-rules-panel";
 import { MalwareScannerPanel } from "./malware-scanner-panel";
 import { SiteCloneCard } from "./site-clone-card";
@@ -8,7 +9,7 @@ import { SiteCloneCard } from "./site-clone-card";
 //   - Apps & Frameworks (Next.js, Vite/React/Vue, Nuxt, Astro, SvelteKit, Node, Python, Go, Bun, Ruby, Static)
 //   - PHP & CMS Websites (WordPress, Laravel, Drupal, Joomla, etc.)
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Activity, AlertTriangle, ArrowLeft, BarChart3, CheckCircle2, ChevronDown, ChevronRight, Circle,
   Clock, Copy, ExternalLink, Eye, EyeOff, FolderOpen, GitBranch, Globe, KeyRound, Lock, Play, Plus,
@@ -233,19 +234,22 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
   const [cronPath, setCronPath] = useState("/api/cron/health");
   const [cronMethod, setCronMethod] = useState<"GET" | "POST">("GET");
 
-  const loadAnalytics = useCallback(async (projectKind: "app" | "php", rng: string) => {
-    if (demo) return;
+  const analyticsReqRef = useRef(0);
+  const loadAnalytics = useCallback(async (targetId: string, projectKind: "app" | "php", rng: string) => {
+    if (demo || !targetId) return;
+    const reqId = ++analyticsReqRef.current;
     try {
       const path = projectKind === "php"
-        ? `/api/v1/websites/${encodeURIComponent(appId)}/analytics?range=${encodeURIComponent(rng)}`
-        : `/api/v1/apps/${encodeURIComponent(appId)}/analytics?range=${encodeURIComponent(rng)}`;
+        ? `/api/v1/websites/${encodeURIComponent(targetId)}/analytics?range=${encodeURIComponent(rng)}`
+        : `/api/v1/apps/${encodeURIComponent(targetId)}/analytics?range=${encodeURIComponent(rng)}`;
       const res = await apiRequest(path);
+      if (analyticsReqRef.current !== reqId) return;
       const data = asRec(asRec(res).data) as AnalyticsData;
       setAnalytics(data);
     } catch {
-      // Analytics failure should not block project overview
+      if (analyticsReqRef.current === reqId) setAnalytics(null);
     }
-  }, [appId, demo]);
+  }, [demo]);
 
   const loadAll = useCallback(async () => {
     if (demo) return;
@@ -323,7 +327,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
             .catch(() => null);
         }
       }
-      void loadAnalytics(resolvedKind, analyticsRange);
+      void loadAnalytics(appId, resolvedKind, analyticsRange);
     } catch (e) {
       setMsg({ kind: "err", text: errText(e) });
     } finally {
@@ -331,12 +335,21 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
     }
   }, [appId, demo, analyticsRange, loadAnalytics]);
 
-  useEffect(() => { void loadAll(); }, [loadAll]);
-
-  // Reload analytics when range changes
   useEffect(() => {
-    if (app) void loadAnalytics(kind, analyticsRange);
-  }, [analyticsRange, kind, app, loadAnalytics]);
+    analyticsReqRef.current++;
+    setAnalytics(null);
+    setApp(null);
+    setDeployments([]);
+    setLoading(!demo);
+    void loadAll();
+  }, [appId, demo, loadAll]);
+
+  // Reload analytics only when range changes for the active project
+  useEffect(() => {
+    if (app && pick(app, "id") === appId) {
+      void loadAnalytics(appId, kind, analyticsRange);
+    }
+  }, [analyticsRange, kind, app, appId, loadAnalytics]);
 
   // Poll deployments while any build is running
   useEffect(() => {
@@ -1303,7 +1316,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
                     {r === "24h" ? "Last 24h" : r === "7d" ? "Last 7 Days" : r === "30d" ? "Last 30 Days" : "All"}
                   </button>
                 ))}
-                <button type="button" className={`${btnGhost} !px-2.5`} onClick={() => void loadAnalytics(kind, analyticsRange)} title="Refresh analytics">
+                <button type="button" className={`${btnGhost} !px-2.5`} onClick={() => void loadAnalytics(appId, kind, analyticsRange)} title="Refresh analytics">
                   <RefreshCw size={13} />
                 </button>
               </div>
@@ -1711,6 +1724,7 @@ export function ProjectOverviewPage({ appId, demo, go, onBack, activeTab, onTabC
       {/* ==================== TAB: ROUTING & FIREWALL ==================== */}
       {tab === "routing" && (
         <div className="space-y-4">
+          {kind === "php" && <JetGateShieldCard websiteId={appId} domain={domain} demo={demo} />}
           <LiveFirewallPanel projectId={appId} domain={domain} demo={demo} onSync={({ rateLimit: rl, blockedIPs: ips }) => { setRateLimit(rl); setBlockedIPs(ips); }} />
           <section className={`${card} p-5 space-y-4`}>
             <div className="flex flex-wrap items-center justify-between gap-2">

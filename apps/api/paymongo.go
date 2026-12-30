@@ -95,6 +95,19 @@ func (a *app) handleGetPayMongoConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) handleGetPayMongoStatus(w http.ResponseWriter, r *http.Request) {
+	actor := userFrom(r.Context())
+	// Super Admin's PayMongo gateway is only for direct customers and resellers,
+	// NEVER for a reseller's child customers (who must pay their reseller directly).
+	if actor != nil && actor.Role == RoleCustomer && actor.ParentID != "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": map[string]any{
+				"enabled":         false,
+				"mode":            "reseller_managed",
+				"payment_methods": []string{},
+			},
+		})
+		return
+	}
 	view, _, _ := loadPayMongoConfig(a.store)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"data": map[string]any{
@@ -230,6 +243,10 @@ func paymongoAPIRequest(ctx context.Context, method, path, secretKey string, pay
 
 func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Request) {
 	actor := userFrom(r.Context())
+	if actor.Role == RoleCustomer && actor.ParentID != "" {
+		writeError(w, r, http.StatusForbidden, "reseller_managed", "Online PayMongo checkout is only available for direct accounts. Please pay your reseller using the payment methods shown in Billing & Payments.")
+		return
+	}
 	view, secretKey, _ := loadPayMongoConfig(a.store)
 	if !view.Enabled || secretKey == "" {
 		writeError(w, r, http.StatusBadRequest, "paymongo_disabled", "Online PayMongo checkout is not enabled by the administrator")
@@ -256,6 +273,10 @@ func (a *app) handlePayMongoCreateCheckout(w http.ResponseWriter, r *http.Reques
 	}
 	if actor.Role == RoleCustomer && plan.MaxCustomers > 0 {
 		writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller plans require a Reseller account — please contact Support to upgrade to Reseller.")
+		return
+	}
+	if actor.Role == RoleReseller && plan.MaxCustomers <= 0 {
+		writeError(w, r, http.StatusForbidden, "plan_role_mismatch", "Reseller accounts must subscribe to a Reseller plan (e.g. Reseller Starter or Reseller Pro).")
 		return
 	}
 	cycle := strings.ToLower(strings.TrimSpace(body.BillingCycle))
@@ -517,6 +538,7 @@ func (a *app) fulfillPayMongoProof(ctx context.Context, proofID, sessionID, paym
 	if ref == "" {
 		ref = sessionID
 	}
+	a.recordPaymentProfit(target, fieldFloat(*proof, "amount"), fieldStr(*proof, "plan_name"), "pm:"+ref, true)
 	_, _ = a.store.UpdateResource("payment_proofs", proof.ID, map[string]any{
 		"status":       "approved",
 		"reference_no": ref,

@@ -97,24 +97,37 @@ export function DomainModeField({
   const { config } = useFreeSubdomainConfig(demo);
   const [mode, setMode] = useState<"custom" | "free">("custom");
   const [slug, setSlug] = useState("");
-  const [selectedProvider, setSelectedProvider] = useState<FreeSubdomainProvider | "">("");
+  const [selectedOption, setSelectedOption] = useState<string>("");
   const [check, setCheck] = useState<FreeSubdomainCheck | null>(null);
   const [checking, setChecking] = useState(false);
 
   const canUseFree = !!config?.allowed_for_user && !!config.suffix;
-  const activeProvider: FreeSubdomainProvider = (selectedProvider || config?.provider || "sslip") as FreeSubdomainProvider;
   const dashedIp = (config?.server_ip ?? "127.0.0.1").replace(/[.:]/g, "-");
+  const customDomains: string[] =
+    config?.base_domains && config.base_domains.length > 0
+      ? config.base_domains
+      : config?.base_domain
+        ? [config.base_domain]
+        : [];
 
-  const providerOptions: { id: FreeSubdomainProvider; suffix: string }[] = [
-    ...(config?.base_domain ? [{ id: "custom" as const, suffix: config.base_domain }] : []),
-    { id: "sslip", suffix: `${dashedIp}.sslip.io` },
-    { id: "nip", suffix: `${dashedIp}.nip.io` },
-    { id: "traefik", suffix: `${dashedIp}.traefik.me` },
-    { id: "lvh", suffix: "lvh.me" },
-  ];
+  const providerOptions: { key: string; id: FreeSubdomainProvider; suffix: string; baseDomain?: string }[] =
+    config?.provider === "custom" && customDomains.length > 0
+      ? customDomains.map((d) => ({ key: `custom:${d}`, id: "custom" as const, suffix: d, baseDomain: d }))
+      : [
+          ...customDomains.map((d) => ({ key: `custom:${d}`, id: "custom" as const, suffix: d, baseDomain: d })),
+          { key: "sslip", id: "sslip", suffix: `${dashedIp}.sslip.io` },
+          { key: "nip", id: "nip", suffix: `${dashedIp}.nip.io` },
+          { key: "traefik", id: "traefik", suffix: `${dashedIp}.traefik.me` },
+          { key: "lvh", id: "lvh", suffix: "lvh.me" },
+        ];
 
-  const activeSuffix =
-    providerOptions.find((o) => o.id === activeProvider)?.suffix ?? config?.suffix ?? "";
+  const defaultOpt =
+    providerOptions.find((o) => o.id === config?.provider) ?? providerOptions[0];
+  const currentOpt =
+    providerOptions.find((o) => o.key === selectedOption) ?? defaultOpt;
+  const activeProvider: FreeSubdomainProvider = currentOpt?.id ?? config?.provider ?? "sslip";
+  const activeSuffix = currentOpt?.suffix ?? config?.suffix ?? "";
+  const activeBaseDomain = currentOpt?.baseDomain;
   const isLocalOnly = activeProvider === "lvh" || (!!config?.is_private_ip && activeProvider !== "custom");
 
   // Keep parent `form.domain` synced when editing in free-subdomain mode
@@ -144,7 +157,7 @@ export function DomainModeField({
     setChecking(true);
     const id = window.setTimeout(() => {
       api
-        .checkFreeSubdomain(clean, activeProvider)
+        .checkFreeSubdomain(clean, activeProvider, activeBaseDomain)
         .then((r) => {
           if (alive) setCheck(r.data);
         })
@@ -159,7 +172,7 @@ export function DomainModeField({
       alive = false;
       window.clearTimeout(id);
     };
-  }, [mode, slug, activeSuffix, activeProvider, demo]);
+  }, [mode, slug, activeSuffix, activeProvider, activeBaseDomain, demo]);
 
   const switchMode = (next: "custom" | "free") => {
     setMode(next);
@@ -177,9 +190,10 @@ export function DomainModeField({
     }
   };
 
-  const changeProvider = (next: FreeSubdomainProvider) => {
-    setSelectedProvider(next);
-    if (next === "lvh" || (config?.is_private_ip && next !== "custom")) {
+  const changeOption = (nextKey: string) => {
+    setSelectedOption(nextKey);
+    const opt = providerOptions.find((o) => o.key === nextKey);
+    if (opt && (opt.id === "lvh" || (config?.is_private_ip && opt.id !== "custom"))) {
       onSuggestSsl?.(false);
     }
   };
@@ -254,12 +268,12 @@ export function DomainModeField({
               />
               <select
                 aria-label="Free domain provider"
-                value={activeProvider}
-                onChange={(e) => changeProvider(e.target.value as FreeSubdomainProvider)}
+                value={currentOpt?.key ?? ""}
+                onChange={(e) => changeOption(e.target.value)}
                 className="shrink-0 cursor-pointer border-l border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3 py-2 font-mono text-[12.5px] text-[var(--ds-gray-1000)] outline-none hover:bg-[var(--ds-gray-100)]"
               >
                 {providerOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
+                  <option key={opt.key} value={opt.key}>
                     .{opt.suffix}
                   </option>
                 ))}
@@ -340,13 +354,24 @@ export function FreeSubdomainsPanel({
     if (!config) return;
     setEnabled(config.enabled);
     setProvider(config.provider);
-    setBaseDomain(config.base_domain);
+    const list =
+      config.base_domains && config.base_domains.length > 0
+        ? config.base_domains
+        : config.base_domain
+          ? [config.base_domain]
+          : [];
+    setBaseDomain(list.join(", "));
     setMaxPerUser(String(config.max_per_user));
     setAllowCustomers(config.allow_customers);
     setReservedText((config.reserved ?? []).join(", "));
   }, [config]);
 
   const isAdmin = role === "super_admin";
+
+  const parsedCustomDomains = baseDomain
+    .split(/[,\n;\s]+/)
+    .map((s) => s.trim().toLowerCase().replace(/^\*\./, ""))
+    .filter(Boolean);
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -360,7 +385,8 @@ export function FreeSubdomainsPanel({
       const res = await api.updateFreeSubdomains({
         enabled,
         provider,
-        base_domain: baseDomain.trim().toLowerCase(),
+        base_domain: parsedCustomDomains[0] ?? "",
+        base_domains: parsedCustomDomains,
         max_per_user: Math.max(0, parseInt(maxPerUser, 10) || 0),
         allow_customers: allowCustomers,
         reserved: reservedText
@@ -379,14 +405,14 @@ export function FreeSubdomainsPanel({
 
   const previewSuffix =
     provider === "custom"
-      ? baseDomain.trim().toLowerCase().replace(/^\*\./, "") || "sites.yourdomain.com"
+      ? parsedCustomDomains[0] || "sites.yourdomain.com"
       : provider === "lvh"
         ? "lvh.me"
         : provider === "traefik"
           ? `${(config?.server_ip ?? "203.0.113.10").replace(/\./g, "-")}.traefik.me`
           : `${(config?.server_ip ?? "203.0.113.10").replace(/\./g, "-")}.${provider}.io`;
 
-  const dnsRecord = `*.${previewSuffix}  IN  A  ${config?.server_ip ?? "YOUR_SERVER_IP"}`;
+  const dnsRecord = `*.${previewSuffix}  CNAME  server.astrixstudio.tech (Proxied)`;
 
   const copyDns = async () => {
     try {
@@ -420,7 +446,7 @@ export function FreeSubdomainsPanel({
           {status.text}
         </p>
       )}
-      {config?.cookie_isolation_warning && (
+      {isAdmin && config?.cookie_isolation_warning && (
         <div
           role="alert"
           className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-[var(--ds-amber-100)] px-4 py-3 text-[13px] text-[var(--ds-amber-900)]"
@@ -453,11 +479,26 @@ export function FreeSubdomainsPanel({
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-md border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] px-3.5 py-2.5 text-[12.5px]">
-          <span className="font-medium text-[var(--ds-gray-900)]">Preview URL:</span>
-          <code className="font-mono text-[var(--ds-gray-1000)]">
-            https://my-site.{previewSuffix}
-          </code>
-          {config && (
+          <span className="font-medium text-[var(--ds-gray-900)]">
+            {provider === "custom" && parsedCustomDomains.length > 1 ? "Available Free Domains:" : "Preview URL:"}
+          </span>
+          {provider === "custom" && parsedCustomDomains.length > 1 ? (
+            <div className="flex flex-wrap gap-1.5">
+              {parsedCustomDomains.map((d) => (
+                <code
+                  key={d}
+                  className="rounded border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] px-2 py-0.5 font-mono text-[12px] text-[var(--ds-gray-1000)]"
+                >
+                  *.{d}
+                </code>
+              ))}
+            </div>
+          ) : (
+            <code className="font-mono text-[var(--ds-gray-1000)]">
+              https://my-site.{previewSuffix}
+            </code>
+          )}
+          {isAdmin && config && (
             <span className="ml-auto font-mono text-[11.5px] text-[var(--ds-gray-900)]">
               Server IP: {config.server_ip}
             </span>
@@ -535,16 +576,16 @@ export function FreeSubdomainsPanel({
           {provider === "custom" && (
             <div className="space-y-3 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-4">
               <label className="block">
-                <span className={labelCls}>Wildcard base domain</span>
+                <span className={labelCls}>Wildcard base domain(s) (comma-separated)</span>
                 <input
                   required
                   value={baseDomain}
                   onChange={(e) => setBaseDomain(e.target.value)}
-                  placeholder="sites.myhost.app"
+                  placeholder="astrixtech.eu.cc, stackpanel.eu.cc, protech.eu.cc"
                   className={`${inputCls} font-mono`}
                 />
                 <span className={`mt-1 block ${noteCls}`}>
-                  Use a separate domain from your panel login hostname for browser cookie isolation.
+                  Add one or more wildcard domains separated by commas. Customers can pick any of these in Add Website → Free subdomain.
                 </span>
               </label>
 
@@ -616,7 +657,7 @@ export function FreeSubdomainsPanel({
         <section className={`${card} p-5`}>
           <p className={noteCls}>
             {config?.allowed_for_user
-              ? `Your account can create up to ${config.max_per_user || "unlimited"} free subdomain${config.max_per_user === 1 ? "" : "s"} under .${config.suffix} (${config.used_by_user} currently in use).`
+              ? `Your account can create up to ${config.max_per_user || "unlimited"} free subdomain${config.max_per_user === 1 ? "" : "s"} under ${(config.base_domains && config.base_domains.length > 0 ? config.base_domains : [config.suffix]).map((d) => `.${d}`).join(", ")} (${config.used_by_user} currently in use).`
               : "Free subdomains are currently disabled by your server administrator."}
           </p>
         </section>

@@ -1688,7 +1688,7 @@ func (a *app) handleDNSZoneMutationRC8(next http.HandlerFunc) http.HandlerFunc {
 
 // --- PHP manager ------------------------------------------------------------------
 
-var phpManagerVersions = []string{"8.1", "8.2", "8.3", "8.4", "8.5"}
+var phpManagerVersions = []string{"8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}
 
 // phpManagerExtensions is the full selectable catalogue (rc20):
 // every common apt/PECL extension the ondrej/php + Ubuntu repos ship
@@ -1916,12 +1916,16 @@ func ondrejPPAPresent() bool {
 		return false
 	}
 	for _, e := range entries {
-		if strings.Contains(strings.ToLower(e.Name()), "ondrej") {
+		lower := strings.ToLower(e.Name())
+		if strings.Contains(lower, "ondrej") {
 			return true
 		}
 		data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err == nil && strings.Contains(string(data), "ondrej") {
-			return true
+		if err == nil {
+			s := string(data)
+			if strings.Contains(s, "ondrej") || strings.Contains(s, "packages.sury.org/php") {
+				return true
+			}
 		}
 	}
 	return false
@@ -1942,7 +1946,7 @@ func phpManagerNote() string {
 	}
 }
 
-var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a"}
+var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=a", "HOME=/tmp"}
 
 // runPHPJobStep streams one command into the job log.
 func (a *app) runPHPJobStep(ctx context.Context, job *rc8Job, name string, args ...string) error {
@@ -2076,8 +2080,11 @@ func (a *app) handlePHPVersionInstall(w http.ResponseWriter, r *http.Request) {
 			"php" + v + "-fpm", "php" + v + "-cli", "php" + v + "-common",
 			"php" + v + "-mysql", "php" + v + "-curl", "php" + v + "-gd",
 			"php" + v + "-mbstring", "php" + v + "-xml", "php" + v + "-zip",
-			"php" + v + "-intl", "php" + v + "-bcmath", "php" + v + "-sqlite3",
-			"php" + v + "-opcache"}
+			"php" + v + "-intl", "php" + v + "-bcmath", "php" + v + "-sqlite3"}
+		// PHP 8.5+ compiles OPcache directly into core (no separate phpX.Y-opcache package).
+		if v != "8.5" && v != "8.6" {
+			pkgs = append(pkgs, "php"+v+"-opcache")
+		}
 		a.updateRC8Job(job, func(j *rc8Job) { j.Percent = 40 })
 		if err := a.runPHPJobStep(ctx, job, aptBin(), pkgs...); err != nil {
 			return err

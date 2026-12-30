@@ -940,6 +940,22 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
   const siteDomain = (a: FtpAccountResource) =>
     fStr(a, "domain") || websites.find((w) => w.id === fStr(a, "website_id"))?.domain || "—";
 
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyVal = (key: string, val: string) => {
+    void navigator.clipboard?.writeText(val);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1600);
+  };
+  const ftpHost = (() => {
+    const h = typeof window !== "undefined" ? window.location.hostname : "";
+    if (!h || h === "localhost" || h === "127.0.0.1") return "ftp.astrixstudio.tech";
+    const parts = h.split(".");
+    if (parts.length >= 3 && (parts[0] === "panel" || parts[0] === "users" || parts[0] === "app")) {
+      return `ftp.${parts.slice(1).join(".")}`;
+    }
+    return h;
+  })();
+
   return (
     <div className="space-y-5">
       <Banner msg={msg} />
@@ -950,6 +966,41 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
         { label: "Alternative", value: "File Manager", sub: "no FTP client needed", icon: "folder" },
       ]} />
       {demo && <Banner msg={{ kind: "err", text: DEMO_NOTE }} />}
+
+      <section className={`${card} p-5`}>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-[15px] font-bold">FTP connection details (FileZilla / WinSCP)</h2>
+            <p className={noteCls}>Use these settings with any FTP username listed below. Click &ldquo;Change password&rdquo; on an account if you need to set or reset its password.</p>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-sand-50 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[.03]">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">FTP Host</div>
+              <div className="truncate font-mono text-[13px] font-semibold">{ftpHost}</div>
+            </div>
+            <button type="button" className={btnGhost} onClick={() => copyVal("host", ftpHost)}>
+              {copiedKey === "host" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-sand-50 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[.03]">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Port</div>
+              <div className="font-mono text-[13px] font-semibold">21</div>
+            </div>
+            <button type="button" className={btnGhost} onClick={() => copyVal("port", "21")}>
+              {copiedKey === "port" ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-900/10 bg-sand-50 px-3.5 py-2.5 dark:border-white/10 dark:bg-white/[.03]">
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Protocol / Encryption</div>
+              <div className="truncate font-mono text-[12.5px] font-semibold">FTPS (Explicit TLS)</div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <section className={`${card} p-5`}>
         <h2 className="mb-1 text-[15px] font-bold">Add FTP account</h2>
@@ -973,8 +1024,8 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
         }}>
           <label><span className={labelCls}>Username</span>
             <input required value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} className={inputCls} placeholder="ftpuser" autoComplete="off" /></label>
-          <label><span className={labelCls}>Password</span>
-            <input required type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputCls} placeholder="Strong password" autoComplete="off" /></label>
+          <label><span className={labelCls}>Password (min 8 chars)</span>
+            <input required minLength={8} type="text" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} className={inputCls} placeholder="At least 8 characters" autoComplete="off" /></label>
           <label><span className={labelCls}>Website (home folder)</span>
             <select value={websiteId} onChange={(e) => setForm({ ...form, website_id: e.target.value })} className={inputCls}>
               {websites.length ? websites.map((w) => <option key={w.id} value={w.id}>{w.domain}</option>)
@@ -986,40 +1037,52 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
           <div className="mt-5">
             <AccessCard title="FTP account ready" icon="folder-open" onClose={() => setCreatedFtp(null)}
               rows={[
-                { label: "FTP host", value: createdFtp.domain ? `ftp.${createdFtp.domain}` : "", mono: true },
+                { label: "FTP host", value: ftpHost, mono: true },
                 { label: "Port", value: "21", mono: true },
+                { label: "Protocol", value: "FTPS (Explicit TLS)", mono: true },
                 { label: "Username", value: createdFtp.username, mono: true },
                 { label: "Password", value: createdFtp.password, secret: true },
                 { label: "Website", value: createdFtp.domain, mono: true },
               ]}
-              hint="Connect with FileZilla or any FTP client. Plain FTP is unencrypted — prefer SFTP/SSH keys where possible." />
+              hint="Connect with FileZilla or WinSCP using Explicit FTP over TLS (FTPS) on port 21." />
           </div>
         )}
       </section>
 
       <section className={`${card} overflow-hidden`}>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-left text-[13.5px]">
-            {tableHead(["Username", "Website", "Home folder", "Actions"])}
+          <table className="w-full min-w-[820px] text-left text-[13.5px]">
+            {tableHead(["Username", "Host & Port", "Website", "Home folder", "Actions"])}
             <tbody>
-              {loading ? emptyRow(4, "Loading FTP accounts…")
-                : accounts.length ? accounts.map((a) => (
+              {loading ? emptyRow(5, "Loading FTP accounts…")
+                : accounts.length ? accounts.map((a) => {
+                  const uname = fStr(a, "username") || a.id;
+                  return (
                   <tr key={a.id} className="border-b border-slate-900/5 last:border-0 hover:bg-sand-50 dark:border-white/5 dark:hover:bg-white/[.03]">
-                    <td className={`${tdCls} font-semibold`}>{fStr(a, "username") || a.id}</td>
+                    <td className={`${tdCls} font-semibold`}>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[13px]">{uname}</span>
+                        <button type="button" className="rounded border border-slate-900/15 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-900/5 dark:border-white/15 dark:text-slate-300 dark:hover:bg-white/10" onClick={() => copyVal(`u-${a.id}`, uname)}>
+                          {copiedKey === `u-${a.id}` ? "Copied" : "Copy"}
+                        </button>
+                      </div>
+                    </td>
+                    <td className={`${tdCls} font-mono text-[12px] text-slate-600 dark:text-slate-300`}>{ftpHost}:21</td>
                     <td className={tdCls}>{siteDomain(a)}</td>
                     <td className={`${tdCls} break-all font-mono text-[12px]`}>{fStr(a, "home") || "—"}</td>
                     <td className={tdCls}>
                       <div className="flex flex-wrap gap-1.5">
                         <button className={btnGhost} onClick={() => { setResetFor(a); setResetPassword(""); }}>Change password</button>
                         <button className={btnDanger} onClick={async () => {
-                          if (await confirmDialog(`Delete FTP account ${fStr(a, "username")}? Website files are not deleted.`)) {
+                          if (await confirmDialog(`Delete FTP account ${uname}? Website files are not deleted.`)) {
                             if (await run(`delftp-${a.id}`, () => api.deleteFtpAccount(a.id), "FTP account deleted.")) void load();
                           }
                         }}>Delete</button>
                       </div>
                     </td>
                   </tr>
-                )) : emptyRow(4, demo ? "No FTP accounts in demo mode." : "No FTP accounts yet. Add one above.")}
+                  );
+                }) : emptyRow(5, demo ? "No FTP accounts in demo mode." : "No FTP accounts yet. Add one above.")}
             </tbody>
           </table>
         </div>
@@ -1030,8 +1093,8 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
               `Password changed for ${fStr(resetFor, "username")}.`);
             if (res) setResetFor(null);
           }}>
-            <label className="min-w-[240px] flex-1"><span className={labelCls}>New password for {fStr(resetFor, "username")}</span>
-              <input required type="text" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} className={inputCls} autoComplete="off" /></label>
+            <label className="min-w-[240px] flex-1"><span className={labelCls}>New password for {fStr(resetFor, "username")} (min 8 characters)</span>
+              <input required minLength={8} type="text" value={resetPassword} onChange={(e) => setResetPassword(e.target.value)} className={inputCls} placeholder="At least 8 characters" autoComplete="off" /></label>
             <button className={btnPrimary} disabled={busy === "resetftp"}>{busy === "resetftp" ? "Saving…" : "Save password"}</button>
             <button type="button" className={btnGhost} onClick={() => setResetFor(null)}>Cancel</button>
           </form>

@@ -296,6 +296,9 @@ func appCatalog() []AppRecipe {
 	return []AppRecipe{
 		{ID: "wordpress", Name: "WordPress", Category: "CMS", Status: "ready", NeedsDB: true,
 			Description: "The world's most popular CMS. One-click with WP-CLI admin creation."},
+		{ID: "panel-template", Name: "Panel Template", Category: "Templates", Status: "ready", NeedsDB: true,
+			Description: "Pre-built PHP + MySQL Panel template — extracts files, creates MariaDB database, imports SQL schema, and auto-configures .env & PHP/Database.php.",
+			URL:         envOr("STACK_PANEL_TEMPLATE_ZIP", "/opt/stackpanel/templates/panel-template/PANEL.zip")},
 		{ID: "joomla", Name: "Joomla", Category: "CMS", Status: "ready", NeedsDB: true,
 			Description: "Joomla CMS — files + database + configuration.php written for you; finish the web installer to create the admin.",
 			URL:         envOr("STACK_JOOMLA_URL", "https://downloads.joomla.org/cms/joomla5/5-2-3/Joomla_5-2-3-Stable-Full_Package.zip?format=zip")},
@@ -573,24 +576,48 @@ func (p *Provisioner) InstallAppRecipeProgress(ctx context.Context, recipe AppRe
 			}
 		}
 	}
-	tmpZip := filepath.Join(p.siteDir(domain), "tmp", recipe.ID+".zip")
-	if err := os.MkdirAll(filepath.Dir(tmpZip), 0o755); err != nil {
-		return "", err
-	}
-	if err := downloadFileProgress(ctx, recipe.URL, tmpZip, onProgress); err != nil {
-		return "", fmt.Errorf("%s download failed from %s: %w (check server internet/DNS, then retry)", recipe.Name, recipe.URL, err)
-	}
-	defer os.Remove(tmpZip)
+	var archivePath string
 	var err error
-	if strings.HasSuffix(recipe.URL, ".tar.gz") || strings.HasSuffix(recipe.URL, ".tgz") || recipe.ID == "drupal" || recipe.ID == "mediawiki" || recipe.ID == "moodle" || recipe.ID == "dokuwiki" {
-		err = extractTarGzInto(tmpZip, doc)
+	if strings.HasPrefix(recipe.URL, "/") {
+		if _, statErr := os.Stat(recipe.URL); statErr != nil {
+			return "", fmt.Errorf("%s template archive not found on server (%s): %w", recipe.Name, recipe.URL, statErr)
+		}
+		archivePath = recipe.URL
+		if onProgress != nil {
+			onProgress(1, 1)
+		}
 	} else {
-		err = extractZipInto(tmpZip, doc, recipe.StripPrefix)
+		tmpZip := filepath.Join(p.siteDir(domain), "tmp", recipe.ID+".zip")
+		if err := os.MkdirAll(filepath.Dir(tmpZip), 0o755); err != nil {
+			return "", err
+		}
+		if err := downloadFileProgress(ctx, recipe.URL, tmpZip, onProgress); err != nil {
+			return "", fmt.Errorf("%s download failed from %s: %w (check server internet/DNS, then retry)", recipe.Name, recipe.URL, err)
+		}
+		defer os.Remove(tmpZip)
+		archivePath = tmpZip
+	}
+	if strings.HasSuffix(recipe.URL, ".tar.gz") || strings.HasSuffix(recipe.URL, ".tgz") || recipe.ID == "drupal" || recipe.ID == "mediawiki" || recipe.ID == "moodle" || recipe.ID == "dokuwiki" {
+		err = extractTarGzInto(archivePath, doc)
+	} else {
+		err = extractZipInto(archivePath, doc, recipe.StripPrefix)
 	}
 	if err != nil {
 		return "", fmt.Errorf("%s extract failed: %w", recipe.Name, err)
 	}
 	note := ""
+	if recipe.ID == "panel-template" {
+		// 1. Import SQL schema into the newly created MariaDB database
+		sqlPath := envOr("STACK_PANEL_TEMPLATE_SQL", "/opt/stackpanel/templates/panel-template/oscarzek.sql")
+		if sqlBytes, readErr := os.ReadFile(sqlPath); readErr == nil && len(sqlBytes) > 0 && !p.cfg.SkipServiceOps {
+			if out, runErr := p.run(ctx, string(sqlBytes), p.cfg.MysqlBin, dbName); runErr != nil {
+				return "", fmt.Errorf("Panel Template SQL import failed: %s %w", strings.TrimSpace(out), runErr)
+			}
+		}
+		// 2. Unify all DB configs, remove leftover .env files, set default branding
+		p.CustomizePanelTemplate(ctx, domain, dbName, dbUser, dbPass, "", "", "", "")
+		note = "Panel Template ready! Files extracted, SQL imported, and all DB configs (.env, conn.php, PHP/Database.php) auto-configured. Open https://" + domain + "/ to launch."
+	}
 	if recipe.ID == "joomla" {
 		if err := writeFileAtomic(filepath.Join(doc, "configuration.php"),
 			[]byte(joomlaConfig(dbName, dbUser, dbPass, domain)), 0o640); err != nil {
@@ -724,6 +751,159 @@ func (p *Provisioner) InstallAppRecipeProgress(ctx context.Context, recipe AppRe
 	}
 	p.chownWeb(p.siteDir(domain))
 	return note, nil
+}
+
+// CustomizePanelTemplate cleans all scattered hardcoded DB configs in the
+// extracted Panel Template, wires every connection file to the newly created
+// MariaDB database, removes leftover .env junk, and applies optional Panel Name
+// and Panel Logo branding so the site is 100% plug-and-play immediately.
+func (p *Provisioner) CustomizePanelTemplate(ctx context.Context, domain, dbName, dbUser, dbPass, panelName, panelLogo, adminUser, adminPass string) {
+	doc := p.docRoot(domain)
+	if panelName == "" {
+		base := strings.Split(domain, ".")[0]
+		if base != "" {
+			panelName = strings.ToUpper(base[:1]) + base[1:]
+		} else {
+			panelName = "My Panel"
+		}
+	}
+	// Strip quotes/newlines for safe PHP string embedding
+	safeName := strings.NewReplacer("\r", "", "\n", "", "'", "", "\"", "", "<", "", ">", "").Replace(panelName)
+	safeLogo := ""
+	if strings.HasPrefix(panelLogo, "https://") || strings.HasPrefix(panelLogo, "http://") {
+		safeLogo = strings.NewReplacer("\r", "", "\n", "", "'", "", "\"", "", "<", "", ">", "").Replace(panelLogo)
+	}
+
+	// 1. Update root .env
+	envPath := filepath.Join(doc, ".env")
+	if envBytes, err := os.ReadFile(envPath); err == nil {
+		lines := strings.Split(string(envBytes), "\n")
+		for i, ln := range lines {
+			tr := strings.TrimSpace(ln)
+			switch {
+			case strings.HasPrefix(tr, "CI_ENVIRONMENT"):
+				lines[i] = "CI_ENVIRONMENT = production"
+			case strings.HasPrefix(tr, "app.baseURL"):
+				lines[i] = "app.baseURL = 'https://" + domain + "/'"
+			case strings.HasPrefix(tr, "database.default.hostname"):
+				lines[i] = "database.default.hostname = localhost"
+			case strings.HasPrefix(tr, "database.default.database"):
+				lines[i] = "database.default.database = " + dbName
+			case strings.HasPrefix(tr, "database.default.username"):
+				lines[i] = "database.default.username = " + dbUser
+			case strings.HasPrefix(tr, "database.default.password"):
+				lines[i] = "database.default.password = " + dbPass
+			}
+		}
+		_ = writeFileAtomic(envPath, []byte(strings.Join(lines, "\n")), 0o640)
+	}
+
+	// 2. Unify all 6 scattered conn.php files
+	connPHP := fmt.Sprintf("<?php\n// Auto-configured by StackPanel\n$servername = \"localhost\";\n$dbname = \"%s\";\n$username = \"%s\";\n$password = \"%s\";\n\n$conn = mysqli_connect($servername, $username, $password, $dbname);\nif (!$conn) {\n    die(\"Database connection error: \" . mysqli_connect_error());\n}\n\n$currentDomain = $_SERVER['SERVER_NAME'] ?? \"%s\";\n$BaseURL = \"https://\" . $currentDomain . \"/\";\n?>\n",
+		phpEsc(dbName), phpEsc(dbUser), phpEsc(dbPass), phpEsc(domain))
+	for _, rel := range []string{
+		"conn.php",
+		"app/Controllers/conn.php",
+		"app/Views/Admin/conn.php",
+		"app/Views/Auth/conn.php",
+		"app/Views/Server/conn.php",
+		"app/Views/User/conn.php",
+	} {
+		full := filepath.Join(doc, rel)
+		if _, err := os.Stat(filepath.Dir(full)); err == nil {
+			_ = writeFileAtomic(full, []byte(connPHP), 0o640)
+		}
+	}
+
+	// 3. Unify PHP/Database.php, public/check/RedX.php, and public/check/make/redx.php
+	mysqliPHP := fmt.Sprintf("<?php\n// Auto-configured by StackPanel\n$servername = \"localhost\";\n$username = \"%s\";\n$password = \"%s\";\n$dbname = \"%s\";\n\n$conn = new mysqli($servername, $username, $password, $dbname);\nif ($conn->connect_error) {\n    die(\"Connection failed: \" . $conn->connect_error);\n}\n?>\n",
+		phpEsc(dbUser), phpEsc(dbPass), phpEsc(dbName))
+	for _, rel := range []string{
+		"PHP/Database.php",
+		"public/check/RedX.php",
+		"public/check/make/redx.php",
+	} {
+		full := filepath.Join(doc, rel)
+		if _, err := os.Stat(filepath.Dir(full)); err == nil {
+			_ = writeFileAtomic(full, []byte(mysqliPHP), 0o640)
+		}
+	}
+
+	// 4. Remove leftover junk .env files that held old credentials
+	_ = os.Remove(filepath.Join(doc, "uploads", ".env"))
+	_ = os.Remove(filepath.Join(doc, "public", "check", "make", "DatabaseConnectionTime", ".env"))
+
+	// 5. Apply Panel Name in app/Config/Constants.php
+	constPath := filepath.Join(doc, "app", "Config", "Constants.php")
+	if b, err := os.ReadFile(constPath); err == nil {
+		lines := strings.Split(string(b), "\n")
+		for i, ln := range lines {
+			tr := strings.TrimSpace(ln)
+			if strings.HasPrefix(tr, "define('BASE_NAME'") {
+				lines[i] = fmt.Sprintf("define('BASE_NAME', '%s');", safeName)
+			} else if strings.HasPrefix(tr, "define('BASE_NAME_FULL'") {
+				lines[i] = fmt.Sprintf("define('BASE_NAME_FULL', '%s');", safeName)
+			}
+		}
+		_ = writeFileAtomic(constPath, []byte(strings.Join(lines, "\n")), 0o644)
+	}
+
+	// 6. Apply Panel Logo URL (optional) in Starter.php favicon & Header.php navbar
+	if safeLogo != "" {
+		starterPath := filepath.Join(doc, "app", "Views", "Layout", "Starter.php")
+		if b, err := os.ReadFile(starterPath); err == nil {
+			updated := strings.ReplaceAll(string(b), "<?= site_url('getkey/img/logo.jpg') ?>", safeLogo)
+			_ = writeFileAtomic(starterPath, []byte(updated), 0o644)
+		}
+		headerPath := filepath.Join(doc, "app", "Views", "Layout", "Header.php")
+		if b, err := os.ReadFile(headerPath); err == nil {
+			imgTag := fmt.Sprintf(`<img src="%s" alt="" style="height:26px;width:26px;object-fit:contain;border-radius:6px;margin-right:8px;vertical-align:middle;">`, safeLogo)
+			updated := strings.ReplaceAll(string(b), `<i class="bi bi-box px-2"></i>`, imgTag)
+			_ = writeFileAtomic(headerPath, []byte(updated), 0o644)
+		}
+	}
+
+	// 7. Set Panel Admin username & password in MariaDB using exact nata_helper create_password() hash
+	if adminUser != "" && adminPass != "" && !p.cfg.SkipServiceOps {
+		safeAdmin := strings.NewReplacer("'", "", "\"", "", "\\", "", ";", "", "\n", "", "\r", "").Replace(strings.TrimSpace(adminUser))
+		if safeAdmin == "" {
+			safeAdmin = "admin"
+		}
+		if hashOut, err := p.run(ctx, "", "php", "-r", `echo password_hash(md5("XquxmymXDtWRA66D" . $argv[1]), PASSWORD_BCRYPT, ["cost" => 8]);`, "--", adminPass); err == nil {
+			h := strings.TrimSpace(hashOut)
+			if strings.HasPrefix(h, "$2y$") || strings.HasPrefix(h, "$2a$") || strings.HasPrefix(h, "$2b$") {
+				updSQL := fmt.Sprintf("UPDATE `users` SET `username`='%s', `fullname`='%s', `uplink`='%s', `password`='%s', `status`=1, `level`=1, `expiration_date`='2035-12-31 23:59:59' WHERE `id_users`=15;\n",
+					safeAdmin, safeAdmin, safeAdmin, strings.ReplaceAll(h, "'", ""))
+				_, _ = p.run(ctx, updSQL, p.cfg.MysqlBin, dbName)
+			}
+		}
+	}
+
+	// 7b. Patch CodeIgniter 4.1 I18n/Time.php for PHP 8.4/8.5/8.6 DateTime::createFromTimestamp compatibility
+	timePHPPath := filepath.Join(doc, "vendor", "codeigniter4", "framework", "system", "I18n", "Time.php")
+	if b, err := os.ReadFile(timePHPPath); err == nil {
+		oldSig := "public static function createFromTimestamp(int $timestamp, $timezone = null, ?string $locale = null)"
+		newSig := "#[\\ReturnTypeWillChange]\n    public static function createFromTimestamp(int|float $timestamp, $timezone = null, ?string $locale = null)"
+		if strings.Contains(string(b), oldSig) {
+			_ = writeFileAtomic(timePHPPath, []byte(strings.Replace(string(b), oldSig, newSig, 1)), 0o644)
+		}
+	}
+	loginViewPath := filepath.Join(doc, "app", "Views", "Auth", "login.php")
+	if b, err := os.ReadFile(loginViewPath); err == nil {
+		s := string(b)
+		if strings.Contains(s, "$_SERVER['HTTP_USER_AGENT']") && !strings.Contains(s, "$_SERVER['HTTP_USER_AGENT'] ??") {
+			_ = writeFileAtomic(loginViewPath, []byte(strings.ReplaceAll(s, "$_SERVER['HTTP_USER_AGENT']", "($_SERVER['HTTP_USER_AGENT'] ?? '')")), 0o644)
+		}
+	}
+
+	// 7c. Apply modern OpenUI theme + remove legacy x10.mx links
+	applyPanelTemplateModernTheme(doc, domain)
+
+	// 8. Ensure writable/ directories exist for CodeIgniter 4
+	for _, wd := range []string{"writable", "writable/cache", "writable/logs", "writable/session", "writable/uploads"} {
+		_ = os.MkdirAll(filepath.Join(doc, wd), 0o775)
+	}
+	p.chownWeb(p.siteDir(domain))
 }
 
 // installGhost runs Ghost via Docker bound to localhost and points the

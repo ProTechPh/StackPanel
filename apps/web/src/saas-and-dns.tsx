@@ -544,7 +544,7 @@ export function ExternalDNSProviderCard({
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="flex items-center gap-2 text-[15px] font-semibold tracking-[-0.02em] text-[var(--ds-gray-1000)]">
               <Cloud size={16} strokeWidth={1.75} />
-              DNS Backend Provider (CGNAT-Ready)
+              External DNS Provider
             </h3>
             <Badge tone={cfg?.provider === "local" ? "slate" : "green"}>
               {cfg?.provider === "desec"
@@ -555,7 +555,7 @@ export function ExternalDNSProviderCard({
             </Badge>
           </div>
           <p className={`mt-1 max-w-[720px] ${noteCls}`}>
-            Behind CGNAT? Switch from Local BIND9 to <strong>Cloudflare DNS</strong> or{" "}
+            Switch from Local BIND9 to <strong>Cloudflare DNS</strong> or{" "}
             <strong>deSEC</strong> so customer zones and records sync publicly over HTTPS (port 443)
             with real global nameservers.
           </p>
@@ -600,12 +600,12 @@ export function ExternalDNSProviderCard({
                 {
                   id: "cloudflare",
                   title: "Cloudflare DNS (Free)",
-                  desc: "Sync zones & records over HTTPS to Cloudflare's global Anycast DNS. Works behind CGNAT.",
+                  desc: "Sync zones & records over HTTPS to Cloudflare's global Anycast DNS.",
                 },
                 {
                   id: "desec",
                   title: "deSEC (100% Free)",
-                  desc: "Open-source public DNS (ns1.desec.io / ns2.desec.org) with automatic DNSSEC. Works behind CGNAT.",
+                  desc: "Open-source public DNS (ns1.desec.io / ns2.desec.org) with automatic DNSSEC.",
                 },
               ] as const
             ).map((opt) => {

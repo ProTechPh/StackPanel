@@ -4,7 +4,7 @@ import { confirmDialog } from "./confirm-dialog";
 // (password, panel hostname/SSL, per-site PHP settings, logs, usage).
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import {
-  api, demoAccounts, demoPlans, impersonateAccount,
+  api, apiRequest, demoAccounts, demoPlans, impersonateAccount,
   type Account, type PanelRole, type Plan, type Website,
 } from "./api";
 import { SearchInput, StatStrip } from "./ui";
@@ -95,6 +95,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
   const [query, setQuery] = useState("");
   const [roleTab, setRoleTab] = useState<string>(roleFilter || "all");
   const [loginAsBusy, setLoginAsBusy] = useState("");
+  const [directByReseller, setDirectByReseller] = useState<Record<string, boolean>>({});
   // rc5: plans are super_admin-only on the backend (POST/PATCH/DELETE
   // /plans) and a reseller may create customers only — hide those controls.
   const actorIsReseller = currentUser?.role === "reseller";
@@ -120,8 +121,17 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
 
   const load = useCallback(async () => {
     if (demo) return;
-    const [a, p] = await Promise.allSettled([api.accounts(), api.plans()]);
+    const [a, p, rm] = await Promise.allSettled([
+      api.accounts(),
+      api.plans(),
+      !actorIsReseller
+        ? apiRequest<{ data?: { by_reseller?: Record<string, boolean> } }>("/api/v1/billing/reseller-mode")
+        : Promise.resolve<{ data?: { by_reseller?: Record<string, boolean> } }>({ data: {} }),
+    ]);
     if (a.status === "fulfilled") setAccounts(a.value.data ?? []);
+    if (rm.status === "fulfilled" && rm.value?.data?.by_reseller) {
+      setDirectByReseller(rm.value.data.by_reseller);
+    }
     if (p.status === "fulfilled") {
       const list = p.value.data ?? [];
       setPlans(list);
@@ -129,7 +139,7 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
         setForm((prev) => (list.some((pl) => pl.id === prev.plan_id) ? prev : { ...prev, plan_id: list[0].id }));
       }
     }
-  }, [demo]);
+  }, [demo, actorIsReseller]);
   useEffect(() => { void load(); }, [load]);
 
   const planName = (id?: string) => plans.find((p) => p.id === id)?.name ?? "—";
@@ -318,6 +328,28 @@ export function AccountsPage({ demo, roleFilter, currentUser }: {
                               if (await run(`ren-y-${a.id}`, () => api.renewAccount(a.id, "yearly"), `Extended ${a.email} by +1 year.`)) void load();
                             }}>+1 Yr</button>
                         </>
+                      )}
+                      {a.role === "reseller" && !actorIsReseller && (
+                        <button
+                          type="button"
+                          disabled={busy === `dir-${a.id}`}
+                          title={directByReseller[a.id]
+                            ? "Clients of this reseller currently pay Admin directly (manual verify). Click to let reseller collect."
+                            : "Clients of this reseller currently pay the reseller. Click to route payments directly to Admin."}
+                          onClick={async () => {
+                            const nextVal = !directByReseller[a.id];
+                            if (await run(`dir-${a.id}`, () => apiRequest("/api/v1/billing/reseller-mode", "PUT", { reseller_id: a.id, direct_to_admin: nextVal }), `${a.name} billing mode updated.`)) {
+                              setDirectByReseller((prev) => ({ ...prev, [a.id]: nextVal }));
+                            }
+                          }}
+                          className={`inline-flex items-center justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12px] font-semibold transition disabled:opacity-45 ${
+                            directByReseller[a.id]
+                              ? "border border-emerald-500/40 bg-emerald-500/15 text-emerald-500 hover:bg-emerald-500/25"
+                              : "border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-100)] text-[var(--ds-gray-900)] hover:bg-[var(--ds-gray-100)]"
+                          }`}
+                        >
+                          {directByReseller[a.id] ? "✓ Direct to Admin" : "Direct Pay: Off"}
+                        </button>
                       )}
                       {(a.role === "customer" || (a.role === "reseller" && !actorIsReseller)) && a.id !== currentUser?.id && (
                         <button className={btnGhost} disabled={loginAsBusy === a.id}
