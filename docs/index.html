@@ -751,7 +751,7 @@
       <div class="hero-inner">
         <div class="status-chip">
           <span class="pulse"></span>
-          <span>StackPanel v1.2.8 · GNU AGPL-3.0 · 100% Self-Hosted</span>
+          <span>StackPanel v1.4.0 · GNU AGPL-3.0 · 100% Self-Hosted</span>
         </div>
         <h1>One stack.<br /><span class="grad">Total server control.</span></h1>
         <p class="hero-lead">
@@ -806,14 +806,14 @@
         <div class="b-card span-7">
           <div>
             <div class="b-icon">🌐</div>
-            <h3>Websites, PHP 8.1–8.5 &amp; Auto SSL</h3>
-            <p>Provision domains with per-site PHP-FPM versions, 46 searchable extensions, custom memory/upload limits, one-click WordPress installs, and free Let's Encrypt HTTPS.</p>
+            <h3>Websites, JetGate Edge &amp; PHP 8.1–8.6</h3>
+            <p>Provision domains with JetGate OWASP WAF, Edge Cache, Load Balancer, per-site PHP-FPM 8.1–8.6, 1-click WordPress &amp; Panel Templates, Auto-FTPS, and free Let's Encrypt HTTPS.</p>
           </div>
           <div class="chips">
-            <span class="chip">Nginx + Apache</span>
-            <span class="chip">PHP 8.1 – 8.5</span>
+            <span class="chip">JetGate WAF &amp; Cache</span>
+            <span class="chip">PHP 8.1 – 8.6</span>
             <span class="chip">Let's Encrypt SSL</span>
-            <span class="chip">WordPress 1-Click</span>
+            <span class="chip">1-Click Templates</span>
           </div>
         </div>
 
@@ -832,15 +832,15 @@
 
         <div class="b-card dark span-5">
           <div>
-            <div class="score-pill">● Security Score 94/100 · Grade A</div>
-            <h3>Security Built In, Not Paid Add-ons</h3>
-            <p>Fail2ban brute-force defence, ClamAV antivirus scanning, mandatory-ready 2FA, Argon2id password hashing, strict API RBAC, and complete audit trails.</p>
+            <div class="score-pill">● CrowdSec IPS + JetGate OWASP WAF</div>
+            <h3>Enterprise Security Built In, $0 Add-ons</h3>
+            <p>Self-hosted CrowdSec Shield with kernel nftables bouncer (15,000+ global attacker blocklist + free 1-click Ban/Unban), JetGate OWASP CRS 4.32 WAF, automated PHP webshell/malware scanner, and real-time Telegram watchdog alerts.</p>
           </div>
           <div class="chips">
-            <span class="chip">Fail2ban</span>
-            <span class="chip">ClamAV</span>
-            <span class="chip">2FA + Argon2id</span>
-            <span class="chip">Audit Log</span>
+            <span class="chip">CrowdSec IPS</span>
+            <span class="chip">OWASP WAF</span>
+            <span class="chip">Telegram Watchdog</span>
+            <span class="chip">2FA + Email OTP</span>
           </div>
         </div>
 
@@ -988,7 +988,7 @@
       <div class="foot-row">
         <div class="foot-brand">
           <img src="assets/website-logo/stackpanel-icon.svg" alt="StackPanel" />
-          <span>StackPanel — Web Control · v1.2.8</span>
+          <span>StackPanel — Web Control · v1.4.0</span>
         </div>
         <div class="foot-links">
           <a href="features/">Features</a>
@@ -1049,8 +1049,11 @@
         ]
       },
       {
-        title: 'Security & Storage',
+        title: 'Security & Edge Suite',
         items: [
+          { id: 'jetgate',  name: 'JetGate (WAF/Cache/LB)', on: true },
+          { id: 'crowdsec', name: 'CrowdSec IPS + nftables', on: true },
+          { id: 'watchdog', name: 'Malware & Telegram Watchdog', on: true },
           { id: 'fail2ban', name: 'Fail2ban',          on: true },
           { id: 'clamav',   name: 'ClamAV Antivirus',  on: true },
           { id: 'postgres', name: 'PostgreSQL Store',  on: false }

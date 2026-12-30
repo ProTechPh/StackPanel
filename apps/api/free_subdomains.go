@@ -348,7 +348,7 @@ func (a *app) handleUpdateFreeSubdomains(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if provider == "custom" && !validDomain(baseDomain) {
-		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter at least one valid base domain (e.g. astrixtech.eu.cc) when using a custom wildcard provider")
+		writeError(w, r, http.StatusBadRequest, "invalid_domain", "Enter at least one valid base domain (e.g. sites.yourdomain.com) when using a custom wildcard provider")
 		return
 	}
 	if body.MaxPerUser != nil && (*body.MaxPerUser < 0 || *body.MaxPerUser > 1000) {

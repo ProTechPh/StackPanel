@@ -37,7 +37,7 @@
       </nav>
       <div class="nav-cta">
         <a class="btn btn-ghost" href="https://github.com/ProTechPh/StackPanel" target="_blank" rel="noopener">GitHub</a>
-        <a class="btn btn-terra" href="../download/">v1.2.8</a>
+        <a class="btn btn-terra" href="../download/">v1.4.0</a>
       </div>
     </div>
   </div>
@@ -45,7 +45,7 @@
   <header class="page-hero">
     <div class="hero-glow"></div>
     <div class="container page-hero-inner">
-      <div class="status-chip"><span class="pulse"></span> One-Line Root Installer · v1.2.8</div>
+      <div class="status-chip"><span class="pulse"></span> One-Line Root Installer · v1.4.0</div>
       <h1>Install <span class="grad">StackPanel</span> in minutes</h1>
       <p class="hero-lead">Select the exact services your VPS needs, enter your optional panel hostname for automatic Let's Encrypt HTTPS, and run a single command as root.</p>
     </div>
@@ -112,7 +112,7 @@
   <footer>
     <div class="container">
       <div class="foot-row">
-        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon.svg" alt="StackPanel" /><span>StackPanel — Web Control · v1.2.8</span></div>
+        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon.svg" alt="StackPanel" /><span>StackPanel — Web Control · v1.4.0</span></div>
         <div class="foot-links">
           <a href="../">Home</a><a href="../features/">Features</a><a href="../security/">Security</a><a href="../docs/">Docs</a><a href="../download/">Download</a><a href="../contact/">Contact</a>
         </div>
@@ -135,7 +135,10 @@
         { id: 'node', name: 'Node.js', on: false },
         { id: 'redis', name: 'Redis', on: false }
       ]},
-      { title: 'Security & Platform', items: [
+      { title: 'Security & Edge Suite', items: [
+        { id: 'jetgate', name: 'JetGate (WAF/Cache/LB)', on: true },
+        { id: 'crowdsec', name: 'CrowdSec IPS + nftables', on: true },
+        { id: 'watchdog', name: 'Malware & Telegram Watchdog', on: true },
         { id: 'fail2ban', name: 'Fail2ban', on: true },
         { id: 'clamav', name: 'ClamAV Antivirus', on: true },
         { id: 'postgres', name: 'PostgreSQL Store', on: false }

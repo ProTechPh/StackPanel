@@ -1098,7 +1098,7 @@ func (a *app) ensureDefaultFTPAccount(ctx context.Context, web *Website) (userna
 			return fieldStr(f, "username"), "", fieldStr(f, "home"), &cp
 		}
 	}
-	// Derive clean username from domain: "my-site.astrixtech.eu.cc" -> "ftp_my-site"
+	// Derive clean username from domain: "my-site.example.com" -> "ftp_my-site"
 	label := strings.Split(strings.ToLower(web.Domain), ".")[0]
 	var sb strings.Builder
 	for _, ch := range label {

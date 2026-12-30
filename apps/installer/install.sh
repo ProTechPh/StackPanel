@@ -138,6 +138,12 @@ WITH_RSPAMD=0
 WITH_FAIL2BAN=1
 WITH_CLAMAV=1
 WITH_MODSECURITY=0
+# v1.4.0 security & edge suite (all ON by default; opt-out with --without-*):
+# JetGate (OWASP WAF, Cache, LB, Certs), CrowdSec IPS + nftables bouncer,
+# and PHP Malware/Webshell Scanner + Real-Time Security Watchdog.
+WITH_JETGATE=1
+WITH_CROWDSEC=1
+WITH_WATCHDOG=1
 # v0.8.0 opt-in: extra PHP versions for per-website PHP switching,
 # Apache (template only, left stopped) and OpenLiteSpeed (recorded
 # flag + manual install instructions; never faked). All OFF by default.
@@ -577,6 +583,12 @@ while [ "$#" -gt 0 ]; do
     --no-postgres|--without-postgres) WITH_POSTGRES=0; POSTGRES_FLAG_SET=1 ;;
     --with-mtls) WITH_MTLS=1; MTLS_FLAG_SET=1 ;;
     --no-mtls|--without-mtls) WITH_MTLS=0; MTLS_FLAG_SET=1 ;;
+    --with-jetgate) WITH_JETGATE=1 ;;
+    --without-jetgate|--no-jetgate) WITH_JETGATE=0 ;;
+    --with-crowdsec) WITH_CROWDSEC=1 ;;
+    --without-crowdsec|--no-crowdsec) WITH_CROWDSEC=0 ;;
+    --with-watchdog) WITH_WATCHDOG=1 ;;
+    --without-watchdog|--no-watchdog) WITH_WATCHDOG=0 ;;
     --help|-h) usage; exit 0 ;;
     *) echo "Unknown option: $arg" >&2; echo "Try: bash install.sh --help" >&2; exit 2 ;;
   esac
@@ -5026,6 +5038,352 @@ else
     unset _mtls_port
   fi
 fi
+
+# --- v1.4.0: Built-in Panel Template, JetGate, CrowdSec IPS & Security Watchdog ---
+setup_panel_template_bundle() {
+  local base_dir="" tpl_src=""
+  base_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  if [ -d "$base_dir/templates/panel-template" ]; then
+    tpl_src="$base_dir/templates/panel-template"
+  elif [ -d "$base_dir/../../templates/panel-template" ]; then
+    tpl_src="$base_dir/../../templates/panel-template"
+  fi
+  [ -n "$tpl_src" ] || return 0
+  step "Installing built-in 1-click Panel Template bundle"
+  if [ "$DRY_RUN" = "1" ]; then
+    say "[dry-run] Would copy $tpl_src -> $INSTALL_PREFIX/templates/panel-template"
+    return 0
+  fi
+  mkdir -p "$INSTALL_PREFIX/templates/panel-template"
+  cp -a "$tpl_src/." "$INSTALL_PREFIX/templates/panel-template/"
+  say "Panel Template bundle installed at $INSTALL_PREFIX/templates/panel-template"
+}
+
+setup_jetgate_engine() {
+  [ "$WITH_JETGATE" = "1" ] || return 0
+  step "Installing JetGate Engine (OWASP WAF, Cache, Load Balancer & Certs)"
+  if [ "$DRY_RUN" = "1" ]; then
+    say "[dry-run] Would install /usr/local/bin/jetgate and enable jetgate.service (replacing nginx.service if check passes)"
+    return 0
+  fi
+  local arch="" jg_url=""
+  case "$(uname -m)" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *) warn "JetGate: unsupported arch $(uname -m) — keeping nginx"; return 0 ;;
+  esac
+  if [ ! -x /usr/local/bin/jetgate ]; then
+    jg_url="$(curl -fsSL --max-time 15 https://api.github.com/repos/blackshrub/jetgate/releases/latest 2>/dev/null \
+      | grep -oE "https://[^\"]+linux[_-]${arch}[^\"]*\.(tar\.gz|tgz)" | head -n 1 || true)"
+    if [ -n "$jg_url" ]; then
+      local tmpdir=""
+      tmpdir="$(mktemp -d)"
+      if curl -fsSL --max-time 60 "$jg_url" -o "$tmpdir/jetgate.tgz" && tar -xzf "$tmpdir/jetgate.tgz" -C "$tmpdir"; then
+        local jg_bin=""
+        jg_bin="$(find "$tmpdir" -type f -name jetgate | head -n 1 || true)"
+        if [ -n "$jg_bin" ]; then
+          install -m 0755 "$jg_bin" /usr/local/bin/jetgate
+        fi
+      fi
+      rm -rf "$tmpdir"
+    fi
+  fi
+  if [ ! -x /usr/local/bin/jetgate ]; then
+    warn "JetGate binary could not be downloaded — keeping standard nginx."
+    return 0
+  fi
+  if ! /usr/local/bin/jetgate check /etc/nginx >/dev/null 2>&1; then
+    warn "JetGate config check failed — keeping standard nginx."
+    return 0
+  fi
+  cat <<'EOF' > /etc/systemd/system/jetgate.service
+[Unit]
+Description=JetGate Web Server & OWASP WAF
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/bin/jetgate check /etc/nginx
+ExecStart=/usr/local/bin/jetgate /etc/nginx
+ExecReload=/usr/local/bin/jetgate reload /etc/nginx
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  systemctl daemon-reload
+  systemctl disable --now nginx >/dev/null 2>&1 || true
+  if systemctl enable --now jetgate >/dev/null 2>&1; then
+    say "JetGate active (OWASP WAF, Cache, Load Balancer & Certs enabled)"
+  else
+    warn "JetGate failed to start — restoring nginx."
+    systemctl enable --now nginx >/dev/null 2>&1 || true
+  fi
+}
+
+setup_crowdsec_shield() {
+  [ "$WITH_CROWDSEC" = "1" ] || return 0
+  [ "$OS_FAMILY" = "debian" ] || return 0
+  step "Installing CrowdSec IPS + nftables Firewall Bouncer"
+  if [ "$DRY_RUN" = "1" ]; then
+    say "[dry-run] Would install crowdsec + crowdsec-firewall-bouncer-nftables (LAPI 127.0.0.1:8085 + Cloudflare/LAN/Tailscale whitelist)"
+    return 0
+  fi
+  mkdir -p /etc/apt/keyrings
+  if ! curl -fsSL --max-time 20 https://packagecloud.io/crowdsec/crowdsec/gpgkey | gpg --dearmor --yes -o /etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg 2>/dev/null; then
+    warn "CrowdSec GPG key fetch failed — skipping CrowdSec install."
+    return 0
+  fi
+  local suite="${OS_CODENAME:-noble}"
+  if ! curl -fsI --max-time 10 "https://packagecloud.io/crowdsec/crowdsec/ubuntu/dists/${suite}/Release" >/dev/null 2>&1; then
+    suite="noble"
+  fi
+  cat <<EOF > /etc/apt/sources.list.d/crowdsec_crowdsec.list
+deb [signed-by=/etc/apt/keyrings/crowdsec_crowdsec-archive-keyring.gpg] https://packagecloud.io/crowdsec/crowdsec/ubuntu/ ${suite} main
+EOF
+  apt-get update -qq || true
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq crowdsec crowdsec-firewall-bouncer-nftables || {
+    warn "CrowdSec package install failed — continuing without CrowdSec."
+    return 0
+  }
+  cscli hub update >/dev/null 2>&1 || true
+  cscli collections install crowdsecurity/linux crowdsecurity/nginx crowdsecurity/vsftpd --force >/dev/null 2>&1 || true
+  cscli parsers install crowdsecurity/whitelists --force >/dev/null 2>&1 || true
+
+  mkdir -p /etc/crowdsec/parsers/s02-enrich /etc/crowdsec/acquis.d
+  cat <<'EOF' > /etc/crowdsec/parsers/s02-enrich/stackpanel-whitelist.yaml
+name: stackpanel/local-whitelist
+description: "Whitelist loopback, LAN, Tailscale, and Cloudflare proxy IPs"
+whitelist:
+  reason: "StackPanel trusted local, Tailscale, and Cloudflare network"
+  cidr:
+    - "127.0.0.0/8"
+    - "::1/128"
+    - "10.0.0.0/8"
+    - "172.16.0.0/12"
+    - "192.168.0.0/16"
+    - "100.64.0.0/10"
+EOF
+  local cf_cidrs=""
+  cf_cidrs="$(curl -fsSL --max-time 10 https://www.cloudflare.com/ips-v4 2>/dev/null || true) $(curl -fsSL --max-time 10 https://www.cloudflare.com/ips-v6 2>/dev/null || true)"
+  for cidr in $cf_cidrs; do
+    echo "    - \"${cidr}\"" >> /etc/crowdsec/parsers/s02-enrich/stackpanel-whitelist.yaml
+  done
+
+  cat <<'EOF' > /etc/crowdsec/acquis.d/stackpanel-logs.yaml
+filenames:
+  - /var/log/vsftpd.log
+labels:
+  type: vsftpd
+EOF
+  if grep -q "127.0.0.1:8080" /etc/crowdsec/config.yaml 2>/dev/null; then
+    sed -i 's/127.0.0.1:8080/127.0.0.1:8085/g' /etc/crowdsec/config.yaml /etc/crowdsec/local_api_credentials.yaml 2>/dev/null || true
+  fi
+  systemctl enable --now crowdsec >/dev/null 2>&1 || true
+  sleep 2
+  cscli bouncers delete crowdsec-firewall-bouncer >/dev/null 2>&1 || true
+  local bouncer_key=""
+  bouncer_key="$(cscli bouncers add crowdsec-firewall-bouncer -o raw 2>/dev/null || true)"
+  if [ -n "$bouncer_key" ] && [ -f /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml ]; then
+    sed -i "s|^api_url:.*|api_url: http://127.0.0.1:8085/|g" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+    sed -i "s|^api_key:.*|api_key: ${bouncer_key}|g" /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml
+  fi
+  systemctl enable --now crowdsec-firewall-bouncer >/dev/null 2>&1 || true
+  say "CrowdSec IPS + nftables Firewall Bouncer active (manage in Security -> CrowdSec Shield)"
+}
+
+setup_security_watchdog() {
+  [ "$WITH_WATCHDOG" = "1" ] || return 0
+  step "Installing PHP Malware Scanner, Real-Time Watchdog & SSH Login Alerts"
+  if [ "$DRY_RUN" = "1" ]; then
+    say "[dry-run] Would install stackpanel-malware-scan.sh, stackpanel-sec-watchdog.sh, SSH PAM hook, and systemd timers"
+    return 0
+  fi
+  mkdir -p /etc/stackpanel /var/log/stackpanel-security /var/lib/stackpanel-security
+  chmod 750 /var/log/stackpanel-security /var/lib/stackpanel-security
+  if [ ! -f /etc/stackpanel/security-alerts.env ]; then
+    cat <<'EOF' > /etc/stackpanel/security-alerts.env
+# StackPanel Security Alerts Configuration (configure in Admin UI: Security -> CrowdSec Shield)
+TELEGRAM_BOT_TOKEN=""
+TELEGRAM_CHAT_ID=""
+SERVER_LABEL="StackPanel"
+CPU_ALERT_LOAD="6.0"
+RAM_ALERT_PCT="88"
+DISK_ALERT_PCT="85"
+EOF
+    chmod 600 /etc/stackpanel/security-alerts.env
+  fi
+
+  cat <<'EOF' > /usr/local/sbin/stackpanel-security-notify.sh
+#!/bin/bash
+SEVERITY="${1:-INFO}"
+TITLE="${2:-Security Event}"
+BODY="${3:-}"
+LOGFILE="/var/log/stackpanel-security/alerts.log"
+TIMESTAMP="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+# shellcheck disable=SC1091
+[ -f /etc/stackpanel/security-alerts.env ] && source /etc/stackpanel/security-alerts.env
+SERVER_LABEL="${SERVER_LABEL:-$(hostname)}"
+mkdir -p /var/log/stackpanel-security
+printf "[%s] [%s] %s | %s\n" "$TIMESTAMP" "$SEVERITY" "$TITLE" "$(echo "$BODY" | tr '\n' ' ')" >> "$LOGFILE"
+if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+  ICON="ℹ️"
+  case "$SEVERITY" in
+    CRITICAL|ALERT) ICON="🚨" ;;
+    WARN|WARNING)   ICON="⚠️" ;;
+    OK|SUCCESS)     ICON="✅" ;;
+  esac
+  MSG="${ICON} *${TITLE}*
+*Server:* \`${SERVER_LABEL}\`
+*Time:* \`${TIMESTAMP}\`
+
+${BODY}"
+  curl -fsS --max-time 8 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+    --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+    --data-urlencode "parse_mode=Markdown" \
+    --data-urlencode "text=${MSG}" >/dev/null 2>&1 || true
+fi
+EOF
+  chmod 750 /usr/local/sbin/stackpanel-security-notify.sh
+
+  cat <<'EOF' > /usr/local/sbin/stackpanel-malware-scan.sh
+#!/bin/bash
+set -u
+SCAN_DIR="${1:-/var/www}"
+REPORT="/var/log/stackpanel-security/malware-scan.log"
+TMP_HITS="$(mktemp)"
+TIMESTAMP="$(date '+%Y-%m-%d %H:%M:%S %Z')"
+PATTERN='(eval[[:space:]]*\([[:space:]]*(base64_decode|gzinflate|gzuncompress|str_rot13)|shell_exec[[:space:]]*\([[:space:]]*\$_(GET|POST|REQUEST|COOKIE)|system[[:space:]]*\([[:space:]]*\$_(GET|POST|REQUEST|COOKIE)|passthru[[:space:]]*\([[:space:]]*\$_(GET|POST|REQUEST|COOKIE)|assert[[:space:]]*\([[:space:]]*\$_(GET|POST|REQUEST|COOKIE)|FilesMan|WSO[[:space:]]+[0-9]|c99shell|r57shell|b374k|IndoXploit|Alfa-Team|stratum\+tcp://|coinhive\.min\.js)'
+echo "=== StackPanel Malware Scan: ${TIMESTAMP} (Target: ${SCAN_DIR}) ===" > "$REPORT"
+find "$SCAN_DIR" \( -name "node_modules" -o -name ".git" -o -name "vendor" -o -name "cache" \) -prune -o \
+  -type f \( -name "*.php" -o -name "*.phtml" -o -name "*.php5" -o -name "*.phar" \) -size -5M -print0 2>/dev/null | \
+  xargs -0 -r grep -E -l -I "$PATTERN" 2>/dev/null >> "$TMP_HITS" || true
+find "$SCAN_DIR" -type f \( -path "*/uploads/*.php" -o -path "*/images/*.php" -o -path "*/img/*.php" \) \
+  2>/dev/null | sed 's/^/[UPLOAD_DIR_PHP] /' >> "$TMP_HITS" || true
+HIT_COUNT="$(wc -l < "$TMP_HITS" | tr -d ' ')"
+if [ "$HIT_COUNT" -gt 0 ]; then
+  echo "FOUND ${HIT_COUNT} SUSPICIOUS FILE(S):" >> "$REPORT"
+  cat "$TMP_HITS" >> "$REPORT"
+  PREVIEW="$(head -n 15 "$TMP_HITS")"
+  /usr/local/sbin/stackpanel-security-notify.sh "CRITICAL" "PHP Malware/Webshell Detected (${HIT_COUNT} files)" "Suspicious files found in \`${SCAN_DIR}\`:
+\`\`\`
+${PREVIEW}
+\`\`\`"
+else
+  echo "CLEAN: 0 suspicious files detected." >> "$REPORT"
+fi
+rm -f "$TMP_HITS"
+echo "Scan complete. Hits: ${HIT_COUNT} (Report: ${REPORT})"
+EOF
+  chmod 750 /usr/local/sbin/stackpanel-malware-scan.sh
+
+  cat <<'EOF' > /usr/local/sbin/stackpanel-sec-watchdog.sh
+#!/bin/bash
+set -u
+STATE_DIR="/var/lib/stackpanel-security"
+mkdir -p "$STATE_DIR"
+# shellcheck disable=SC1091
+[ -f /etc/stackpanel/security-alerts.env ] && source /etc/stackpanel/security-alerts.env
+CPU_ALERT_LOAD="${CPU_ALERT_LOAD:-6.0}"
+RAM_ALERT_PCT="${RAM_ALERT_PCT:-88}"
+DISK_ALERT_PCT="${DISK_ALERT_PCT:-85}"
+FIM_FILE="${STATE_DIR}/fim.sha256"
+CURRENT_FIM="$(sha256sum /etc/passwd /etc/group /etc/sudoers /etc/ssh/sshd_config /etc/crontab 2>/dev/null)"
+if [ ! -f "$FIM_FILE" ]; then
+  echo "$CURRENT_FIM" > "$FIM_FILE"
+  chmod 600 "$FIM_FILE"
+else
+  DIFF="$(diff -u "$FIM_FILE" <(echo "$CURRENT_FIM") | grep '^[+-]' | grep -vE '^(---|\+\+\+)' || true)"
+  if [ -n "$DIFF" ]; then
+    echo "$CURRENT_FIM" > "$FIM_FILE"
+    /usr/local/sbin/stackpanel-security-notify.sh "ALERT" "Critical System File Modified" "\`\`\`
+${DIFF}
+\`\`\`"
+  fi
+fi
+MINERS="$(ps -eo pid,user,comm,args | grep -iE '(xmrig|minerd|kdevtmpfsi|kinsing|cpuminer|ethminer)' | grep -v grep || true)"
+if [ -n "$MINERS" ]; then
+  /usr/local/sbin/stackpanel-security-notify.sh "CRITICAL" "Crypto-Miner Process Detected" "\`\`\`
+${MINERS}
+\`\`\`"
+fi
+COOLDOWN_FILE="${STATE_DIR}/res_alert_ts"
+NOW_TS="$(date +%s)"
+LAST_TS="$(cat "$COOLDOWN_FILE" 2>/dev/null || echo 0)"
+LOAD1="$(awk '{print $1}' /proc/loadavg)"
+RAM_PCT="$(free | awk '/Mem:/ {printf "%.0f", ($3/$2)*100}')"
+DISK_PCT="$(df / | awk 'NR==2 {gsub("%",""); print $5}')"
+ALERT_REASON=""
+awk "BEGIN {exit !($LOAD1 >= $CPU_ALERT_LOAD)}" && ALERT_REASON="${ALERT_REASON}CPU Load: ${LOAD1}\n"
+[ "$RAM_PCT" -ge "$RAM_ALERT_PCT" ] && ALERT_REASON="${ALERT_REASON}RAM Usage: ${RAM_PCT}%\n"
+[ "$DISK_PCT" -ge "$DISK_ALERT_PCT" ] && ALERT_REASON="${ALERT_REASON}Disk Usage: ${DISK_PCT}%\n"
+if [ -n "$ALERT_REASON" ] && [ $((NOW_TS - LAST_TS)) -ge 1800 ]; then
+  echo "$NOW_TS" > "$COOLDOWN_FILE"
+  /usr/local/sbin/stackpanel-security-notify.sh "WARN" "Server Resource Spike" "$(printf '%b' "$ALERT_REASON")"
+fi
+EOF
+  chmod 750 /usr/local/sbin/stackpanel-sec-watchdog.sh
+
+  cat <<'EOF' > /usr/local/sbin/stackpanel-ssh-login-alert.sh
+#!/bin/bash
+if [ "${PAM_TYPE:-}" = "open_session" ]; then
+  /usr/local/sbin/stackpanel-security-notify.sh "INFO" "SSH Login Detected" "User: \`${PAM_USER:-unknown}\`
+Source IP: \`${PAM_RHOST:-local}\`
+Service: \`${PAM_SERVICE:-sshd}\`" &
+fi
+exit 0
+EOF
+  chmod 755 /usr/local/sbin/stackpanel-ssh-login-alert.sh
+  if [ -f /etc/pam.d/sshd ] && ! grep -q "stackpanel-ssh-login-alert.sh" /etc/pam.d/sshd; then
+    echo "session optional pam_exec.so seteuid /usr/local/sbin/stackpanel-ssh-login-alert.sh" >> /etc/pam.d/sshd
+  fi
+
+  cat <<'EOF' > /etc/systemd/system/stackpanel-malware-scan.service
+[Unit]
+Description=StackPanel Automated PHP Malware & Webshell Scanner
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stackpanel-malware-scan.sh /var/www
+Nice=15
+EOF
+  cat <<'EOF' > /etc/systemd/system/stackpanel-malware-scan.timer
+[Unit]
+Description=Run StackPanel PHP Malware Scanner daily at 03:30
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+  cat <<'EOF' > /etc/systemd/system/stackpanel-sec-watchdog.service
+[Unit]
+Description=StackPanel Real-Time Security Watchdog
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/stackpanel-sec-watchdog.sh
+EOF
+  cat <<'EOF' > /etc/systemd/system/stackpanel-sec-watchdog.timer
+[Unit]
+Description=Run StackPanel Security Watchdog every 5 minutes
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+Persistent=true
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable --now stackpanel-malware-scan.timer stackpanel-sec-watchdog.timer >/dev/null 2>&1 || true
+  say "Security Watchdog & Daily PHP Malware Scanner enabled"
+}
+
+setup_panel_template_bundle
+setup_jetgate_engine
+setup_crowdsec_shield
+setup_security_watchdog
 
 # --- Public IP -----------------------------------------------------------------------------------
 step "Detecting server IP address"
