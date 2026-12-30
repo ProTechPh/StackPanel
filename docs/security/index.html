@@ -41,9 +41,12 @@
         <table>
           <thead><tr><th>Security Layer</th><th>Built-In Protection</th></tr></thead>
           <tbody>
-            <tr><td><strong>Brute-Force Defence</strong></td><td>Fail2ban bans SSH &amp; panel attackers automatically; firewall controls; separated Admin (:2087) and User (:2083) ports.</td></tr>
-            <tr><td><strong>Antivirus &amp; Malware</strong></td><td>ClamAV malware scanning for websites and server files with in-panel virus definition updates.</td></tr>
-            <tr><td><strong>Account Security</strong></td><td>Two-Factor Authentication (2FA) for every role, Argon2id password hashing, plaintext never stored.</td></tr>
+            <tr><td><strong>JetGate OWASP WAF</strong></td><td>Per-website OWASP CRS 4.32.0 WAF (Block/Detect/Off), per-IP rate limiting, CIDR blocklist, path exemptions, and live TLS/HTTP3 certificate management.</td></tr>
+            <tr><td><strong>CrowdSec IPS &amp; Bouncer</strong></td><td>Collaborative Intrusion Prevention synced to kernel <code>nftables</code> (15,000+ global attacker blocklist) with built-in free 1-click Ban/Unban in Admin UI.</td></tr>
+            <tr><td><strong>Malware &amp; Webshell Scanner</strong></td><td>Automated daily PHP webshell/malware scanner over <code>/var/www</code> + ClamAV antivirus with instant Telegram &amp; Admin UI reporting.</td></tr>
+            <tr><td><strong>Real-Time Watchdog &amp; SSH Alerts</strong></td><td>Instant PAM SSH login alerts, critical system file integrity monitoring (FIM), crypto-miner detection, and resource spike notifications via Telegram.</td></tr>
+            <tr><td><strong>Brute-Force Defence</strong></td><td>Fail2ban + CrowdSec ban SSH, FTP &amp; panel attackers automatically; UFW Cloudflare-origin lockdown; separated Admin (:2087) and User (:2083) ports.</td></tr>
+            <tr><td><strong>Account Security</strong></td><td>Two-Factor Authentication (2FA), 6-digit Email OTP password recovery, Argon2id password hashing, plaintext never stored.</td></tr>
             <tr><td><strong>Tenant Isolation</strong></td><td>Strict API-level RBAC keeps Admin, Reseller, and Customer resources completely isolated.</td></tr>
             <tr><td><strong>Audit Everything</strong></td><td>Full audit log and login history for account changes, Login-as-User actions, and security events.</td></tr>
             <tr><td><strong>Transport &amp; Mail Encryption</strong></td><td>Free Let's Encrypt SSL for panel, websites, and Docker apps; DKIM, SPF, and DMARC for email.</td></tr>
@@ -63,7 +66,7 @@
   <footer>
     <div class="container">
       <div class="foot-row">
-        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon.svg" alt="StackPanel" /><span>StackPanel — Web Control · v1.2.8</span></div>
+        <div class="foot-brand"><img src="../assets/website-logo/stackpanel-icon.svg" alt="StackPanel" /><span>StackPanel — Web Control · v1.4.0</span></div>
         <div class="foot-links">
           <a href="../">Home</a><a href="../features/">Features</a><a href="../install/">Install</a><a href="../docs/">Docs</a><a href="../download/">Download</a><a href="../contact/">Contact</a>
         </div>
