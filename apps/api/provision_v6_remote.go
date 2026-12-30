@@ -533,18 +533,35 @@ func extractPluginZip(zipBytes []byte) (map[string][]byte, error) {
 // leaves a half-written plugin. Caller must hold v6Mu and must already
 // have checked that the slug is not installed.
 func writePluginFiles(slug string, files map[string][]byte) (string, error) {
+	safeSlug, err := safeSingleSegment(slug)
+	if err != nil {
+		return "", fmt.Errorf("invalid plugin slug: %w", err)
+	}
 	base := pluginDir()
 	if err := os.MkdirAll(base, 0o750); err != nil {
 		return "", err
 	}
-	dest := filepath.Join(base, slug)
-	tmp, err := os.MkdirTemp(base, ".install-"+slug+"-")
+	dest, err := safeJoinUnder(base, safeSlug)
+	if err != nil {
+		return "", err
+	}
+	tmp, err := os.MkdirTemp(base, ".install-plugin-")
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(tmp)
 	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(tmp, name), data, 0o644); err != nil {
+		if strings.Contains(name, "..") {
+			return "", fmt.Errorf("unsafe plugin file path %q", name)
+		}
+		target, err := safeJoinUnder(tmp, name)
+		if err != nil {
+			return "", err
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(target, data, 0o644); err != nil {
 			return "", err
 		}
 	}

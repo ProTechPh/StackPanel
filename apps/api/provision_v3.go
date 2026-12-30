@@ -298,13 +298,19 @@ func (p *Provisioner) SetPHPInfo(domain string, on bool) error {
 // --- Logs & usage ---
 
 func (p *Provisioner) TailLog(domain, kind string, lines int) (string, error) {
+	if !validDomain(domain) {
+		return "", fmt.Errorf("invalid domain")
+	}
 	if kind != "access" && kind != "error" {
 		return "", fmt.Errorf("log type must be access or error")
 	}
 	if lines < 1 || lines > 1000 {
 		lines = 200
 	}
-	path := filepath.Join(p.siteDir(domain), "logs", kind+".log")
+	path, err := safeJoinUnder(p.siteDir(domain), "logs", kind+".log")
+	if err != nil {
+		return "", err
+	}
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return "(no log file yet — visit the website first)", nil

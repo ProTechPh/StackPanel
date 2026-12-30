@@ -555,7 +555,19 @@ func (a *app) checkUptimeOne(ctx context.Context, check Resource) {
 	err := validateOutboundURL(target, allowPrivateOutbound())
 	var req *http.Request
 	if err == nil {
-		req, err = http.NewRequestWithContext(cctx, http.MethodGet, target, nil)
+		var parsed *url.URL
+		parsed, err = url.Parse(target)
+		if err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != "" {
+			safeURL := (&url.URL{
+				Scheme:   parsed.Scheme,
+				Host:     parsed.Host,
+				Path:     parsed.Path,
+				RawQuery: parsed.RawQuery,
+			}).String()
+			req, err = http.NewRequestWithContext(cctx, http.MethodGet, safeURL, nil)
+		} else if err == nil {
+			err = fmt.Errorf("invalid uptime check URL")
+		}
 	}
 	status, code, detail := "down", 0, ""
 	start := time.Now()

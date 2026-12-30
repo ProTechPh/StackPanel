@@ -91,6 +91,19 @@ func (p *Provisioner) validateWorkerWorkingDir(dir string, mustExist bool) (stri
 		return "", fmt.Errorf("working_dir must be an absolute path under the web root (%s), the app root (%s) or STACK_WORKER_ROOTS", p.cfg.WebRoot, p.v6().AppRoot)
 	}
 	clean := filepath.Clean(dir)
+	// First check containment on the cleaned path BEFORE touching the filesystem
+	// (prevents probing arbitrary paths outside allowed roots).
+	matchedRoot := ""
+	for _, root := range p.workerRoots() {
+		rootClean := filepath.Clean(root)
+		if rel, err := filepath.Rel(rootClean, clean); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel) {
+			matchedRoot = rootClean
+			break
+		}
+	}
+	if matchedRoot == "" {
+		return "", fmt.Errorf("working_dir %s is outside the allowed roots (web root %s, app root %s, STACK_WORKER_ROOTS)", clean, p.cfg.WebRoot, p.v6().AppRoot)
+	}
 	resolved := clean
 	if r, err := filepath.EvalSymlinks(clean); err == nil {
 		resolved = r
@@ -107,9 +120,7 @@ func (p *Provisioner) validateWorkerWorkingDir(dir string, mustExist bool) (stri
 		if r, err := filepath.EvalSymlinks(rootClean); err == nil {
 			rootClean = r
 		}
-		// Strictly under a root: the root itself would give the unit
-		// write access to every site/app (ReadWritePaths).
-		if strings.HasPrefix(resolved, rootClean+string(os.PathSeparator)) {
+		if rel, err := filepath.Rel(rootClean, resolved); err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel) {
 			return resolved, nil
 		}
 	}

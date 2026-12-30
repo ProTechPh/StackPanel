@@ -1,5 +1,55 @@
 # Changelog
 
+## v1.5.0 — 2026-12-30 — JetGate Edge Suite, CrowdSec Security Shield & Auto-Installer
+- **JetGate Edge Suite (per-website):** Full integration for JetGate
+  (`jetgate.io`) with OWASP CRS 4.32.0 WAF (`Block` / `Detect Only` /
+  `Off`, enabled by default on new websites), per-IP rate limiting,
+  IPv4/IPv6/CIDR blocklist, per-path WAF exemptions, Edge Cache with
+  customizable TTL & 1-click live cache purge (`jetgate purge`),
+  multi-backend Load Balancer (`round_robin`, `least_conn`, `ip_hash`,
+  weights, failover) with health status, and live TLS/HTTP3 Certificate
+  Manager — all protected by pre-reload `jetgate check` validation and
+  automatic rollback on failure.
+- **Built-in CrowdSec Security Shield (Admin UI):** Zero-RAM-overhead
+  self-hosted IPS dashboard under `Security → CrowdSec Shield` with live
+  `crowdsec` + `nftables` firewall bouncer status, global community
+  blocklist count (15,000+ attacker IPs), recent attacks feed, and free
+  1-click manual Ban/Unban (with loopback, LAN, and Tailscale lockout
+  protection).
+- **Automated PHP Malware Scanner & Real-Time Telegram Watchdog:**
+  Daily scheduled + on-demand PHP webshell/malware scanner over
+  `/var/www`, 5-minute security watchdog (critical system file integrity
+  monitoring, service health, crypto-miner detection, CPU/RAM/Disk
+  spikes), instant SSH login PAM alerts, and root-only Telegram Bot
+  Token / Chat ID settings managed right from the Admin UI
+  (`/etc/stackpanel/security-alerts.env`, `chmod 600`).
+- **Auto-Installer (`apps/installer/install.sh` + `docs/release/install.sh`):**
+  Fresh installs now automatically provision JetGate (`--with-jetgate`),
+  CrowdSec IPS + `nftables` bouncer with Cloudflare/LAN/Tailscale
+  whitelist (`--with-crowdsec`), PHP Malware Scanner & Watchdog timers
+  (`--with-watchdog`), and the built-in 1-click Panel Template bundle
+  (with `--without-*` opt-out flags and offline-safe fallbacks).
+- **Hosting, Billing & Account Upgrades:**
+  - Forgot Password 6-digit Email OTP recovery flow.
+  - Built-in 1-click plug-and-play Panel Template installer
+    (`templates/panel-template/`).
+  - Auto-FTPS account provisioning on website creation with dynamic FTP
+    host derivation.
+  - Branded free wildcard subdomains, Name.com registrar integration,
+    and Reseller profit withdrawals.
+  - PHP 8.1 – 8.6 Manager support (including Ubuntu 26.04 LTS `sury`
+    repo handling and skipping deprecated `opcache` package on PHP 8.5+).
+  - Per-project Analytics race-condition isolation fix.
+- **Security Hardening & CodeQL:** Resolved 16 Critical & High CodeQL
+  alerts (command injection binary allowlist in `runV6`, SSRF URL
+  sanitization in OIDC JWKS & Uptime checks, DOM XSS `href` sanitization
+  in `AccessRow`, 8× path-injection containment via `safeJoinUnder`, and
+  4× ZipSlip guards) plus all pending Dependabot Go, npm, and GitHub
+  Actions updates.
+- **Branding, Docs & GitHub Pages:** Updated GitHub Pages (`docs/`),
+  `README.md`, `install-command-builder.jpg`, and 20 PNG/ICO logos and
+  favicons to the monochrome StackPanel brand.
+
 ## v1.2.9 — 2026-12-22
 - Installer: Dovecot 2.4 configuration syntax for Ubuntu 26.04 (mail
   server starts again; the panel detects the Dovecot version and writes

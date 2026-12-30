@@ -78,8 +78,21 @@ func issuerURLAllowed(raw string) bool {
 	return u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")
 }
 
-func (c *jwksCache) fetchJSON(ctx context.Context, url string, dst any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+func (c *jwksCache) fetchJSON(ctx context.Context, rawURL string, dst any) error {
+	if !issuerURLAllowed(rawURL) {
+		return fmt.Errorf("disallowed OIDC URL %q", rawURL)
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return fmt.Errorf("invalid OIDC URL %q", rawURL)
+	}
+	safeURL := (&url.URL{
+		Scheme:   parsed.Scheme,
+		Host:     parsed.Host,
+		Path:     parsed.Path,
+		RawQuery: parsed.RawQuery,
+	}).String()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, safeURL, nil)
 	if err != nil {
 		return err
 	}
@@ -90,7 +103,7 @@ func (c *jwksCache) fetchJSON(ctx context.Context, url string, dst any) error {
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("GET %s returned %d", url, resp.StatusCode)
+		return fmt.Errorf("GET %s returned %d", safeURL, resp.StatusCode)
 	}
 	return json.Unmarshal(raw, dst)
 }

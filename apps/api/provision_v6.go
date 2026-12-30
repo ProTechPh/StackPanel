@@ -83,9 +83,27 @@ func (p *Provisioner) v6() v6Config {
 // longer timeout for clone/build/upload. Args must never contain secrets
 // (they are echoed in errors, like p.run).
 func (p *Provisioner) runV6(ctx context.Context, dir string, extraEnv []string, stdin, name string, args ...string) (string, error) {
+	cfg := p.v6()
+	allowed := map[string]string{
+		cfg.NodeBin: cfg.NodeBin, cfg.NpmBin: cfg.NpmBin, cfg.PythonBin: cfg.PythonBin,
+		cfg.RubyBin: cfg.RubyBin, cfg.BundleBin: cfg.BundleBin, cfg.GoBin: cfg.GoBin,
+		cfg.BunBin: cfg.BunBin, cfg.PHPBin: cfg.PHPBin, cfg.ComposerBin: cfg.ComposerBin,
+		cfg.GitBin: cfg.GitBin, cfg.RedisCliBin: cfg.RedisCliBin, cfg.OpensslBin: cfg.OpensslBin,
+		cfg.RcloneBin: cfg.RcloneBin, cfg.AwsBin: cfg.AwsBin,
+		"pip": "pip", "pip3": "pip3", "npm": "npm", "npx": "npx", "node": "node",
+		"python3": "python3", "go": "go", "composer": "composer", "bundle": "bundle", "git": "git",
+	}
+	bin := strings.TrimSpace(name)
+	resolvedBin, ok := allowed[bin]
+	if !ok {
+		resolvedBin, ok = allowed[filepath.Base(bin)]
+	}
+	if !ok || strings.ContainsAny(resolvedBin, " \t\r\n;|&$`") {
+		return "", fmt.Errorf("refusing to execute non-allowlisted binary %q", bin)
+	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, name, args...)
+	cmd := exec.CommandContext(cctx, resolvedBin, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}

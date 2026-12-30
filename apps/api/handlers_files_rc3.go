@@ -801,6 +801,10 @@ func (a *app) handleUnzipFile(w http.ResponseWriter, r *http.Request) {
 		if entry.Name == "./" || entry.Name == "." {
 			continue
 		}
+		if strings.Contains(entry.Name, "..") {
+			writeFileOpError(w, r, fmt.Errorf("%w: unsafe zip entry path", errFileValidation))
+			return
+		}
 		clean, err := validateZipEntryName(entry.Name)
 		if err != nil {
 			writeFileOpError(w, r, err)

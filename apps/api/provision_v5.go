@@ -398,11 +398,11 @@ func extractZipInto(zipPath, dest, stripPrefix string) error {
 				continue
 			}
 		}
-		if name == "" {
+		if name == "" || strings.Contains(name, "..") {
 			continue
 		}
-		target := filepath.Join(cleanDest, name)
-		if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(os.PathSeparator)) {
+		target, err := safeJoinUnder(cleanDest, name)
+		if err != nil {
 			continue // zip-slip entry: skip it, never write outside docroot
 		}
 		if f.FileInfo().IsDir() {
@@ -468,11 +468,11 @@ func extractTarGzInto(tarPath, dest string) error {
 			return err
 		}
 		parts := strings.SplitN(strings.TrimPrefix(hdr.Name, "./"), "/", 2)
-		if len(parts) < 2 || parts[1] == "" {
+		if len(parts) < 2 || parts[1] == "" || strings.Contains(parts[1], "..") {
 			continue
 		}
-		target := filepath.Join(cleanDest, parts[1])
-		if target != cleanDest && !strings.HasPrefix(target, cleanDest+string(os.PathSeparator)) {
+		target, err := safeJoinUnder(cleanDest, parts[1])
+		if err != nil {
 			continue
 		}
 		if hdr.Typeflag == tar.TypeDir {
