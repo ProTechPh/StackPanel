@@ -412,7 +412,15 @@ export function FreeSubdomainsPanel({
           ? `${(config?.server_ip ?? "203.0.113.10").replace(/\./g, "-")}.traefik.me`
           : `${(config?.server_ip ?? "203.0.113.10").replace(/\./g, "-")}.${provider}.io`;
 
-  const dnsRecord = `*.${previewSuffix}  CNAME  server.astrixstudio.tech (Proxied)`;
+  const serverCnameHost = (() => {
+    const h = typeof window !== "undefined" ? window.location.hostname : "";
+    const parts = h.split(".");
+    if (parts.length >= 3 && (parts[0] === "panel" || parts[0] === "users" || parts[0] === "app")) {
+      return `server.${parts.slice(1).join(".")}`;
+    }
+    return h && h !== "localhost" && h !== "127.0.0.1" ? h : "server.yourdomain.com";
+  })();
+  const dnsRecord = `*.${previewSuffix}  CNAME  ${serverCnameHost} (Proxied)`;
 
   const copyDns = async () => {
     try {
@@ -581,7 +589,7 @@ export function FreeSubdomainsPanel({
                   required
                   value={baseDomain}
                   onChange={(e) => setBaseDomain(e.target.value)}
-                  placeholder="astrixtech.eu.cc, stackpanel.eu.cc, protech.eu.cc"
+                  placeholder="sites.yourdomain.com, apps.yourdomain.com"
                   className={`${inputCls} font-mono`}
                 />
                 <span className={`mt-1 block ${noteCls}`}>

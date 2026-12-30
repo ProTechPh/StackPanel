@@ -948,7 +948,7 @@ export function FtpPage({ websites, demo }: { websites: Website[]; demo: boolean
   };
   const ftpHost = (() => {
     const h = typeof window !== "undefined" ? window.location.hostname : "";
-    if (!h || h === "localhost" || h === "127.0.0.1") return "ftp.astrixstudio.tech";
+    if (!h || h === "localhost" || h === "127.0.0.1") return "ftp.yourdomain.com";
     const parts = h.split(".");
     if (parts.length >= 3 && (parts[0] === "panel" || parts[0] === "users" || parts[0] === "app")) {
       return `ftp.${parts.slice(1).join(".")}`;
