@@ -81,7 +81,17 @@ function AccessRow({ label, value, href, mono = false, secret = false }: {
   label: string; value?: string; href?: string; mono?: boolean; secret?: boolean;
 }) {
   if (!value) return null;
-  const safeHref = href && /^https?:\/\//i.test(href.trim()) ? href.trim() : undefined;
+  let safeHref: string | undefined;
+  if (href) {
+    try {
+      const parsed = new URL(href.trim());
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        safeHref = parsed.href;
+      }
+    } catch {
+      safeHref = undefined;
+    }
+  }
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-slate-900/5 py-2 last:border-0 dark:border-white/5">
       <span className="w-[150px] shrink-0 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">{label}</span>

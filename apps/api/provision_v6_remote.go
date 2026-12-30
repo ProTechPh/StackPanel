@@ -545,7 +545,7 @@ func writePluginFiles(slug string, files map[string][]byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	tmp, err := os.MkdirTemp(base, ".install-"+safeSlug+"-")
+	tmp, err := os.MkdirTemp(base, ".install-plugin-")
 	if err != nil {
 		return "", err
 	}

@@ -84,23 +84,26 @@ func (p *Provisioner) v6() v6Config {
 // (they are echoed in errors, like p.run).
 func (p *Provisioner) runV6(ctx context.Context, dir string, extraEnv []string, stdin, name string, args ...string) (string, error) {
 	cfg := p.v6()
-	allowed := map[string]bool{
-		cfg.NodeBin: true, cfg.NpmBin: true, cfg.PythonBin: true,
-		cfg.RubyBin: true, cfg.BundleBin: true, cfg.GoBin: true,
-		cfg.BunBin: true, cfg.PHPBin: true, cfg.ComposerBin: true,
-		cfg.GitBin: true, cfg.RedisCliBin: true, cfg.OpensslBin: true,
-		cfg.RcloneBin: true, cfg.AwsBin: true,
-		"pip": true, "pip3": true, "npm": true, "npx": true, "node": true,
-		"python3": true, "go": true, "composer": true, "bundle": true, "git": true,
+	allowed := map[string]string{
+		cfg.NodeBin: cfg.NodeBin, cfg.NpmBin: cfg.NpmBin, cfg.PythonBin: cfg.PythonBin,
+		cfg.RubyBin: cfg.RubyBin, cfg.BundleBin: cfg.BundleBin, cfg.GoBin: cfg.GoBin,
+		cfg.BunBin: cfg.BunBin, cfg.PHPBin: cfg.PHPBin, cfg.ComposerBin: cfg.ComposerBin,
+		cfg.GitBin: cfg.GitBin, cfg.RedisCliBin: cfg.RedisCliBin, cfg.OpensslBin: cfg.OpensslBin,
+		cfg.RcloneBin: cfg.RcloneBin, cfg.AwsBin: cfg.AwsBin,
+		"pip": "pip", "pip3": "pip3", "npm": "npm", "npx": "npx", "node": "node",
+		"python3": "python3", "go": "go", "composer": "composer", "bundle": "bundle", "git": "git",
 	}
 	bin := strings.TrimSpace(name)
-	base := filepath.Base(bin)
-	if bin == "" || strings.ContainsAny(bin, " \t\r\n;|&$`") || (!allowed[bin] && !allowed[base]) {
+	resolvedBin, ok := allowed[bin]
+	if !ok {
+		resolvedBin, ok = allowed[filepath.Base(bin)]
+	}
+	if !ok || strings.ContainsAny(resolvedBin, " \t\r\n;|&$`") {
 		return "", fmt.Errorf("refusing to execute non-allowlisted binary %q", bin)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, bin, args...)
+	cmd := exec.CommandContext(cctx, resolvedBin, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
