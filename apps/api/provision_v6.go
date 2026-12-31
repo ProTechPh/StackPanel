@@ -509,6 +509,16 @@ func (p *Provisioner) appVhost(spec AppSpec) string {
 		}
 	}
 	extraBlock := maintBlock + rulesBlock.String() + nginxRateLimitSnippet(spec.RateLimit)
+	sslBlock := ""
+	if !p.cfg.SkipServiceOps {
+		const certPath = "/etc/stackpanel/panel-tls/fullchain.pem"
+		const keyPath = "/etc/stackpanel/panel-tls/privkey.pem"
+		if _, err1 := os.Stat(certPath); err1 == nil {
+			if _, err2 := os.Stat(keyPath); err2 == nil {
+				sslBlock = "\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    ssl_certificate " + certPath + ";\n    ssl_certificate_key " + keyPath + ";"
+			}
+		}
+	}
 	if spec.Runtime == "static" {
 		root := filepath.Join(p.appDir(spec.Slug), "current")
 		if rd := sanitizeRelativeDir(spec.RootDir); rd != "" {
@@ -527,7 +537,7 @@ func (p *Provisioner) appVhost(spec AppSpec) string {
 		return fmt.Sprintf(`# Managed by StackPanel — do not edit manually. Static/SPA app vhost.
 server {
     listen 80;
-    listen [::]:80;
+    listen [::]:80;%s
     server_name %s;
     root %s;
     index index.html index.htm;
@@ -539,12 +549,12 @@ server {
         try_files $uri $uri/ /index.html;
     }
 }
-`, serverNames, root, logs, logFmt, logs, extraBlock)
+`, sslBlock, serverNames, root, logs, logFmt, logs, extraBlock)
 	}
 	return fmt.Sprintf(`# Managed by StackPanel — do not edit manually. Reverse proxy to the %s app.
 server {
     listen 80;
-    listen [::]:80;
+    listen [::]:80;%s
     server_name %s;
     access_log %s/access.log%s;
     error_log %s/error.log;
@@ -562,7 +572,7 @@ server {
         proxy_read_timeout 120s;
     }
 }
-`, spec.Runtime, serverNames, logs, logFmt, logs, extraBlock, spec.Port)
+`, spec.Runtime, sslBlock, serverNames, logs, logFmt, logs, extraBlock, spec.Port)
 }
 
 // ProvisionApp creates the app directory layout, systemd unit and nginx
