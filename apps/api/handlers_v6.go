@@ -607,6 +607,8 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 		BuildPreset    string            `json:"build_preset"`
 		RepoURL        string            `json:"repo_url"`
 		Branch         string            `json:"branch"`
+		RootDir        string            `json:"root_dir"`
+		OutputDir      string            `json:"output_dir"`
 		Env            map[string]string `json:"env"`
 		CPUPercent     int               `json:"cpu_percent"`
 		MemoryMB       int               `json:"memory_mb"`
@@ -710,9 +712,12 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	status, provisioning := "demo", "skipped (demo mode): record only, no systemd unit or vhost created"
 	appDir, unit := "", "stackpanel-app-"+slug+".service"
+	rootDir := sanitizeRelativeDir(body.RootDir)
+	outputDir := sanitizeRelativeDir(body.OutputDir)
 	if a.prov != nil {
 		spec := appSpecFromFields(slug, body.Name, body.Domain, body.Runtime, body.Port, preset.ID, body.Env)
 		spec.CPUPercent, spec.MemoryMB, spec.TasksMax = cpuLim, memLim, tasksLim
+		spec.RootDir, spec.OutputDir = rootDir, outputDir
 		if err := a.prov.ProvisionApp(r.Context(), spec); err != nil {
 			a.job(orgForCreate(actor, body.OrganizationID), "app.create", body.Domain, "failed", err.Error())
 			writeError(w, r, http.StatusBadGateway, "provision_failed", err.Error())
@@ -728,6 +733,7 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 			"name": body.Name, "slug": slug, "domain": body.Domain, "runtime": body.Runtime,
 			"framework": body.Framework, "port": body.Port, "start_preset": preset.ID, "start_command": preset.Label,
 			"build_preset": body.BuildPreset, "repo_url": body.RepoURL, "branch": body.Branch,
+			"root_dir": rootDir, "output_dir": outputDir,
 			"webhook_token": webhookToken,
 			"env_keys": sortedKeys(body.Env), "env_secret_encrypted": envEncrypted,
 			"status": status, "provisioning": provisioning, "app_dir": appDir, "unit": unit,

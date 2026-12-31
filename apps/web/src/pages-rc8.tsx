@@ -3606,6 +3606,8 @@ function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
   const [domain, setDomain] = useState("");
   const [runtime, setRuntime] = useState("node");
   const [port, setPort] = useState("3000");
+  const [rootDir, setRootDir] = useState("");
+  const [outputDir, setOutputDir] = useState("");
   const [startPreset, setStartPreset] = useState("next-start");
   const [buildPreset, setBuildPreset] = useState("npm-build");
   const [repoUrl, setRepoUrl] = useState("");
@@ -3860,6 +3862,8 @@ function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
         build_preset: useBuildPreset,
         repo_url: normRepo,
         branch: useBranch,
+        root_dir: rootDir.trim(),
+        output_dir: outputDir.trim(),
         env: envMap,
       }));
       const appId = pick(asRec(created.data), "id");
@@ -4003,6 +4007,79 @@ function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
       <label><span className={labelCls}>Project name</span>
         <input required value={name} onChange={(e) => setName(e.target.value)} placeholder="my-project" className={inputCls} />
       </label>
+
+      {/* Render-style Build & Deploy Configuration */}
+      <div className="space-y-3 rounded-lg border border-[var(--ds-gray-alpha-400)] bg-[var(--ds-background-200)] p-4 sm:col-span-2">
+        <div className="grid items-start gap-2 sm:grid-cols-12">
+          <div className="sm:col-span-4">
+            <div className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">Branch</div>
+            <p className={noteCls}>The Git branch to build and deploy.</p>
+          </div>
+          <div className="sm:col-span-8">
+            <input value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="main" className={`${inputCls} font-mono text-[13px]`} />
+          </div>
+        </div>
+
+        <div className="grid items-start gap-2 border-t border-[var(--ds-gray-alpha-200)] pt-3 sm:grid-cols-12">
+          <div className="sm:col-span-4">
+            <div className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">
+              Root Directory <span className="ml-1 text-[11px] font-normal text-[var(--ds-gray-700)]">Optional</span>
+            </div>
+            <p className={noteCls}>Run commands from this directory instead of the repo root (e.g. monorepo).</p>
+          </div>
+          <div className="sm:col-span-8">
+            <input value={rootDir} onChange={(e) => setRootDir(e.target.value)} placeholder="e.g. src or apps/web" className={`${inputCls} font-mono text-[13px]`} />
+          </div>
+        </div>
+
+        <div className="grid items-start gap-2 border-t border-[var(--ds-gray-alpha-200)] pt-3 sm:grid-cols-12">
+          <div className="sm:col-span-4">
+            <div className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">Build Command</div>
+            <p className={noteCls}>StackPanel runs this command to build your app before each deploy.</p>
+          </div>
+          <div className="sm:col-span-8">
+            <select value={buildPreset} onChange={(e) => { setBuildPreset(e.target.value); setShowAdvanced(true); }} className={`${inputCls} font-mono text-[13px]`}>
+              {APP_BUILD_PRESETS.map((p) => (
+                <option key={p} value={p}>
+                  {p === "npm-build" ? "$ npm install && npm run build (npm-build)"
+                    : p === "npm-ci" ? "$ npm ci (npm-ci)"
+                    : p === "npm-install" ? "$ npm install --omit=dev (npm-install)"
+                    : p === "pip-requirements" ? "$ pip install -r requirements.txt (pip-requirements)"
+                    : p === "go-build" ? "$ go build -o app . (go-build)"
+                    : p === "bun-build" ? "$ bun install && bun run build (bun-build)"
+                    : p === "ruby-bundle" ? "$ bundle install (ruby-bundle)"
+                    : p === "none" ? "None — no build step (static)"
+                    : p}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {runtime === "static" ? (
+          <div className="grid items-start gap-2 border-t border-[var(--ds-gray-alpha-200)] pt-3 sm:grid-cols-12">
+            <div className="sm:col-span-4">
+              <div className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">Publish Directory</div>
+              <p className={noteCls}>Relative path containing built assets (e.g. <code className="font-mono">.</code>, <code className="font-mono">dist</code>, <code className="font-mono">build</code>).</p>
+            </div>
+            <div className="sm:col-span-8">
+              <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)} placeholder=". or dist or build" className={`${inputCls} font-mono text-[13px]`} />
+            </div>
+          </div>
+        ) : (
+          <div className="grid items-start gap-2 border-t border-[var(--ds-gray-alpha-200)] pt-3 sm:grid-cols-12">
+            <div className="sm:col-span-4">
+              <div className="text-[13px] font-semibold text-[var(--ds-gray-1000)]">Start Command</div>
+              <p className={noteCls}>Command used to start your web service (auto-detected from repo).</p>
+            </div>
+            <div className="sm:col-span-8">
+              <select value={startPreset} onChange={(e) => { setStartPreset(e.target.value); setShowAdvanced(true); }} className={`${inputCls} font-mono text-[13px]`}>
+                {(APP_START_BY_RT[runtime] ?? []).map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="space-y-2.5 sm:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
