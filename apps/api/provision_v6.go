@@ -103,7 +103,23 @@ func (p *Provisioner) runV6(ctx context.Context, dir string, extraEnv []string, 
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, resolvedBin, args...)
+	execPath := resolvedBin
+	// Go's exec.LookPath uses the parent process PATH, not cmd.Env's PATH.
+	// When running pip for an app inside AppRoot, resolve its isolated venv/bin/pip directly.
+	if (resolvedBin == "pip" || resolvedBin == "pip3") && dir != "" {
+		appRoot := filepath.Clean(cfg.AppRoot)
+		cleanDir := filepath.Clean(dir)
+		if rel, err := filepath.Rel(appRoot, cleanDir); err == nil && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel) {
+			slug := strings.Split(rel, string(os.PathSeparator))[0]
+			if validAppSlug(slug) {
+				candidate := filepath.Join(appRoot, slug, "venv", "bin", "pip")
+				if _, err := os.Stat(candidate); err == nil {
+					execPath = candidate
+				}
+			}
+		}
+	}
+	cmd := exec.CommandContext(cctx, execPath, args...)
 	if dir != "" {
 		cmd.Dir = dir
 	}
