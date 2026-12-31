@@ -2213,6 +2213,17 @@ func (a *app) handlePHPRebuild(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		a.updateRC8Job(job, func(j *rc8Job) { j.Percent = 60 })
+		if jetgateActive() {
+			if err := a.runPHPJobStep(ctx, job, "/usr/local/bin/jetgate", "check", "/etc/nginx"); err != nil {
+				return fmt.Errorf("jetgate config check failed, web server NOT reloaded: %w", err)
+			}
+			a.updateRC8Job(job, func(j *rc8Job) { j.Percent = 85 })
+			if err := a.runPHPJobStep(ctx, job, "/usr/local/bin/jetgate", "reload", "/etc/nginx"); err != nil {
+				return err
+			}
+			a.logRC8Job(job, "PHP "+v+" rebuilt: "+currentOSInfo().phpServiceName(v)+" restarted, JetGate tested + reloaded.")
+			return nil
+		}
 		nginxBin := "nginx"
 		if a.prov != nil && a.prov.cfg.NginxBin != "" {
 			nginxBin = a.prov.cfg.NginxBin

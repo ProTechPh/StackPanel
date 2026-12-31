@@ -943,10 +943,9 @@ func (p *Provisioner) installGhost(ctx context.Context, domain string) (string, 
 		return "", fmt.Errorf("enable Ghost vhost: %w", err)
 	}
 	if !p.cfg.SkipServiceOps {
-		if out, err := p.run(ctx, "", p.cfg.NginxBin, "-t"); err != nil {
-			return "", fmt.Errorf("nginx test failed after Ghost vhost: %s %w", out, err)
+		if err := p.reloadNginx(ctx); err != nil {
+			return "", fmt.Errorf("web server reload failed after Ghost vhost: %w", err)
 		}
-		_, _ = p.run(ctx, "", p.cfg.SystemctlBin, "reload", "nginx")
 	}
 	return fmt.Sprintf("Ghost container %s running on 127.0.0.1:%d, nginx proxying %s to it. Open http://%s/ghost/ to create the admin. Container data is NOT in website backups — back up the Docker volume.", name, port, domain, domain), nil
 }

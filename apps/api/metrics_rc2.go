@@ -39,7 +39,7 @@ var runtimeGroups = []struct {
 	{"php", "PHP-FPM", []string{"php-fpm"}},
 	{"node", "Node.js", []string{"node"}},
 	{"python", "Python", []string{"python", "gunicorn", "uvicorn"}},
-	{"nginx", "Nginx", []string{"nginx"}},
+	{"nginx", "Nginx / JetGate", []string{"jetgate", "nginx"}},
 	{"postfix", "Postfix", []string{"master", "smtpd", "qmgr", "pickup", "cleanup"}},
 	{"dovecot", "Dovecot", []string{"dovecot", "imap", "pop3"}},
 	{"redis", "Redis", []string{"redis-server"}},

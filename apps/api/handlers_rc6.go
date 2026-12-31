@@ -318,21 +318,25 @@ func (p *Provisioner) issuePanelSSLStandaloneRC6(ctx context.Context, host, emai
 	// Restart must survive a cancelled/timed-out request context.
 	restartCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 	defer cancel()
+	webUnit := "nginx"
+	if !p.cfg.SkipServiceOps && jetgateActive() {
+		webUnit = "jetgate"
+	}
 	restart := func() error {
 		if p.cfg.SkipServiceOps {
 			return nil
 		}
-		if _, err := p.run(restartCtx, "", p.cfg.SystemctlBin, "start", "nginx"); err != nil {
-			return fmt.Errorf("IMPORTANT: nginx could not be restarted after the standalone SSL attempt — websites/panel may be down until you run `systemctl start nginx`: %w", err)
+		if _, err := p.run(restartCtx, "", p.cfg.SystemctlBin, "start", webUnit); err != nil {
+			return fmt.Errorf("IMPORTANT: %s could not be restarted after the standalone SSL attempt — websites/panel may be down until you run `systemctl start %s`: %w", webUnit, webUnit, err)
 		}
 		return nil
 	}
 	if !p.cfg.SkipServiceOps {
-		if _, err := p.run(ctx, "", p.cfg.SystemctlBin, "stop", "nginx"); err != nil {
+		if _, err := p.run(ctx, "", p.cfg.SystemctlBin, "stop", webUnit); err != nil {
 			// Port 80 is probably still held; standalone would only
-			// fail to bind. Try to leave nginx as we found it.
+			// fail to bind. Try to leave web server as we found it.
 			_ = restart()
-			return "", fmt.Errorf("could not stop nginx for the standalone SSL fallback (port 80 must be free): %w", err)
+			return "", fmt.Errorf("could not stop %s for the standalone SSL fallback (port 80 must be free): %w", webUnit, err)
 		}
 	}
 	args := append([]string{"certonly", "--standalone",

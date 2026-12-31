@@ -805,8 +805,12 @@ func (p *Provisioner) RestoreBackup(ctx context.Context, backupPath, domain stri
 // --- Services / firewall / cron ---
 
 func (p *Provisioner) allowedService(name string) (string, bool) {
+	webUnit := "nginx"
+	if !p.cfg.SkipServiceOps && jetgateActive() {
+		webUnit = "jetgate"
+	}
 	m := map[string]string{
-		"nginx": "nginx", "mariadb": "mariadb", "fail2ban": "fail2ban",
+		"nginx": webUnit, "jetgate": "jetgate", "mariadb": "mariadb", "fail2ban": "fail2ban",
 		"postfix": "postfix", "dovecot": "dovecot", "opendkim": "opendkim",
 		"bind9": currentOSInfo().BindUnit, "named": currentOSInfo().BindUnit,
 		"redis": currentOSInfo().RedisUnit, "redis-server": currentOSInfo().RedisUnit,
@@ -869,8 +873,12 @@ func (p *Provisioner) RestartService(ctx context.Context, name string) error {
 	if !ok {
 		return fmt.Errorf("service %q is not in the allowlist", name)
 	}
-	if name == "nginx" {
-		if _, err := p.run(ctx, "", p.cfg.NginxBin, "-t"); err != nil {
+	if name == "nginx" || name == "jetgate" {
+		if unit == "jetgate" {
+			if _, err := p.run(ctx, "", "/usr/local/bin/jetgate", "check", "/etc/nginx"); err != nil {
+				return err
+			}
+		} else if _, err := p.run(ctx, "", p.cfg.NginxBin, "-t"); err != nil {
 			return err
 		}
 	}
