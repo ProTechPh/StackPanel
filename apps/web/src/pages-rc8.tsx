@@ -3812,16 +3812,54 @@ function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
     setBusy(true);
     onMsg(null);
     try {
+      let useRuntime = runtime;
+      let useFramework = framework;
+      let useStartPreset = startPreset;
+      let useBuildPreset = buildPreset;
+      let useBranch = branch.trim() || "main";
+      let usePort = runtime === "static" ? 0 : (Number(port) || 0);
+
+      // Auto-detect framework/runtime automatically if user pasted a Git URL
+      // and clicked Deploy Project directly without clicking "Auto-Detect & Import" first.
+      if (normRepo && !detectedLabel && !showAdvanced) {
+        try {
+          const detRes = asRec(await apiRequest("/api/v1/apps/detect", "POST", { repo_url: normRepo, branch: branch.trim() }));
+          const d = asRec(detRes.data);
+          const detRt = pick(d, "runtime");
+          if (detRt === "php") {
+            setDetectedPhp(true);
+            setDetectedReason(pick(d, "reason"));
+            onMsg({ kind: "err", text: "PHP project detected — click 'Switch to PHP / CMS Website' to host this repository." });
+            return;
+          }
+          if (detRt) {
+            useRuntime = detRt;
+            useFramework = pick(d, "framework") || useFramework;
+            useStartPreset = pick(d, "start_preset") || useStartPreset;
+            useBuildPreset = pick(d, "build_preset") || useBuildPreset;
+            useBranch = pick(d, "branch") || useBranch;
+            usePort = detRt === "static" ? 0 : 0; // let backend auto-pick free port
+            setRuntime(useRuntime);
+            setFramework(useFramework);
+            setStartPreset(useStartPreset);
+            setBuildPreset(useBuildPreset);
+            setDetectedLabel(pick(d, "label") || useFramework);
+          }
+        } catch {
+          // If remote auto-detect fails (e.g. private repo or transient network), proceed with form values.
+        }
+      }
+
       const created = asRec(await apiRequest("/api/v1/apps", "POST", {
         name: appName,
         domain: cleanDomain,
-        runtime,
-        framework,
-        port: runtime === "static" ? 0 : (Number(port) || 0),
-        start_preset: startPreset,
-        build_preset: buildPreset,
+        runtime: useRuntime,
+        framework: useFramework,
+        port: usePort,
+        start_preset: useStartPreset,
+        build_preset: useBuildPreset,
         repo_url: normRepo,
-        branch: branch.trim() || "main",
+        branch: useBranch,
         env: envMap,
       }));
       const appId = pick(asRec(created.data), "id");
@@ -3829,13 +3867,13 @@ function AddFrameworkAppForm({ demo, go, onMsg, onSwitchPhp }: {
         const dep = asRec(await apiRequest("/api/v1/deployments", "POST", {
           app_id: appId,
           repo_url: normRepo,
-          branch: branch.trim() || "main",
-          build_preset: buildPreset,
+          branch: useBranch,
+          build_preset: useBuildPreset,
           async: true,
         }));
         const depId = pick(asRec(dep.data), "id");
         if (depId) {
-          setActiveBuild({ id: depId, appName, domain: cleanDomain, repoUrl: normRepo, branch: branch.trim() || "main" });
+          setActiveBuild({ id: depId, appName, domain: cleanDomain, repoUrl: normRepo, branch: useBranch });
           return;
         }
         onMsg({ kind: "ok", text: `${appName} (${cleanDomain}) created and deployed from Git!` });
