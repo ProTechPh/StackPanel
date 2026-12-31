@@ -638,16 +638,27 @@ func (a *app) handleCreateApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Runtime == "static" {
 		body.Port = 0
-	} else if body.Port == 0 {
-		// Auto-pick a free port in 3001-4999 when omitted.
-		used := map[int]bool{}
-		for _, existing := range a.store.Resources("apps") {
-			used[int(fieldInt(existing, "port"))] = true
+	} else {
+		// Auto-pick the next free port when omitted OR when the default/requested
+		// port is already used by another app (so users never get stuck on port 3000/8000 collisions).
+		used := map[int]bool{
+			8080: true, 8081: true, 8085: true, 8090: true, 8091: true,
 		}
-		for p := 3001; p <= 4999; p++ {
-			if !used[p] {
-				body.Port = p
-				break
+		for _, existing := range a.store.Resources("apps") {
+			if ep := int(fieldInt(existing, "port")); ep > 0 {
+				used[ep] = true
+			}
+		}
+		if body.Port == 0 || used[body.Port] {
+			start := body.Port + 1
+			if start < 3001 || start > 59000 {
+				start = 3001
+			}
+			for p := start; p <= 59999; p++ {
+				if !used[p] {
+					body.Port = p
+					break
+				}
 			}
 		}
 	}
