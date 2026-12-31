@@ -265,10 +265,20 @@ server {
 	if _, err := os.Stat("/etc/nginx/conf.d/stackpanel-analytics.conf"); err == nil {
 		logFmt = " stackpanel_combined"
 	}
+	sslBlock := ""
+	if !p.cfg.SkipServiceOps {
+		const certPath = "/etc/stackpanel/panel-tls/fullchain.pem"
+		const keyPath = "/etc/stackpanel/panel-tls/privkey.pem"
+		if _, err1 := os.Stat(certPath); err1 == nil {
+			if _, err2 := os.Stat(keyPath); err2 == nil {
+				sslBlock = "\n    listen 443 ssl;\n    listen [::]:443 ssl;\n    ssl_certificate " + certPath + ";\n    ssl_certificate_key " + keyPath + ";"
+			}
+		}
+	}
 	return fmt.Sprintf(`# Managed by StackPanel — do not edit manually.
 server {
     listen 80;
-    listen [::]:80;
+    listen [::]:80;%s
     server_name %s www.%s;
     root %s;
     index index.php index.html;
@@ -290,7 +300,7 @@ server {
     }
     location ~ /\.ht { deny all; }
 }
-`, domain, domain, doc, logs, logFmt, logs, siteDir, sock)
+`, sslBlock, domain, domain, doc, logs, logFmt, logs, siteDir, sock)
 }
 
 func (p *Provisioner) phpPool(domain string) string {
