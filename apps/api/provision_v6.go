@@ -848,6 +848,24 @@ func (p *Provisioner) buildPresetCommands(preset, baseDir, releaseDir string) []
 	if err != nil || !strings.HasPrefix(cleanRel, cleanBase+string(os.PathSeparator)) {
 		return nil
 	}
+	// Smart fallback: if the configured build preset is a Node/npm preset
+	// (e.g. from an older app created before auto-detect) but package.json
+	// does not exist in the cloned repo, auto-detect from the actual repo files.
+	if preset == "npm-build" || preset == "npm-ci" || preset == "npm-install" || preset == "npm-install-build" {
+		if _, err := os.Stat(filepath.Join(cleanRel, "package.json")); os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(cleanRel, "requirements.txt")); err == nil {
+				preset = "pip-requirements"
+			} else if _, err := os.Stat(filepath.Join(cleanRel, "go.mod")); err == nil {
+				preset = "go-build"
+			} else if _, err := os.Stat(filepath.Join(cleanRel, "Gemfile")); err == nil {
+				preset = "ruby-bundle"
+			} else if _, err := os.Stat(filepath.Join(cleanRel, "composer.json")); err == nil {
+				preset = "composer-install"
+			} else {
+				return nil // static / no build step needed
+			}
+		}
+	}
 	switch preset {
 	case "npm-ci":
 		return [][]string{{cfg.NpmBin, "ci"}}
@@ -874,7 +892,7 @@ func (p *Provisioner) buildPresetCommands(preset, baseDir, releaseDir string) []
 		if _, err := os.Stat(pip); os.IsNotExist(err) {
 			cmds = append(cmds, []string{cfg.PythonBin, "-m", "venv", venv})
 		}
-		return append(cmds, []string{pip, "install", "-r", "requirements.txt"})
+		return append(cmds, []string{"pip", "install", "-r", "requirements.txt"})
 	case "composer-install":
 		return [][]string{{cfg.ComposerBin, "install", "--no-dev", "--optimize-autoloader", "--no-interaction"}}
 	}
@@ -991,9 +1009,12 @@ func (p *Provisioner) DeployGitLive(ctx context.Context, baseDir, repoURL, branc
 		return "", currentRelease(baseDir), tailLinesText(log.String(), 200),
 			fmt.Errorf("git clone failed (is the repository public and the branch correct?): %w", cloneErr)
 	}
+	venvDir := filepath.Join(baseDir, "venv")
 	buildEnv := []string{
 		"CI=true",
 		"HOME=" + homeDir,
+		"VIRTUAL_ENV=" + venvDir,
+		"PATH=" + filepath.Join(venvDir, "bin") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"npm_config_cache=" + npmCacheDir,
 		"XDG_CACHE_HOME=" + xdgCacheDir,
 		"GOCACHE=" + goCacheDir,
